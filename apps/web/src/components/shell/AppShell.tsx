@@ -25,7 +25,8 @@ import { useChamadasPerdidas } from "../chamadas/Chamadas.tsx";
 import { useCamadaChamadas } from "../chamadas/CamadaChamadas.tsx";
 import { emailDoAviso } from "../../lib/caixa-fns.ts";
 import { ContatoEPrisma } from "../unica/Sugestoes.tsx";
-import { acharContato, FiltrosDaCaixa, juntarContatos, ListaUnica, PainelContatoEmail, useAgenda, useCorrespondentes, type FiltroCaixa } from "../unica/CaixaUnica.tsx";
+import { acharContato, FiltrosDaCaixa, juntarContatos, ListaUnica, PainelContatoEmail, useAgenda, useCorrespondentes, type FiltroCaixa, type MissaoNaCaixa } from "../unica/CaixaUnica.tsx";
+import { eConversaPrivada, grupoDeCadaMissao } from "../../lib/missoes-whatsapp.ts";
 import type { Modulo } from "@omni/core";
 import { Carregando } from "../comum/Carregando.tsx";
 
@@ -171,7 +172,8 @@ export function AppShell({ me }: { me: Me }) {
   const [conversaId, setConversaId] = useState<string | null>(null);
   const [centroEmail, setCentroEmail] = useState<CentroEmail | null>(null);
   const qcShell = useQueryClient();
-  const [abaMissao, setAbaMissao] = useState("resumo");
+  // "" = a aba padrão da missão (o grupo do WhatsApp; sem grupo, o Resumo).
+  const [abaMissao, setAbaMissao] = useState("");
   const [vistaTarefas, setVistaTarefas] = useState<VistaTarefas | null>(null);
   const [tarefaDoAviso, setTarefaDoAviso] = useState<string | null>(null);
   const [filtroRevisao, setFiltroRevisao] = useState<FiltroRevisao>("todas");
@@ -186,7 +188,7 @@ export function AppShell({ me }: { me: Me }) {
       const conversa = busca.get("conversa");
       const email = busca.get("email");
       if (tarefa && uuid.test(tarefa)) setTarefaDoAviso(tarefa.toLowerCase());
-      else if (missao && uuid.test(missao)) abrirMissao(missao.toLowerCase(), busca.get("aba") ?? "resumo");
+      else if (missao && uuid.test(missao)) abrirMissao(missao.toLowerCase(), busca.get("aba") ?? "");
       else if (conversa && uuid.test(conversa)) {
         setView("conversas");
         setConversaId(conversa.toLowerCase());
@@ -271,10 +273,21 @@ export function AppShell({ me }: { me: Me }) {
   // Sempre ligada (com o módulo): a contagem de não lidas vai para o título da aba (como no WhatsApp Web).
   const conversas = useConversas(!semAcesso && liberado("whatsapp"));
   useNaoLidasNoTitulo(conversas.data);
+  // Missões dentro do WhatsApp (30/11/2026): o grupo de cada missão (0093) e, fora deles, as conversas.
+  const comMissoes = !semAcesso && liberado("missoes");
+  const gruposDasMissoes = useMemo(() => grupoDeCadaMissao(comMissoes ? (conversas.data ?? []) : []), [conversas.data, comMissoes]);
+  const conversasPrivadas = useMemo(
+    () => (comMissoes ? conversas.data?.filter(eConversaPrivada) : conversas.data),
+    [conversas.data, comMissoes],
+  );
   const correspondentes = useCorrespondentes(naTudo || (view === "conversas" && !semAcesso));
-  const agenda = useAgenda(conversas.data, correspondentes.data, (naTudo || view === "conversas") && !semAcesso);
+  const agenda = useAgenda(conversasPrivadas, correspondentes.data, (naTudo || view === "conversas") && !semAcesso);
   // Só recalcula quando os dados mudam: a lista inteira não se redesenha a cada clique.
-  const contatosUnicos = useMemo(() => juntarContatos(conversas.data ?? [], correspondentes.data ?? [], agenda.data ?? []), [conversas.data, correspondentes.data, agenda.data]);
+  // Os grupos das missões entram em "Tudo" como a missão (abaixo), não como contato.
+  const contatosUnicos = useMemo(
+    () => juntarContatos(conversasPrivadas ?? [], correspondentes.data ?? [], agenda.data ?? []),
+    [conversasPrivadas, correspondentes.data, agenda.data],
+  );
   const selecionarContato = useCallback((chave: string) => {
     setCentroEmail(null);
     setContatoUnico(chave);
@@ -291,22 +304,44 @@ export function AppShell({ me }: { me: Me }) {
   const missoesTudo = useQuery({ queryKey: ["missoes"], queryFn: () => listMissoes(), enabled: naTudo && liberado("missoes"), staleTime: 60_000 });
   // Missões com novidade na lista "Tudo", pela última mensagem de pessoa (a IA não faz subir).
   const novidades = useQuery({ queryKey: ["nao-lidas", "caixa"], queryFn: () => novidadesDasMissoes(), enabled: naTudo, refetchInterval: 60_000 });
-  const missoesComNovidade = naTudo
-    ? (novidades.data ?? []).flatMap((n) => {
-        const missao = missoesTudo.data?.find((m) => m.id === n.missionId);
-        return missao ? [{ missao, dePessoas: n.dePessoas, daIa: n.daIa, ultimaEm: n.ultimaDePessoaEm, previa: n.previa }] : [];
+  // Em "Tudo", cada missão é um item só: o grupo do WhatsApp dela e o Interno/Gerencial com novidade,
+  // pelo que for mais recente (e abre onde está a novidade).
+  const missoesComNovidade: MissaoNaCaixa[] = naTudo
+    ? (missoesTudo.data ?? []).flatMap((missao) => {
+        const n = novidades.data?.find((x) => x.missionId === missao.id);
+        const g = gruposDasMissoes.get(missao.id);
+        if (!n && !g?.ultimaEm) return [];
+        const naoLidasGrupo = g ? (g.naoLidas > 0 ? g.naoLidas : g.marcadaNaoLida ? 1 : 0) : 0;
+        const grupoMaisNovo = Boolean(g?.ultimaEm) && (!n?.ultimaDePessoaEm || g!.ultimaEm! > n.ultimaDePessoaEm);
+        return [
+          {
+            missao,
+            dePessoas: (n?.dePessoas ?? 0) + naoLidasGrupo,
+            daIa: n?.daIa ?? 0,
+            ultimaEm: grupoMaisNovo ? g!.ultimaEm : (n?.ultimaDePessoaEm ?? null),
+            previa: grupoMaisNovo ? g!.previa : (n?.previa ?? null),
+            grupo: Boolean(g),
+            aba: grupoMaisNovo || !n ? "" : "interno",
+          },
+        ];
       })
     : [];
   const tarefas = useContextoTarefas((view === "tarefas" || naTudo || tarefaDoAviso !== null) && !semAcesso && liberado("tarefas"));
   const veGestao = me.profiles.includes("gerente") || me.profiles.includes("diretoria");
   const revisao = useQuery({ queryKey: ["revisao"], queryFn: () => revisaoSemanal(), enabled: view === "revisao" && veGestao, refetchInterval: 5 * 60_000 });
   const revisaoDados = view === "revisao" && veGestao ? revisao.data : undefined;
-  const abrirMissao = (id: string, aba = "resumo") => {
+  const abrirMissao = (id: string, aba = "") => {
     setView("missoes");
     setMissaoId(id);
     setAbaMissao(aba);
     setBusca("");
   };
+  // O grupo de uma missão aberto pelo id (notificação, ligação, link): abre a missão, no grupo.
+  const grupoAberto = view === "conversas" && conversaId && comMissoes ? conversas.data?.find((c) => c.id === conversaId)?.missoes[0] : undefined;
+  useEffect(() => {
+    if (grupoAberto) abrirMissao(grupoAberto.id, "whatsapp");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [grupoAberto?.id]);
   const tarefasCtx = view === "tarefas" && !semAcesso ? tarefas.data : undefined;
   // No celular, a lista some quando algo está aberto no centro.
   const centroAberto =
@@ -469,7 +504,29 @@ export function AppShell({ me }: { me: Me }) {
       >
         <header className="px-4 pb-3 pt-4">
           <h1 className="text-xl font-semibold">{NA_CAIXA.includes(view) ? "Caixa" : current.label}</h1>
-          {NA_CAIXA.includes(view) && !semAcesso && <FiltrosDaCaixa atual={view as FiltroCaixa} onFiltro={(f) => trocarView(f)} visiveis={NA_CAIXA.filter(vistaLiberada) as FiltroCaixa[]} />}
+          {NA_CAIXA.includes(view) && !semAcesso && (
+            <FiltrosDaCaixa
+              // As missões ficam dentro do WhatsApp (subaba "Missões").
+              atual={(view === "missoes" ? "conversas" : view) as FiltroCaixa}
+              onFiltro={(f) => trocarView(f === "conversas" && !vistaLiberada("conversas") ? "missoes" : f)}
+              visiveis={
+                [...NA_CAIXA.filter((v) => v !== "missoes" && vistaLiberada(v)), ...(!vistaLiberada("conversas") && vistaLiberada("missoes") ? ["conversas" as const] : [])] as FiltroCaixa[]
+              }
+            />
+          )}
+          {(view === "conversas" || view === "missoes") && !semAcesso && vistaLiberada("conversas") && vistaLiberada("missoes") && (
+            <AbasDoWhatsApp
+              atual={view}
+              onAba={(v) => trocarView(v)}
+              conversas={(conversasPrivadas ?? []).filter((c) => !c.concluida && (c.naoLidas > 0 || c.marcadaNaoLida)).length}
+              missoes={
+                new Set([
+                  ...[...gruposDasMissoes.entries()].filter(([, c]) => c.naoLidas > 0 || c.marcadaNaoLida).map(([id]) => id),
+                  ...Object.entries(naoLidas.data ?? {}).filter(([, n]) => n.interno + n.gerencial > 0).map(([id]) => id),
+                ]).size
+              }
+            />
+          )}
           {view !== "revisao" && (
           <label className="mt-3 flex items-center gap-2 rounded-md bg-superficie-2 px-3 py-2 text-muted focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-azul focus-within:outline-solid">
             <Search size={16} aria-hidden />
@@ -495,7 +552,7 @@ export function AppShell({ me }: { me: Me }) {
             onSelecionar={selecionarContato}
             busca={busca}
             missoesComNovidade={missoesComNovidade}
-            onAbrirMissao={(id) => abrirMissao(id, "interno")}
+            onAbrirMissao={(id, aba) => abrirMissao(id, aba)}
             tarefas={tarefas.data ? { minhas: tarefas.data.minhas, atrasadas: tarefas.data.atrasadas } : null}
             onAbrirTarefas={() => trocarView("tarefas")}
           />
@@ -522,17 +579,21 @@ export function AppShell({ me }: { me: Me }) {
           <MissionList
             missoes={missoes.data}
             selecionada={missaoId}
-            onSelecionar={setMissaoId}
+            onSelecionar={(id) => {
+              setAbaMissao("");
+              setMissaoId(id);
+            }}
             busca={busca}
             naoLidas={naoLidas.data ?? {}}
+            grupos={gruposDasMissoes}
           />
         ) : view === "missoes" && !semAcesso && missoes.isError ? (
           <FalhaAoCarregar mensagem="Não foi possível carregar as missões." consulta={missoes} className="px-6 py-10" />
         ) : view === "missoes" && !semAcesso ? (
           <Carregando rotulo="Carregando missões" className="px-6 py-10" />
-        ) : view === "conversas" && !semAcesso && conversas.data ? (
+        ) : view === "conversas" && !semAcesso && conversasPrivadas ? (
           <ListaConversas
-            conversas={conversas.data}
+            conversas={conversasPrivadas}
             selecionada={conversaId}
             onSelecionar={selecionarConversa}
             busca={busca}
@@ -713,5 +774,36 @@ function useNaoLidasNoTitulo(conversas: { naoLidas: number; marcadaNaoLida: bool
     (n > 0 ? nav.setAppBadge?.(n) : nav.clearAppBadge?.())?.catch(() => undefined);
     return () => mo?.disconnect();
   }, [n]);
+}
+
+/** Dentro do WhatsApp: as conversas e as missões (cada missão com o grupo dela), com quantas têm novidade. */
+function AbasDoWhatsApp({ atual, onAba, conversas, missoes }: { atual: View; onAba: (v: "conversas" | "missoes") => void; conversas: number; missoes: number }) {
+  const abas = [
+    { id: "conversas" as const, rotulo: "Conversas", n: conversas },
+    { id: "missoes" as const, rotulo: "Missões", n: missoes },
+  ];
+  return (
+    <div role="tablist" aria-label="Conversas e missões" className="mt-2 flex gap-4 border-b border-linha">
+      {abas.map((a) => (
+        <button
+          key={a.id}
+          type="button"
+          role="tab"
+          aria-selected={atual === a.id}
+          onClick={() => onAba(a.id)}
+          className={`-mb-px flex items-center gap-1.5 border-b-2 px-1 pb-1.5 text-sm font-medium ${
+            atual === a.id ? "border-floresta text-floresta-texto" : "border-transparent text-muted hover:text-ink"
+          }`}
+        >
+          {a.rotulo}
+          {a.n > 0 && (
+            <span className="min-w-5 rounded-full bg-floresta px-1.5 text-center text-xs font-semibold leading-5 text-white" aria-label={`${a.n} com novidade`}>
+              {a.n > 99 ? "99+" : a.n}
+            </span>
+          )}
+        </button>
+      ))}
+    </div>
+  );
 }
 

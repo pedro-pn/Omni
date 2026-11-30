@@ -19,7 +19,6 @@ import {
   Layers,
   ListChecks,
   Lock,
-  Mail,
   MapPin,
   MessageCircle,
   Shield,
@@ -29,6 +28,9 @@ import {
 import { useState } from "react";
 
 import { getCanais } from "../../lib/canais-fns.ts";
+import type { ConversaResumo } from "../../lib/conversas-fns.ts";
+import { quandoCurto } from "../../lib/datas-sp.ts";
+import { porAtividade } from "../../lib/missoes-whatsapp.ts";
 import { listAgendaIA } from "../../lib/ia-fns.ts";
 import {
   getPosCampo,
@@ -39,7 +41,6 @@ import { TarefasDaMissao } from "../tarefas/TarefasDaMissao.tsx";
 import { AlertasDaMissao } from "./AlertasMissao.tsx";
 import { ArquivosDaMissao } from "./ArquivosMissao.tsx";
 import { Canal } from "./Canal.tsx";
-import { EmailsDaMissao, useEmailsDaMissao } from "./EmailsMissao.tsx";
 import { GestaoDaMissao, useGestaoMissao } from "./GestaoMissao.tsx";
 import { ReunioesDaMissao, useReunioesDaMissao } from "./ReunioesMissao.tsx";
 import {
@@ -52,6 +53,7 @@ import { ParticipantesMissao } from "./ParticipantesMissao.tsx";
 import { AcessoMissao } from "./AcessoMissao.tsx";
 import {
   useWhatsAppDaMissao,
+  FotoConversa,
   WhatsAppDaMissao,
 } from "../conversas/Conversas.tsx";
 import {
@@ -123,12 +125,15 @@ export function MissionList({
   onSelecionar,
   busca,
   naoLidas,
+  grupos,
 }: {
   missoes: MissaoResumo[];
   selecionada: string | null;
   onSelecionar: (id: string) => void;
   busca: string;
   naoLidas: Record<string, { interno: number; gerencial: number }>;
+  /** Missões dentro do WhatsApp: o grupo de cada missão. Com ele, a lista segue a última mensagem do grupo. */
+  grupos?: Map<string, ConversaResumo>;
 }) {
   const termo = busca.trim().toLowerCase();
   const org = useOrganizacao("missao");
@@ -156,15 +161,17 @@ export function MissionList({
         </p>
       ) : (
         <ul className="flex-1 overflow-y-auto pb-4">
-          {agruparPorCliente(filtradas).map(([cliente, lista]) => (
+          {(grupos ? [["", porAtividade(filtradas, grupos)] as [string, MissaoResumo[]]] : agruparPorCliente(filtradas)).map(([cliente, lista]) => (
             <li key={cliente}>
-              {lista.length > 1 && (
+              {cliente && lista.length > 1 && (
                 <p className="rotulo px-4 pb-1 pt-3 text-muted">{cliente}</p>
               )}
               <ul>
                 {lista.map((m) => {
                   const etapa = etapaInfo(m.stage);
                   const ativa = m.id === selecionada;
+                  const grupo = grupos?.get(m.id);
+                  const naoLidasGrupo = grupo ? (grupo.naoLidas > 0 ? grupo.naoLidas : grupo.marcadaNaoLida ? 1 : 0) : 0;
                   return (
                     <li key={m.id} className="relative">
                       <button
@@ -173,14 +180,23 @@ export function MissionList({
                         aria-current={ativa ? "true" : undefined}
                         className={`flex w-full gap-3 border-b border-linha py-3 pl-4 pr-10 text-left hover:bg-superficie-2 ${ativa ? "bg-floresta-clara" : ""}`}
                       >
-                        <span className="flex size-11 shrink-0 items-center justify-center rounded-full bg-floresta text-white">
-                          <Users size={20} strokeWidth={1.9} aria-hidden />
-                        </span>
+                        {grupo?.foto ? (
+                          <FotoConversa c={grupo} tamanho="size-11" />
+                        ) : (
+                          <span className="flex size-11 shrink-0 items-center justify-center rounded-full bg-floresta text-white">
+                            <Users size={20} strokeWidth={1.9} aria-hidden />
+                          </span>
+                        )}
                         <span className="min-w-0 flex-1">
                           <span className="flex items-baseline justify-between gap-2">
                             <span className="truncate font-medium">
                               {tituloMissao(m.code, m.clientName)}
                             </span>
+                            {grupo?.ultimaEm && (
+                              <span className={`shrink-0 text-xs ${naoLidasGrupo ? "font-semibold text-floresta-texto" : "text-muted"}`}>
+                                {quandoCurto(grupo.ultimaEm)}
+                              </span>
+                            )}
                             {(m.criticalIssueCount ?? 0) > 0 && (
                               <span
                                 title="Pendências críticas"
@@ -192,12 +208,24 @@ export function MissionList({
                             )}
                           </span>
                           <span className="flex items-center justify-between gap-2">
-                            <span
-                              className={`truncate text-sm ${etapa ? "text-azul" : "text-muted"}`}
-                            >
-                              {etapaResumo(m.stage)}
-                            </span>
+                            {grupo?.previa ? (
+                              <span className={`truncate text-sm ${naoLidasGrupo ? "text-ink" : "text-muted"}`}>{grupo.previa}</span>
+                            ) : (
+                              <span
+                                className={`truncate text-sm ${etapa ? "text-azul" : "text-muted"}`}
+                              >
+                                {etapaResumo(m.stage)}
+                              </span>
+                            )}
                             <span className="flex shrink-0 gap-1">
+                              {naoLidasGrupo > 0 && (
+                                <span
+                                  title="Mensagens novas no grupo do WhatsApp"
+                                  className="min-w-5 rounded-full bg-floresta px-1.5 text-center text-xs font-semibold leading-5 text-white"
+                                >
+                                  {naoLidasGrupo > 99 ? "99+" : naoLidasGrupo}
+                                </span>
+                              )}
                               {(naoLidas[m.id]?.interno ?? 0) > 0 && (
                                 <span
                                   title="Mensagens novas no Interno"
@@ -218,6 +246,9 @@ export function MissionList({
                               )}
                             </span>
                           </span>
+                          {grupo?.previa && (
+                            <span className={`block truncate text-xs ${etapa ? "text-azul" : "text-muted"}`}>{etapaResumo(m.stage)}</span>
+                          )}
                           <Avanco valor={m.progressPercent} />
                         </span>
                       </button>
@@ -249,27 +280,25 @@ function Campo({ rotulo, valor }: { rotulo: string; valor: string }) {
   );
 }
 
+// Missões dentro do WhatsApp (30/11/2026): o grupo da missão é a primeira aba (e a que abre);
+// o Gerencial é uma subaba do Interno; a aba E-mails saiu.
 type Aba =
+  | "whatsapp"
   | "resumo"
   | "tudo"
   | "interno"
-  | "gerencial"
   | "tarefas"
-  | "whatsapp"
-  | "emails"
   | "reunioes"
   | "rdos"
   | "relatorios"
   | "arquivos"
   | "gestao";
 const ABAS_VALIDAS: Aba[] = [
+  "whatsapp",
   "resumo",
   "tudo",
   "interno",
-  "gerencial",
   "tarefas",
-  "whatsapp",
-  "emails",
   "reunioes",
   "rdos",
   "relatorios",
@@ -480,19 +509,21 @@ export function MissionDetail({
   onVoltar,
   meuId,
   souDiretoria,
-  abaInicial = "resumo",
+  abaInicial,
 }: {
   missao: MissaoResumo;
   onVoltar: () => void;
   meuId: string;
   souDiretoria: boolean;
-  /** Aba aberta ao chegar por um aviso ou notificação (ex.: "interno"). */
+  /** Aba aberta ao chegar por um aviso ou notificação (ex.: "interno", "gerencial"); sem ela, o WhatsApp (ou o Resumo). */
   abaInicial?: string;
 }) {
   const etapa = etapaInfo(missao.stage);
-  const [aba, setAba] = useState<Aba>(
-    ABAS_VALIDAS.includes(abaInicial as Aba) ? (abaInicial as Aba) : "resumo",
+  // "gerencial" (avisos antigos) abre o Interno na subaba Gerencial.
+  const [escolhida, setAba] = useState<Aba | null>(
+    abaInicial === "gerencial" ? "interno" : ABAS_VALIDAS.includes(abaInicial as Aba) ? (abaInicial as Aba) : null,
   );
+  const [canalInterno, setCanalInterno] = useState<"interno" | "gerencial">(abaInicial === "gerencial" ? "gerencial" : "interno");
   const canais = useQuery({
     queryKey: ["canais", missao.id],
     queryFn: () => getCanais({ data: { missionId: missao.id } }),
@@ -501,51 +532,39 @@ export function MissionDetail({
   const gerencial = canais.data?.find((c) => c.channel === "gerencial");
   // Gestão: gerente, diretoria e quem vê o Interno (o banco decide).
   const gestao = useGestaoMissao(missao.id);
-  // E-mails: diretoria e gerentes (o banco decide).
-  const emails = useEmailsDaMissao(missao.id);
   // Reuniões do Teams: mesma regra dos e-mails.
   const reunioes = useReunioesDaMissao(missao.id);
   // RDOs e relatórios técnicos do filtroAPP (quem tem perfil lê; pontos da IA só para quem vê o Interno).
   const relatorios = useRelatoriosDaMissao(missao.id);
   // WhatsApp: grupos ligados à missão que a pessoa pode ler (o banco decide).
   const whatsapp = useWhatsAppDaMissao(missao.id);
+  // Sem escolha: abre no grupo do WhatsApp; sem grupo, no Resumo.
+  const aba: Aba = escolhida ?? (whatsapp.data?.length ? "whatsapp" : "resumo");
   const abas: Array<{
     id: Aba;
     rotulo: string;
     icone?: typeof Lock;
     n?: number;
   }> = [
+    ...(whatsapp.data?.length
+      ? [{ id: "whatsapp" as const, rotulo: "WhatsApp", icone: MessageCircle }]
+      : []),
     { id: "resumo", rotulo: "Resumo" },
     { id: "tudo", rotulo: "Tudo", icone: Layers },
-    ...(interno?.acesso
+    // Interno com o Gerencial dentro (subaba): o contador soma os dois.
+    ...(interno?.acesso || gerencial?.acesso
       ? [
           {
             id: "interno" as const,
             rotulo: "Interno",
             icone: Lock,
-            n: interno.naoLidas,
-          },
-        ]
-      : []),
-    ...(gerencial?.acesso
-      ? [
-          {
-            id: "gerencial" as const,
-            rotulo: "Gerencial",
-            icone: Shield,
-            n: gerencial.naoLidas,
+            n: (interno?.acesso ? interno.naoLidas : 0) + (gerencial?.acesso ? gerencial.naoLidas : 0),
           },
         ]
       : []),
     // Tarefas da missão: para quem vê o Interno (mesma regra no banco).
     ...(interno?.acesso
       ? [{ id: "tarefas" as const, rotulo: "Tarefas", icone: ListChecks }]
-      : []),
-    ...(whatsapp.data?.length
-      ? [{ id: "whatsapp" as const, rotulo: "WhatsApp", icone: MessageCircle }]
-      : []),
-    ...(emails.data?.podeVer
-      ? [{ id: "emails" as const, rotulo: "E-mails", icone: Mail }]
       : []),
     ...(reunioes.data?.podeVer
       ? [{ id: "reunioes" as const, rotulo: "Reuniões", icone: Video }]
@@ -562,8 +581,10 @@ export function MissionDetail({
       ? [{ id: "gestao" as const, rotulo: "Gestão", icone: BarChart3 }]
       : []),
   ];
-  const canalAtual =
-    aba === "interno" ? interno : aba === "gerencial" ? gerencial : undefined;
+  // Subaba do Interno: a escolhida, se a pessoa tem acesso; senão a outra.
+  const canal: "interno" | "gerencial" =
+    canalInterno === "gerencial" && gerencial?.acesso ? "gerencial" : interno?.acesso ? "interno" : "gerencial";
+  const canalAtual = aba === "interno" ? (canal === "interno" ? interno : gerencial) : undefined;
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <header className="flex items-center gap-3 border-b border-linha bg-superficie px-5 py-3">
@@ -614,17 +635,18 @@ export function MissionDetail({
         <TudoDaMissao
           key={missao.id}
           missionId={missao.id}
-          abrirAba={(a) => ABAS_VALIDAS.includes(a as Aba) && setAba(a as Aba)}
+          abrirAba={(a) => {
+            if (a === "gerencial") {
+              setCanalInterno("gerencial");
+              setAba("interno");
+            } else if (a === "interno") {
+              setCanalInterno("interno");
+              setAba("interno");
+            } else if (ABAS_VALIDAS.includes(a as Aba)) setAba(a as Aba);
+          }}
         />
       ) : aba === "tarefas" && interno?.acesso ? (
         <TarefasDaMissao key={missao.id} missionId={missao.id} meuId={meuId} />
-      ) : aba === "emails" && emails.data?.podeVer ? (
-        <EmailsDaMissao
-          key={missao.id}
-          missionId={missao.id}
-          missionCode={missao.code}
-          podeComentar={Boolean(interno?.acesso)}
-        />
       ) : aba === "whatsapp" && whatsapp.data?.length ? (
         <WhatsAppDaMissao key={missao.id} missionId={missao.id} />
       ) : aba === "reunioes" && reunioes.data?.podeVer ? (
@@ -637,15 +659,42 @@ export function MissionDetail({
         <ArquivosDaMissao key={missao.id} missionId={missao.id} />
       ) : aba === "gestao" && gestao.data?.podeVer ? (
         <GestaoDaMissao key={missao.id} missionId={missao.id} />
-      ) : canalAtual && (aba === "interno" || aba === "gerencial") ? (
-        <Canal
-          key={`${missao.id}-${aba}`}
-          missionId={missao.id}
-          channel={aba}
-          meuId={meuId}
-          podeGerenciar={canalAtual.podeGerenciar}
-          souDiretoria={souDiretoria}
-        />
+      ) : canalAtual?.acesso && aba === "interno" ? (
+        <div className="flex min-h-0 flex-1 flex-col">
+          {interno?.acesso && gerencial?.acesso && (
+            <div role="tablist" aria-label="Canais da missão" className="flex gap-1 border-b border-linha bg-superficie px-4 py-1.5">
+              {(
+                [
+                  { id: "interno", rotulo: "Interno", icone: Lock, n: interno.naoLidas },
+                  { id: "gerencial", rotulo: "Gerencial", icone: Shield, n: gerencial.naoLidas },
+                ] as const
+              ).map((c) => (
+                <button
+                  key={c.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={canal === c.id}
+                  onClick={() => setCanalInterno(c.id)}
+                  className={`flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium ${
+                    canal === c.id ? "bg-floresta text-white" : "text-muted hover:bg-superficie-2 hover:text-ink"
+                  }`}
+                >
+                  <c.icone size={12} aria-hidden />
+                  {c.rotulo}
+                  <Badge n={c.n} />
+                </button>
+              ))}
+            </div>
+          )}
+          <Canal
+            key={`${missao.id}-${canal}`}
+            missionId={missao.id}
+            channel={canal}
+            meuId={meuId}
+            podeGerenciar={canalAtual.podeGerenciar}
+            souDiretoria={souDiretoria}
+          />
+        </div>
       ) : (
         <div className="flex-1 overflow-y-auto p-5">
           <AlertasDaMissao missionId={missao.id} />

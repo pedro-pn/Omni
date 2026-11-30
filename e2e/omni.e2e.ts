@@ -86,11 +86,19 @@ describe("Omni de ponta a ponta", () => {
     await pessoa(email, ["gerente"]);
     const { page, erros } = await entrar(email);
     const trilho = page.getByRole("navigation", { name: "Navegação principal" });
-    // Caixa única: um botão no trilho e os filtros (Tudo, WhatsApp, E-mail, Missões, Tarefas).
+    // Caixa única: um botão no trilho e os filtros (Tudo, WhatsApp, E-mail, Tarefas); as missões
+    // ficam dentro do WhatsApp (subabas Conversas e Missões).
     await trilho.getByRole("button", { name: "Caixa" }).click();
     const filtros = page.getByRole("tablist", { name: "Filtrar a caixa" });
-    for (const filtro of ["Tudo", "WhatsApp", "E-mail", "Missões", "Tarefas"]) {
+    expect(await filtros.getByRole("tab", { name: "Missões" }).count()).toBe(0);
+    for (const filtro of ["Tudo", "WhatsApp", "E-mail", "Tarefas"]) {
       await filtros.getByRole("tab", { name: filtro }).click();
+      await page.waitForTimeout(1200);
+    }
+    await filtros.getByRole("tab", { name: "WhatsApp" }).click();
+    const doWhatsApp = page.getByRole("tablist", { name: "Conversas e missões" });
+    for (const aba of ["Missões", "Conversas"]) {
+      await doWhatsApp.getByRole("tab", { name: aba }).click();
       await page.waitForTimeout(1200);
     }
     for (const aba of ["Revisão semanal", "Chamadas"]) {
@@ -161,7 +169,7 @@ describe("Omni de ponta a ponta", () => {
     expect([...op.erros, ...dir.erros, ...adm.erros]).toEqual([]);
   });
 
-  it("missão abre no Resumo com o acompanhamento do filtroAPP", async () => {
+  it("missão: Resumo com o acompanhamento do filtroAPP; Interno com o Gerencial dentro; sem a aba E-mails", async () => {
     // Sem missões sincronizadas (CI), cria uma fictícia; o Resumo abre do mesmo jeito.
     await owner.query(
       `INSERT INTO missions (code, filtroapp_project_id, client_name, is_active, filtroapp_updated_at)
@@ -170,8 +178,15 @@ describe("Omni de ponta a ponta", () => {
     const [m] = (await owner.query("SELECT id FROM missions WHERE is_active ORDER BY code LIMIT 1")).rows;
     await pessoa("e2e.diretoria@omni.invalid", ["diretoria"]);
     const { page, erros } = await entrar("e2e.diretoria@omni.invalid");
-    await page.goto(`/?missao=${m.id}`);
+    // Sem grupo do WhatsApp ligado, abre no Resumo; com grupo, no grupo (aqui, o Resumo pelo link).
+    await page.goto(`/?missao=${m.id}&aba=resumo`);
     await page.getByRole("main").getByText("Acompanhamento · filtroAPP").waitFor();
+    const abas = page.getByRole("navigation", { name: "Abas da missão" });
+    await abas.getByRole("button", { name: /Interno/ }).waitFor();
+    expect(await abas.getByRole("button", { name: /E-mails/ }).count()).toBe(0);
+    expect(await abas.getByRole("button", { name: /Gerencial/ }).count()).toBe(0);
+    await abas.getByRole("button", { name: /Interno/ }).click();
+    await page.waitForTimeout(800);
     expect(erros).toEqual([]);
   });
 });

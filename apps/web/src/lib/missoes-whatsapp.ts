@@ -1,0 +1,29 @@
+import type { ConversaResumo } from "./conversas-fns.ts";
+
+/**
+ * Missões dentro do WhatsApp (30/11/2026): o grupo do WhatsApp ligado à missão (0093: "Missão XXXX")
+ * é a missão na lista — com a última mensagem, a hora e as não lidas do grupo. O mesmo grupo aparece
+ * uma vez por número de quem está nele: vale o meu (posso responder) e, entre iguais, o mais recente.
+ */
+export function grupoDeCadaMissao(conversas: ConversaResumo[]): Map<string, ConversaResumo> {
+  const r = new Map<string, ConversaResumo>();
+  for (const c of conversas) {
+    for (const m of c.missoes) {
+      const ja = r.get(m.id);
+      const melhor = !ja || (c.podeResponder && !ja.podeResponder) || (c.podeResponder === ja.podeResponder && (c.ultimaEm ?? "") > (ja.ultimaEm ?? ""));
+      if (melhor) r.set(m.id, c);
+    }
+  }
+  return r;
+}
+
+/** Conversa que fica em "Conversas" (as dos grupos das missões vão para "Missões"). */
+export const eConversaPrivada = (c: ConversaResumo) => c.missoes.length === 0;
+
+/** Missões pela última mensagem do grupo (a mais recente em cima); sem grupo, depois, na ordem de antes. */
+export function porAtividade<T extends { id: string }>(missoes: T[], grupos: Map<string, ConversaResumo>): T[] {
+  return missoes
+    .map((m, i) => ({ m, i, em: grupos.get(m.id)?.ultimaEm ?? "" }))
+    .sort((a, b) => (a.em === b.em ? a.i - b.i : a.em ? (b.em ? b.em.localeCompare(a.em) : -1) : 1))
+    .map((x) => x.m);
+}

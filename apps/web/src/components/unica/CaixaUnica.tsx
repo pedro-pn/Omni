@@ -53,7 +53,6 @@ export const FILTROS: { id: FiltroCaixa; rotulo: string }[] = [
   { id: "tudo", rotulo: "Tudo" },
   { id: "conversas", rotulo: "WhatsApp" },
   { id: "emails", rotulo: "E-mail" },
-  { id: "missoes", rotulo: "Missões" },
   { id: "tarefas", rotulo: "Tarefas" },
 ];
 
@@ -150,6 +149,10 @@ export type MissaoNaCaixa = {
   daIa: number;
   ultimaEm: string | null;
   previa: string | null;
+  /** A missão tem o grupo do WhatsApp (0093). */
+  grupo?: boolean;
+  /** Onde abrir: "" = o padrão da missão (o grupo), "interno" quando a novidade é do Interno. */
+  aba?: string;
 };
 
 /** Lista "Tudo": tarefas, e por ordem da última mensagem de pessoa ou e-mail: contatos (WhatsApp + e-mail) e missões com novidade. */
@@ -172,7 +175,7 @@ export function ListaUnica({
   onSelecionar: (chave: string) => void;
   busca: string;
   missoesComNovidade: MissaoNaCaixa[];
-  onAbrirMissao: (id: string) => void;
+  onAbrirMissao: (id: string, aba: string) => void;
   tarefas: { minhas: number; atrasadas: number } | null;
   onAbrirTarefas: () => void;
 }) {
@@ -261,7 +264,7 @@ export function ListaUnica({
                 <li key={`m:${missao.id}`} className="border-b border-linha">
                   <button
                     type="button"
-                    onClick={() => onAbrirMissao(missao.id)}
+                    onClick={() => onAbrirMissao(missao.id, l.m.aba ?? "interno")}
                     className="flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-superficie-2"
                   >
                     <span className="flex size-11 shrink-0 items-center justify-center rounded-full bg-floresta/15 text-floresta-texto">
@@ -284,7 +287,7 @@ export function ListaUnica({
                         </span>
                       )}
                       <span className="block truncate text-xs text-muted">
-                        Missão · Interno e Gerencial
+                        {l.m.grupo ? "Missão · WhatsApp, Interno e Gerencial" : "Missão · Interno e Gerencial"}
                         {daIa
                           ? ` · ${daIa} aviso${daIa === 1 ? "" : "s"} da IA`
                           : ""}
