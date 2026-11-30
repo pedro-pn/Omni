@@ -1075,6 +1075,12 @@ export const whatsappChats = pgTable("whatsapp_chats", {
   profileSyncAt: timestamp("profile_sync_at", { withTimezone: true }),
   /** 0069: nome dado pelo dono do número no Omni (a agenda do celular não sobrescreve). */
   nameManual: boolean("name_manual").notNull().default(false),
+  /** Silenciada até (infinity = sempre; 0098). */
+  mutedUntil: timestamp("muted_until", { withTimezone: true }),
+  /** Mensagens temporárias: 86400, 604800 ou 7776000 segundos (0098). */
+  ephemeralSeconds: integer("ephemeral_seconds"),
+  /** Contato bloqueado pelo dono do número (0098). */
+  blockedAt: timestamp("blocked_at", { withTimezone: true }),
 });
 
 export const whatsappMessages = pgTable("whatsapp_messages", {
@@ -1101,6 +1107,8 @@ export const whatsappMessages = pgTable("whatsapp_messages", {
   mentions: text("mentions").array().notNull().default(sql`'{}'::text[]`),
   /** O que a mensagem traz além do texto (0097): localização, contato, GIF, visualização única. */
   detail: jsonb("detail").$type<DetalheDaMensagem>(),
+  /** Mensagem temporária: some do Omni quando vence (0098). */
+  expiresAt: timestamp("expires_at", { withTimezone: true }),
 });
 
 /** Conversas concluídas por pessoa (0035): voltam quando chega mensagem nova do contato. */

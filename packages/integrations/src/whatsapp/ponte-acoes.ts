@@ -9,6 +9,9 @@ import { WhatsAppError } from "./tipos.ts";
  * interna do compose, com token; a linha é achada pelo telefone do número.
  */
 
+/** Privacidade da conta, nos valores do WhatsApp ("all", "contacts", "contact_blacklist", "none", "match_last_seen"). */
+export type PrivacidadeWhatsApp = Record<"last" | "online" | "profile" | "status" | "readreceipts" | "groupadd", string | null>;
+
 export type ContatoSalvo = { jid: string; lid: string | null; telefone: string | null; nome: string };
 /** O que o WhatsApp mandou na leitura (o Baileys não devolve erro quando a coleção falha). */
 export type DiagnosticoDaAgenda = Record<string, number | null>;
@@ -94,6 +97,88 @@ export class PonteDeAcoes {
    */
   async presenca(telefone: string, estado: "online" | "ausente" | "digitando" | "gravando" | "pausado", jid?: string): Promise<void> {
     await this.chamar({ telefone, acao: "presenca", estado, ...(jid ? { jid } : {}) }, 10_000);
+  }
+
+  /** Privacidade da conta (visto por último, online, foto, recado, confirmação de leitura, grupos). */
+  async privacidade(telefone: string): Promise<PrivacidadeWhatsApp> {
+    const d = await this.chamar({ telefone, acao: "privacidade" }, 20_000);
+    const valor = z.string().max(40).nullable();
+    const r = z.object({ privacidade: z.object({ last: valor, online: valor, profile: valor, status: valor, readreceipts: valor, groupadd: valor }) }).safeParse(d);
+    if (!r.success) throw new WhatsAppError("Resposta inesperada da ponte", 502);
+    return r.data.privacidade;
+  }
+
+  /** Muda um campo da privacidade (ou "temporarias": a duração padrão nas conversas novas, em segundos). */
+  async mudarPrivacidade(telefone: string, campo: keyof PrivacidadeWhatsApp | "temporarias", valor: string | number): Promise<void> {
+    await this.chamar({ telefone, acao: "mudar-privacidade", campo, valor }, 20_000);
+  }
+
+  /** A lista de bloqueados da conta (JIDs de pessoa). */
+  async bloqueados(telefone: string): Promise<string[]> {
+    const d = await this.chamar({ telefone, acao: "bloqueados" }, 20_000);
+    const r = z.object({ bloqueados: z.array(z.string().regex(/^\d{5,20}@(s\.whatsapp\.net|lid)$/)).max(5000) }).safeParse(d);
+    if (!r.success) throw new WhatsAppError("Resposta inesperada da ponte", 502);
+    return r.data.bloqueados;
+  }
+
+  async bloquear(telefone: string, jid: string, bloquear: boolean): Promise<void> {
+    await this.chamar({ telefone, acao: "bloquear", jid, bloquear }, 20_000);
+  }
+
+  /** Silenciar até (ms desde 1970), para sempre (-1) ou deixar de silenciar (null); vale no celular também. */
+  async silenciar(telefone: string, jid: string, ate: number | null): Promise<void> {
+    await this.chamar({ telefone, acao: "silenciar", jid, ate }, 30_000);
+  }
+
+  /** As conversas silenciadas no celular (até quando; -1 = sempre). */
+  async silenciadas(telefone: string): Promise<{ silenciadas: Array<{ jid: string; ate: number }>; completa: boolean }> {
+    const d = await this.chamar({ telefone, acao: "silenciadas" }, 90_000);
+    const r = z.object({ silenciadas: z.array(z.object({ jid: z.string().max(80), ate: z.number() })).max(5000), versao: z.number().optional() }).safeParse(d);
+    if (!r.success) throw new WhatsAppError("Resposta inesperada da ponte", 502);
+    // Sem versão (a coleção não veio), a lista não é completa: só acrescenta.
+    return { silenciadas: r.data.silenciadas, completa: (r.data.versao ?? 0) > 0 };
+  }
+
+  /** Arquivar/desarquivar ou marcar como lida/não lida também no celular (a última mensagem da conversa). */
+  async arquivar(telefone: string, jid: string, arquivar: boolean, ultima: { id: string; fromMe: boolean; em: number }): Promise<void> {
+    await this.chamar({ telefone, acao: "arquivar", jid, arquivar, ultima }, 30_000);
+  }
+
+  async marcarLida(telefone: string, jid: string, lida: boolean, ultima: { id: string; fromMe: boolean; em: number }): Promise<void> {
+    await this.chamar({ telefone, acao: "marcar-lida", jid, lida, ultima }, 30_000);
+  }
+
+  /** Mensagens temporárias: 86400, 604800 ou 7776000 segundos; 0 desliga. */
+  async temporarias(telefone: string, jid: string, segundos: number): Promise<void> {
+    await this.chamar({ telefone, acao: "temporarias", jid, segundos }, 30_000);
+  }
+
+  /** Envio numa conversa com mensagens temporárias (com a expiração, que a Evolution não põe). */
+  async enviar(
+    telefone: string,
+    jid: string,
+    expiracao: number,
+    conteudo: {
+      texto?: string;
+      arquivo?: { tipo: "imagem" | "video" | "documento"; mimetype: string; nome: string; conteudo: Buffer };
+      citada?: { id: string; fromMe: boolean; jid?: string | null; participante?: string | null; texto?: string | null };
+    },
+  ): Promise<{ id: string; jid: string }> {
+    const d = await this.chamar(
+      {
+        telefone,
+        acao: "enviar",
+        jid,
+        expiracao,
+        texto: conteudo.texto ?? "",
+        ...(conteudo.arquivo ? { arquivo: { tipo: conteudo.arquivo.tipo, mimetype: conteudo.arquivo.mimetype, nome: conteudo.arquivo.nome, base64: conteudo.arquivo.conteudo.toString("base64") } } : {}),
+        ...(conteudo.citada ? { citada: conteudo.citada } : {}),
+      },
+      120_000,
+    );
+    const r = z.object({ id: z.string().min(1).max(128), jid: z.string().max(80) }).safeParse(d);
+    if (!r.success) throw new WhatsAppError("Resposta inesperada da ponte", 502);
+    return r.data;
   }
 
   /** Confirmação de leitura (✓✓ azul) das mensagens recebidas; o WhatsApp respeita a privacidade da conta. */

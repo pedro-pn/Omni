@@ -12,6 +12,7 @@ export type AcaoDeAtalho =
   | "arquivar"
   | "nao-lida"
   | "fixar"
+  | "silenciar"
   | "proxima"
   | "anterior"
   | "perfil"
@@ -29,6 +30,7 @@ export const ATALHOS: Array<{ acao: AcaoDeAtalho; teclas: string; rotulo: string
   { acao: "arquivar", teclas: "Ctrl Alt Shift E", rotulo: "Arquivar a conversa" },
   { acao: "nao-lida", teclas: "Ctrl Alt Shift U", rotulo: "Marcar como não lida" },
   { acao: "fixar", teclas: "Ctrl Alt Shift P", rotulo: "Fixar ou desafixar" },
+  { acao: "silenciar", teclas: "Ctrl Alt Shift M", rotulo: "Silenciar" },
   { acao: "emojis", teclas: "Ctrl Alt E", rotulo: "Emojis" },
   { acao: "figurinhas", teclas: "Ctrl Alt S", rotulo: "Figurinhas" },
   { acao: "perfil", teclas: "Ctrl Alt P", rotulo: "Meu perfil no WhatsApp" },
@@ -56,7 +58,7 @@ export function acaoDoAtalho(t: Tecla): AcaoDeAtalho | null {
   const letra = /^Key([A-Z])$/.exec(t.code)?.[1];
   if (!letra) return null;
   const mapa: Record<string, AcaoDeAtalho> = t.shiftKey
-    ? { N: "novo-grupo", F: "pesquisar-na-conversa", E: "arquivar", U: "nao-lida", P: "fixar" }
+    ? { N: "novo-grupo", F: "pesquisar-na-conversa", E: "arquivar", U: "nao-lida", P: "fixar", M: "silenciar" }
     : { N: "nova-conversa", E: "emojis", S: "figurinhas", P: "perfil" };
   return mapa[letra] ?? null;
 }

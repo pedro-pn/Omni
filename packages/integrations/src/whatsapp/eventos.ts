@@ -48,7 +48,11 @@ export type EventoWhatsApp =
       mencoes?: string[];
       /** Localização, contato, GIF, visualização única. */
       detalhe?: DetalheDaMensagemWhatsApp | null;
+      /** Mensagem temporária: some depois destes segundos (contextInfo.expiration). */
+      expiracao?: number;
     }
+  /** Ligou (24 h, 7 ou 90 dias) ou desligou (0) as mensagens temporárias da conversa. */
+  | { tipo: "temporarias"; instancia: string; chatJid: string; lid: string | null; segundos: number }
   /** Reação a uma mensagem (emoji vazio = tirou). */
   | { tipo: "reacao"; instancia: string; chatJid: string; lid: string | null; alvoId: string; deMim: boolean; autorJid: string | null; autorNome: string | null; emoji: string; em: Date }
   /** Apagada para todos. */
@@ -224,6 +228,7 @@ function mensagem(instancia: string, dados: unknown): Extract<EventoWhatsApp, { 
   return {
     tipo: "mensagem",
     ...(detalhe ? { detalhe } : {}),
+    ...(ctx.expiracao ? { expiracao: ctx.expiracao } : {}),
     citada: ctx.citada,
     encaminhada: ctx.encaminhada,
     mencoes: ctx.mencoes,
@@ -246,6 +251,7 @@ function contextoDaMensagem(bruta: Record<string, unknown>): {
   citada: { id: string; texto: string | null; autorJid: string | null } | null;
   encaminhada: boolean;
   mencoes: string[];
+  expiracao: number | null;
 } {
   const m = desembrulhar(bruta);
   for (const v of Object.values(m)) {
@@ -261,9 +267,10 @@ function contextoDaMensagem(bruta: Record<string, unknown>): {
       mencoes: Array.isArray(ctx.mentionedJid)
         ? [...new Set(ctx.mentionedJid.flatMap((j) => (typeof j === "string" && /^\d{5,20}@(s\.whatsapp\.net|lid)$/.test(j) ? [j] : [])))].slice(0, 50)
         : [],
+      expiracao: Number(ctx.expiration) > 0 && Number(ctx.expiration) <= 7776000 ? Number(ctx.expiration) : null,
     };
   }
-  return { citada: null, encaminhada: false, mencoes: [] };
+  return { citada: null, encaminhada: false, mencoes: [], expiracao: null };
 }
 
 /**
@@ -299,9 +306,14 @@ function eventoEspecial(instancia: string, dados: unknown): EventoWhatsApp | nul
 }
 
 function eventoDeProtocolo(onde: { instancia: string; chatJid: string; lid: string | null }, pm: Record<string, unknown>, em: Date): EventoWhatsApp | null {
+  const tipo = String(pm.type ?? "");
+  // Ligou/desligou as mensagens temporárias (na conversa com pessoa chega assim; sem chave).
+  if (tipo === "3" || tipo === "EPHEMERAL_SETTING") {
+    const seg = Number(pm.ephemeralExpiration ?? 0);
+    return { tipo: "temporarias", ...onde, segundos: Number.isFinite(seg) && seg >= 0 ? seg : 0 };
+  }
   const id = s(o(pm.key).id, 128);
   if (!id) return null;
-  const tipo = String(pm.type ?? "");
   if (tipo === "0" || tipo === "REVOKE") return { tipo: "apagada", ...onde, id };
   if (tipo === "14" || tipo === "MESSAGE_EDIT") {
     const ed = pm.editedMessage && typeof pm.editedMessage === "object" ? conteudoDaMensagem(pm.editedMessage as Record<string, unknown>) : null;

@@ -33,12 +33,15 @@ export const Route = createFileRoute("/api/whatsapp/webhook")({
         try {
           for (const e of lerEventoWebhook(corpo)) {
             if (e.tipo === "mensagem") {
-              await pool.query("SELECT app.whatsapp_registrar_mensagem($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)", [
+              await pool.query("SELECT app.whatsapp_registrar_mensagem($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20)", [
                 e.instancia, e.chatJid, e.lid, e.grupo, e.telefone, e.id, e.deMim, e.autorJid, e.autorNome, e.conteudo, e.texto, e.arquivo, e.em,
                 e.citada?.id ?? null, e.citada?.texto ?? null, e.citada?.autorJid ?? null, e.encaminhada ?? false,
                 e.mencoes ?? [],
                 e.detalhe ? JSON.stringify(e.detalhe) : null,
+                e.expiracao ?? null,
               ]);
+            } else if (e.tipo === "temporarias") {
+              await pool.query("SELECT app.whatsapp_registrar_temporarias($1, $2, $3, $4)", [e.instancia, e.chatJid, e.lid, e.segundos]);
             } else if (e.tipo === "status") {
               await pool.query("SELECT app.whatsapp_registrar_status($1, $2, $3, $4)", [e.instancia, e.chatJid, e.id, e.status]);
             } else if (e.tipo === "reacao") {

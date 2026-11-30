@@ -100,6 +100,29 @@ describe("Evolution", () => {
 const upsert = (data: unknown, extra: Record<string, unknown> = {}) => ({ event: "messages.upsert", instance: "omni-abc123", data, apikey: "segredo-da-instancia", server_url: "x", ...extra });
 
 describe("eventos do webhook", () => {
+  it("mensagem temporária traz a expiração; ligar/desligar as temporárias vira evento", () => {
+    const [m] = lerEventoWebhook(
+      upsert({
+        key: { remoteJid: "5547999990000@s.whatsapp.net", fromMe: false, id: "E1" },
+        message: { ephemeralMessage: { message: { extendedTextMessage: { text: "some", contextInfo: { expiration: 604800 } } } } },
+        messageTimestamp: 1793800000,
+      }),
+    );
+    expect(m).toMatchObject({ tipo: "mensagem", texto: "some", expiracao: 604800 });
+    const [semExp] = lerEventoWebhook(upsert({ key: { remoteJid: "5547999990000@s.whatsapp.net", fromMe: false, id: "E2" }, message: { conversation: "fica" }, messageTimestamp: 1793800000 }));
+    expect(semExp).not.toHaveProperty("expiracao");
+    const ligar = (exp: number) =>
+      lerEventoWebhook(
+        upsert({
+          key: { remoteJid: "5547999990000@s.whatsapp.net", fromMe: true, id: "P1" },
+          message: { ephemeralMessage: { message: { protocolMessage: { type: "EPHEMERAL_SETTING", ephemeralExpiration: exp } } } },
+          messageTimestamp: 1793800000,
+        }),
+      );
+    expect(ligar(86400)).toEqual([{ tipo: "temporarias", instancia: "omni-abc123", chatJid: "5547999990000@s.whatsapp.net", lid: null, segundos: 86400 }]);
+    expect(ligar(0)[0]).toMatchObject({ tipo: "temporarias", segundos: 0 });
+  });
+
   it("localização, cartão de contato (vCard), GIF e visualização única viram detalhe", () => {
     const msg = (id: string, message: unknown) => lerEventoWebhook(upsert({ key: { remoteJid: "5547999990000@s.whatsapp.net", fromMe: false, id }, message, messageTimestamp: 1793800000 }))[0] as Record<string, unknown>;
     const loc = msg("L1", { locationMessage: { degreesLatitude: -26.9078, degreesLongitude: -48.6619, name: "Porto", address: "Rua Exemplo, 10" } });

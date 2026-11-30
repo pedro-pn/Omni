@@ -102,7 +102,8 @@ export const paginaDoHistorico = createServerFn({ method: "POST" })
         if (m?.deMim) status.set(m.id, statusDoRegistro(r));
         return m;
       })
-      .filter((m): m is Mensagem => m !== null);
+      // Temporária já vencida não vem para o aparelho (o WhatsApp já apagou).
+      .filter((m): m is Mensagem => m !== null && !(m.expiracao && m.em.getTime() + m.expiracao * 1000 < Date.now()));
     // Uma conversa por endereço; a mais recente dá a data e a prévia.
     const porConversa = new Map<string, Mensagem[]>();
     for (const m of lidas) porConversa.set(m.chatJid, [...(porConversa.get(m.chatJid) ?? []), m]);
@@ -136,6 +137,7 @@ export const paginaDoHistorico = createServerFn({ method: "POST" })
         citada: m.citada ? { waId: m.citada.id, texto: m.citada.texto, autorId: m.citada.autorJid } : null,
         encaminhada: m.encaminhada ?? false,
         detalhe: m.detalhe ?? null,
+        expiraEm: m.expiracao ? new Date(m.em.getTime() + m.expiracao * 1000).toISOString() : null,
         tipo: m.conteudo,
         texto: m.texto?.slice(0, 4096) ?? null,
         arquivo: m.arquivo?.slice(0, 255) ?? null,

@@ -28,6 +28,7 @@ import { sincronizarPessoasDoEntra } from "./entra/pessoas.ts";
 import { recuperarRecentes } from "./whatsapp/historico.ts";
 import { atualizarPerfis } from "./whatsapp/perfis.ts";
 import { lerAgendas } from "./whatsapp/agenda.ts";
+import { apagarTemporariasVencidas, lerContas } from "./whatsapp/conta.ts";
 import { syncPrismaComercial } from "./sync/prisma-comercial.ts";
 import { syncRelatorios } from "./sync/filtroapp-relatorios.ts";
 import { enviarLembretes } from "./tarefas/lembretes.ts";
@@ -285,11 +286,15 @@ if (env.WHATSAPP_EVOLUTION_URL && env.WHATSAPP_EVOLUTION_KEY) {
   await tarefa("whatsapp-estado", "*/5 * * * *", () => conferirNumeros(db, evolution));
   await tarefa("whatsapp-recuperar", "*/10 * * * *", () => recuperarRecentes(db, evolution));
   await tarefa("whatsapp-perfis", "*/30 * * * *", () => atualizarPerfis(db, evolution));
+  // Mensagens temporárias vencidas somem do Omni como somem do WhatsApp (0098).
+  await tarefa("whatsapp-temporarias", "*/10 * * * *", () => apagarTemporariasVencidas(db));
   // Agenda do celular (0088): só com a ponte de ações ligada na Evolution.
   if (env.WHATSAPP_ACOES_URL && env.WHATSAPP_ACOES_TOKEN) {
     const ponte = new PonteDeAcoes({ url: env.WHATSAPP_ACOES_URL, token: env.WHATSAPP_ACOES_TOKEN });
     // Não roda na partida: a ponte só escuta depois que a Evolution reconecta os números.
     await tarefa("whatsapp-agenda", "20 */6 * * *", () => lerAgendas(db, ponte), false);
+    // Silenciadas e bloqueados do celular (0098).
+    await tarefa("whatsapp-conta", "*/30 * * * *", () => lerContas(db, ponte), false);
   }
 } else {
   console.warn("[worker] WhatsApp não configurado (WHATSAPP_EVOLUTION_*): conferência dos números desligada");

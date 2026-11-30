@@ -238,6 +238,83 @@ export const fixarConversa = createServerFn({ method: "POST" })
     return { ok: true };
   });
 
+// ---------------------------------------------------------------- controle da conversa (0098)
+
+const SILENCIO = { "8h": 8 * 3600_000, "1s": 7 * 86400_000 } as const;
+
+async function ajustar(personId: string, chatId: string, campo: "silenciar" | "temporarias" | "bloqueio", v: { ate?: string | null; segundos?: number; bloqueada?: boolean }) {
+  const [r] = (
+    await withPerson(getPool(), personId, (db) =>
+      db.execute<{ ok: boolean }>(
+        sql`SELECT app.whatsapp_ajustar_conversa(${chatId}::uuid, ${campo}, ${v.ate ?? null}::timestamptz, ${v.segundos ?? null}::int, ${v.bloqueada ?? null}::boolean) AS ok`,
+      ),
+    )
+  ).rows;
+  if (!r?.ok) throw new ErroParaTela("Só quem responde por este número muda esta conversa.");
+}
+
+/**
+ * Silenciar a conversa (8 horas, 1 semana ou sempre; null volta a avisar), como no WhatsApp Web:
+ * cala a notificação do Omni e, com o envio real, silencia também no celular.
+ */
+export const silenciarConversa = createServerFn({ method: "POST" })
+  .validator(z.object({ chatId: z.uuid(), por: z.enum(["8h", "1s", "sempre"]).nullable() }))
+  .handler(async ({ data }): Promise<{ noCelular: boolean }> => {
+    const personId = await pessoa();
+    const ate = data.por === null ? null : data.por === "sempre" ? -1 : Date.now() + SILENCIO[data.por];
+    await ajustar(personId, data.chatId, "silenciar", { ate: ate === null ? null : ate === -1 ? "infinity" : new Date(ate).toISOString() });
+    const noCel = await noCelular(personId, data.chatId, (p, linha, c) => p.silenciar(linha, c.jid, ate));
+    return { noCelular: noCel };
+  });
+
+/** Ao WhatsApp de verdade (bloquear, temporárias): só com o envio real e a ponte; o erro vira mensagem. */
+async function soNoWhatsApp(personId: string, chatId: string, fazer: (p: NonNullable<ReturnType<typeof getPonteDeAcoes>>, linha: string, c: Awaited<ReturnType<typeof conversa>>) => Promise<void>) {
+  if (getEnv().WHATSAPP_ENVIO !== "real") throw new ErroParaTela("Neste ambiente as mudanças não vão ao WhatsApp (modo de ensaio).");
+  const ponte = getPonteDeAcoes();
+  if (!ponte) throw new ErroParaTela("Esta ação ainda não pode ser feita por este Omni.");
+  const c = await withPerson(getPool(), personId, (db) => conversa(db, personId, chatId));
+  if (!c.responde) throw new ErroParaTela("Só quem responde por este número muda esta conversa.");
+  if (!c.conectado || !c.linha) throw new ErroParaTela("O WhatsApp deste número não está conectado.");
+  try {
+    await fazer(ponte, c.linha, c);
+  } catch (error) {
+    if (error instanceof WhatsAppError) {
+      if (error.status === 403 || error.code === "forbidden") throw new ErroParaTela("Só os administradores do grupo podem mudar isso.");
+      throw new ErroParaTela("O WhatsApp não aceitou agora. Tente de novo.");
+    }
+    throw error;
+  }
+  return c;
+}
+
+export const bloquearContato = createServerFn({ method: "POST" })
+  .validator(z.object({ chatId: z.uuid(), bloquear: z.boolean() }))
+  .handler(async ({ data }): Promise<{ ok: true }> => {
+    const personId = await pessoa();
+    const c = await soNoWhatsApp(personId, data.chatId, (p, linha, c) => {
+      if (c.grupo) throw new ErroParaTela("Grupos não se bloqueiam: saia do grupo.");
+      return p.bloquear(linha, c.jid, data.bloquear);
+    });
+    await ajustar(personId, data.chatId, "bloqueio", { bloqueada: data.bloquear });
+    await withPerson(getPool(), personId, (db) =>
+      db.insert(schema.auditLog).values({ actorPersonId: personId, action: data.bloquear ? "whatsapp.contato_bloqueado" : "whatsapp.contato_desbloqueado", entityType: "whatsapp_chat", entityId: data.chatId, metadata: { grupo: c.grupo } }),
+    );
+    return { ok: true };
+  });
+
+/** Mensagens temporárias: 24 horas, 7 dias ou 90 dias; 0 desliga. No grupo, como o WhatsApp deixar. */
+export const mudarTemporarias = createServerFn({ method: "POST" })
+  .validator(z.object({ chatId: z.uuid(), segundos: z.union([z.literal(0), z.literal(86400), z.literal(604800), z.literal(7776000)]) }))
+  .handler(async ({ data }): Promise<{ ok: true }> => {
+    const personId = await pessoa();
+    await soNoWhatsApp(personId, data.chatId, (p, linha, c) => p.temporarias(linha, c.jid, data.segundos));
+    await ajustar(personId, data.chatId, "temporarias", { segundos: data.segundos });
+    await withPerson(getPool(), personId, (db) =>
+      db.insert(schema.auditLog).values({ actorPersonId: personId, action: "whatsapp.temporarias", entityType: "whatsapp_chat", entityId: data.chatId, metadata: { segundos: data.segundos } }),
+    );
+    return { ok: true };
+  });
+
 /** Conversa favorita desta pessoa (filtro "Favoritas" da lista, como no WhatsApp Web; 0097). Fica no Omni. */
 export const favoritarConversa = createServerFn({ method: "POST" })
   .validator(z.object({ chatId: z.uuid(), favorita: z.boolean() }))

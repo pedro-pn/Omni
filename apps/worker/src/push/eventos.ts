@@ -44,14 +44,21 @@ export async function aoMensagemDeCanal(db: Db, enviar: Enviador, aviso: { missi
 
 export async function aoWhatsApp(db: Db, enviar: Enviador, aviso: { chatId: string }) {
   const [m] = await db
-    .select({ m: schema.whatsappMessages, nome: schema.whatsappChats.name, grupo: schema.whatsappChats.isGroup, telefone: schema.whatsappChats.phone })
+    .select({
+      m: schema.whatsappMessages,
+      nome: schema.whatsappChats.name,
+      grupo: schema.whatsappChats.isGroup,
+      telefone: schema.whatsappChats.phone,
+      // Silenciada (no Omni ou no celular; 0098): não avisa, como o WhatsApp.
+      silenciada: sql<boolean>`coalesce(${schema.whatsappChats.mutedUntil} > now(), false)`,
+    })
     .from(schema.whatsappMessages)
     .innerJoin(schema.whatsappChats, eq(schema.whatsappChats.id, schema.whatsappMessages.chatId))
     .where(and(eq(schema.whatsappMessages.chatId, aviso.chatId)))
     .orderBy(desc(schema.whatsappMessages.createdAt))
     .limit(1);
   // Só o que acabou de chegar de outra pessoa (a importação do histórico e as minhas não avisam).
-  if (!m || m.m.fromMe || Date.now() - m.m.createdAt.getTime() > 120_000 || Date.now() - m.m.sentAt.getTime() > 30 * 60_000) return null;
+  if (!m || m.m.fromMe || m.silenciada || Date.now() - m.m.createdAt.getTime() > 120_000 || Date.now() - m.m.sentAt.getTime() > 30 * 60_000) return null;
   const pessoas = (await db.execute<{ id: string }>(sql`SELECT app.destinatarios_whatsapp(${aviso.chatId}::uuid) AS id`)).rows.map((r) => r.id);
   const previa = m.m.body ?? (m.m.kind === "documento" && m.m.fileName ? `[arquivo] ${m.m.fileName}` : `[${m.m.kind}]`);
   return enviarPush(db, enviar, pessoas, "whatsapp", {

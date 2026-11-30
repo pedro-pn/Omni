@@ -10,6 +10,7 @@ import { getEnv } from "../server/env.ts";
 import { personIdFromRequest } from "../server/session.ts";
 import { enviarPeloWhatsApp } from "../server/whatsapp-envio.ts";
 import { confirmarLeitura } from "../server/whatsapp-presenca.ts";
+import { arquivarNoCelular, marcarLidaNoCelular } from "../server/whatsapp-celular.ts";
 import { enderecoDoProxy } from "../server/email-imagem.ts";
 import { previaDoEndereco, type PreviaDeLink } from "../server/link-previa.ts";
 import { montarAgenda, nomeDaConversa, nomeDoAutor, type Agenda, type Mencao } from "./nomes-whatsapp.ts";
@@ -53,6 +54,12 @@ export type ConversaResumo = {
   fixadaEm: string | null;
   /** Nas favoritas desta pessoa (filtro "Favoritas" da lista; 0097). */
   favorita?: boolean;
+  /** Silenciada até (ISO) ou "sempre"; null se não (0098). */
+  silenciadaAte?: string | null;
+  /** Mensagens temporárias (segundos) ou null (0098). */
+  temporarias?: number | null;
+  /** Contato bloqueado pelo dono do número (0098). */
+  bloqueada?: boolean;
   /** Mensagens do contato depois da última leitura desta pessoa (até 99; 0075). */
   naoLidas: number;
   /** A última mensagem é minha: o status dela (✓ enviada, ✓✓ entregue, ✓✓ azul lida), como no WhatsApp Web. */
@@ -87,6 +94,8 @@ export type MensagemWhatsApp = {
   mencoes?: Mencao[];
   /** Localização, contato, GIF e visualização única (0097). */
   detalhe?: DetalheDaMensagem | null;
+  /** Mensagem temporária: quando some (0098). */
+  expiraEm?: string | null;
   /** Só na tela: a mensagem é de outra conversa (responder em particular a uma do grupo). */
   deOutraConversa?: { jid: string; nome: string } | null;
   editada?: boolean;
@@ -229,6 +238,9 @@ async function resumir(db: Db, filtro: ReturnType<typeof and> | undefined, limit
     concluida: concluidas.has(x.id),
     fixadaEm: fixadas.get(x.id) ?? null,
     favorita: favoritas.has(x.id),
+    silenciadaAte: x.mutedUntil ? (Number.isFinite(x.mutedUntil.getTime()) ? x.mutedUntil.toISOString() : "sempre") : null,
+    temporarias: x.ephemeralSeconds ?? null,
+    bloqueada: Boolean(x.blockedAt),
     naoLidas: contagens.get(x.id) ?? 0,
     minhaUltima: statusDaUltima(ultimas.get(x.id), x.lastMessageAt),
     marcadaNaoLida: leituras.get(x.id)?.markedUnread ?? false,
@@ -246,9 +258,9 @@ export const marcarConversaLida = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const personId = await pessoa();
     const t = schema.whatsappChatReads;
-    const [antes] = data.lida
-      ? await withPerson(getPool(), personId, (db) => db.select({ em: t.readAt }).from(t).where(and(eq(t.personId, personId), eq(t.chatId, data.chatId))))
-      : [];
+    const [antes] = await withPerson(getPool(), personId, (db) =>
+      db.select({ em: t.readAt, naoLida: t.markedUnread }).from(t).where(and(eq(t.personId, personId), eq(t.chatId, data.chatId))),
+    );
     await withPerson(getPool(), personId, (db) =>
       data.lida
         ? db.insert(t).values({ personId, chatId: data.chatId, readAt: new Date(), markedUnread: false }).onConflictDoUpdate({ target: [t.personId, t.chatId], set: { readAt: new Date(), markedUnread: false } })
@@ -258,6 +270,8 @@ export const marcarConversaLida = createServerFn({ method: "POST" })
     });
     // A confirmação ao WhatsApp não segura a tela (e falhar nela não desfaz a leitura no Omni).
     if (data.lida) void confirmarLeitura(personId, data.chatId, antes?.em ?? null).catch(() => undefined);
+    // Não lida (ou tirada de não lida) também no celular, como no WhatsApp Web.
+    if (!data.lida || antes?.naoLida) void marcarLidaNoCelular(personId, data.chatId, data.lida).catch(() => undefined);
     return { ok: true };
   });
 
@@ -318,6 +332,7 @@ export const mensagensDaConversa = createServerFn({ method: "GET" })
           citada: x.quotedWaId ? { waId: x.quotedWaId, texto: x.quotedBody, autorId: x.quotedAuthor } : null,
           encaminhada: x.forwarded,
           detalhe: x.detail ?? null,
+          expiraEm: x.expiresAt?.toISOString() ?? null,
           editada: Boolean(x.editedAt),
           apagada: Boolean(x.deletedAt),
           tipo: x.kind,
@@ -474,6 +489,8 @@ export const concluirConversa = createServerFn({ method: "POST" })
   .validator(z.object({ chatId: z.uuid(), concluir: z.boolean() }))
   .handler(async ({ data }) => {
     const personId = await pessoa();
+    // Arquivar/desarquivar também no celular (como no WhatsApp Web), sem segurar a tela.
+    void arquivarNoCelular(personId, data.chatId, data.concluir).catch(() => undefined);
     return withPerson(getPool(), personId, async (db) => {
       const t = schema.whatsappChatConcluded;
       if (!data.concluir) {

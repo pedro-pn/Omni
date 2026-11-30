@@ -32,7 +32,12 @@ export async function guardarMensagens(db: Db, numberId: string, mensagens: Mens
   const r = { novas: 0, conversas: new Set<string>() };
   const c = schema.whatsappChats;
   const porConversa = new Map<string, Mensagem[]>();
-  for (const m of mensagens) porConversa.set(m.chatJid, [...(porConversa.get(m.chatJid) ?? []), m]);
+  // Temporária já vencida não volta pelo histórico (o WhatsApp já apagou).
+  const agora = Date.now();
+  for (const m of mensagens) {
+    if (m.expiracao && m.em.getTime() + m.expiracao * 1000 < agora) continue;
+    porConversa.set(m.chatJid, [...(porConversa.get(m.chatJid) ?? []), m]);
+  }
   for (const [jid, lista] of porConversa) {
     const primeira = lista[0]!;
     const nome = primeira.grupo ? null : (lista.find((m) => !m.deMim && m.autorNome)?.autorNome ?? null);
@@ -59,6 +64,7 @@ export async function guardarMensagens(db: Db, numberId: string, mensagens: Mens
             sentAt: m.em,
             status: m.deMim ? ("enviada" as const) : null,
             detail: m.detalhe ?? null,
+            expiresAt: m.expiracao ? new Date(m.em.getTime() + m.expiracao * 1000) : null,
           })),
         )
         .onConflictDoNothing({ target: [schema.whatsappMessages.chatId, schema.whatsappMessages.waId] })

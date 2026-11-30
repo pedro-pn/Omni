@@ -53,7 +53,15 @@ function sessao(telefone, { versoes = { critical_unblock_low: { version: 42 }, r
     sendPresenceUpdate: async (tipo, jid) => chamadas.push(['presenca', tipo, jid ?? null]),
     presenceSubscribe: async (jid) => chamadas.push(['assinar', jid]),
     readMessages: async (chaves) => chamadas.push(['ler', chaves]),
+    fetchBlocklist: async () => ['5547900000077@s.whatsapp.net', '5547900000088:3@s.whatsapp.net', 'x@broadcast'],
+    updateBlockStatus: async (jid, acao) => chamadas.push(['bloqueio', jid, acao]),
+    groupToggleEphemeral: async (jid, s) => chamadas.push(['temporarias-grupo', jid, s]),
+    fetchPrivacySettings: async () => ({ last: 'contacts', online: 'match_last_seen', profile: 'all', status: 'contacts', readreceipts: 'all', groupadd: 'estranho', calladd: 'all' }),
+    updateLastSeenPrivacy: async (v) => chamadas.push(['privacidade', 'last', v]),
+    updateReadReceiptsPrivacy: async (v) => chamadas.push(['privacidade', 'readreceipts', v]),
+    updateDefaultDisappearingMode: async (s) => chamadas.push(['temporarias-padrao', s]),
   };
+  sock.sendMessage = async (jid, m, o) => (chamadas.push(['send', jid, m, o]), { key: { id: 'NOVA1', remoteJid: jid } });
   return { sock, chamadas, ev };
 }
 
@@ -246,4 +254,99 @@ test('ler: confirmação de leitura com as chaves certas (quem mandou, no grupo)
   assert.deepEqual(s.chamadas[1], ['ler', [{ remoteJid: '5547900000077@s.whatsapp.net', id: 'ABC125', fromMe: false }]]);
   await assert.rejects(p.executar({ telefone: '5547900000001', acao: 'ler', jid: grupo, mensagens: [] }), /dados_invalidos/);
   await assert.rejects(p.executar({ telefone: '5547900000001', acao: 'ler', jid: 'x@broadcast', mensagens: [{ id: 'ABC123' }] }), /dados_invalidos/);
+});
+
+test('bloquear, silenciar (no celular também), arquivar e lida no celular, temporárias', async () => {
+  const p = new PonteDeAcoes({ token: TOKEN, escutar: false });
+  const s = sessao('5547900000001', { versoes: { critical_unblock_low: { version: 42 }, regular_low: { version: 9 }, regular_high: { version: 5 } } });
+  p.attach(s.sock);
+  const t = '5547900000001';
+  const pessoa = '5547900000077@s.whatsapp.net';
+  const grupo = '120363000000000001@g.us';
+  assert.deepEqual((await p.executar({ telefone: t, acao: 'bloqueados' })).bloqueados, ['5547900000077@s.whatsapp.net', '5547900000088@s.whatsapp.net']);
+  await p.executar({ telefone: t, acao: 'bloquear', jid: pessoa, bloquear: true });
+  const ate = Date.now() + 8 * 3600_000;
+  await p.executar({ telefone: t, acao: 'silenciar', jid: grupo, ate });
+  await p.executar({ telefone: t, acao: 'silenciar', jid: grupo, ate: -1 });
+  await p.executar({ telefone: t, acao: 'silenciar', jid: grupo, ate: null });
+  await p.executar({ telefone: t, acao: 'arquivar', jid: pessoa, arquivar: true, ultima: { id: 'ABC123', fromMe: false, em: 1764500000000 } });
+  await p.executar({ telefone: t, acao: 'marcar-lida', jid: pessoa, lida: false, ultima: { id: 'ABC123', fromMe: false, em: 1764500000000 } });
+  await p.executar({ telefone: t, acao: 'temporarias', jid: grupo, segundos: 604800 });
+  await p.executar({ telefone: t, acao: 'temporarias', jid: pessoa, segundos: 0 });
+  const a = s.chamadas.filter((c) => c[0] !== 'resync');
+  assert.deepEqual(a[0], ['bloqueio', pessoa, 'block']);
+  assert.deepEqual(a.slice(1, 4).map((c) => c[1]), [{ mute: ate }, { mute: -1 }, { mute: null }]);
+  const ultimas = [{ key: { remoteJid: pessoa, id: 'ABC123', fromMe: false }, messageTimestamp: 1764500000 }];
+  assert.deepEqual(a[4], ['modify', { archive: true, lastMessages: ultimas }, pessoa]);
+  assert.deepEqual(a[5], ['modify', { markRead: false, lastMessages: ultimas }, pessoa]);
+  assert.deepEqual(a[6], ['temporarias-grupo', grupo, 604800]);
+  assert.deepEqual(a[7].slice(0, 3), ['send', pessoa, { disappearingMessagesInChat: false }]);
+  // Recusa: silenciar no passado, duração que o WhatsApp não tem, arquivar sem a última mensagem.
+  await assert.rejects(p.executar({ telefone: t, acao: 'silenciar', jid: grupo, ate: Date.now() - 1000 }), /dados_invalidos/);
+  await assert.rejects(p.executar({ telefone: t, acao: 'temporarias', jid: grupo, segundos: 3600 }), /dados_invalidos/);
+  await assert.rejects(p.executar({ telefone: t, acao: 'arquivar', jid: pessoa, arquivar: true }), /dados_invalidos/);
+  // Sem a coleção sincronizada, não silencia (o Baileys mandaria na versão 0).
+  const s2 = sessao('5547900000002', { versoes: { regular_low: { version: 9 } } });
+  p.attach(s2.sock);
+  await assert.rejects(p.executar({ telefone: '5547900000002', acao: 'silenciar', jid: grupo, ate: -1 }), /colecao_fora_de_sincronia/);
+});
+
+test('silenciadas do celular: lê a coleção só de leitura; o que venceu ou foi tirado sai', async () => {
+  const agora = Date.now();
+  const p = new PonteDeAcoes({
+    token: TOKEN,
+    escutar: false,
+    baileys: baileys([], {
+      regular_high: {
+        snapshot: {
+          records: [
+            registroDe(['mute', '120363000000000001@g.us'], { muteAction: { muted: true, muteEndTimestamp: -1 } }),
+            registroDe(['mute', '5547900000077@s.whatsapp.net'], { muteAction: { muted: true, muteEndTimestamp: agora + 3600_000 } }),
+            registroDe(['mute', '5547900000088@s.whatsapp.net'], { muteAction: { muted: true, muteEndTimestamp: agora - 1000 } }),
+            registroDe(['mute', '5547900000099@s.whatsapp.net'], { muteAction: { muted: false } }),
+            registroDe(['star', '5547900000077@s.whatsapp.net', 'X', '0', '0'], { starAction: { starred: true } }),
+          ],
+        },
+        patches: [],
+      },
+    }),
+  });
+  p.attach(sessao('5547900000001').sock);
+  const r = await p.executar({ telefone: '5547900000001', acao: 'silenciadas' });
+  assert.deepEqual(r.silenciadas, [{ jid: '120363000000000001@g.us', ate: -1 }, { jid: '5547900000077@s.whatsapp.net', ate: agora + 3600_000 }]);
+});
+
+test('enviar numa conversa temporária: com a expiração, texto ou arquivo, e a citada (até de um grupo)', async () => {
+  const p = new PonteDeAcoes({ token: TOKEN, escutar: false });
+  const s = sessao('5547900000001');
+  p.attach(s.sock);
+  const pessoa = '5547900000077@s.whatsapp.net';
+  const r = await p.executar({ telefone: '5547900000001', acao: 'enviar', jid: pessoa, expiracao: 604800, texto: 'Oi', citada: { id: 'ABC123', fromMe: false, jid: '120363000000000001@g.us', participante: '5547900000077@s.whatsapp.net', texto: 'no grupo' } });
+  assert.deepEqual(r, { id: 'NOVA1', jid: pessoa });
+  assert.deepEqual(s.chamadas[0], ['send', pessoa, { text: 'Oi' }, {
+    ephemeralExpiration: 604800,
+    quoted: { key: { remoteJid: '120363000000000001@g.us', fromMe: false, id: 'ABC123', participant: '5547900000077@s.whatsapp.net' }, message: { conversation: 'no grupo' } },
+  }]);
+  await p.executar({ telefone: '5547900000001', acao: 'enviar', jid: pessoa, expiracao: 86400, texto: 'segue', arquivo: { tipo: 'documento', mimetype: 'application/pdf', nome: 'a.pdf', base64: Buffer.from('%PDF').toString('base64') } });
+  assert.equal(s.chamadas[1][2].document.toString(), '%PDF');
+  assert.equal(s.chamadas[1][2].fileName, 'a.pdf');
+  assert.equal(s.chamadas[1][3].ephemeralExpiration, 86400);
+  await assert.rejects(p.executar({ telefone: '5547900000001', acao: 'enviar', jid: pessoa, expiracao: 3600, texto: 'Oi' }), /dados_invalidos/);
+  await assert.rejects(p.executar({ telefone: '5547900000001', acao: 'enviar', jid: '120363000000000001@g.us', expiracao: 86400, texto: 'Oi' }), /dados_invalidos/);
+  await assert.rejects(p.executar({ telefone: '5547900000001', acao: 'enviar', jid: pessoa, expiracao: 86400, arquivo: { tipo: 'voz', mimetype: 'audio/ogg', base64: 'AAAA' } }), /dados_invalidos/);
+});
+
+test('privacidade: lê os campos conhecidos e muda um por vez, só com valores que o WhatsApp aceita', async () => {
+  const p = new PonteDeAcoes({ token: TOKEN, escutar: false });
+  const s = sessao('5547900000001');
+  p.attach(s.sock);
+  const t = '5547900000001';
+  assert.deepEqual((await p.executar({ telefone: t, acao: 'privacidade' })).privacidade, { last: 'contacts', online: 'match_last_seen', profile: 'all', status: 'contacts', readreceipts: 'all', groupadd: null });
+  await p.executar({ telefone: t, acao: 'mudar-privacidade', campo: 'last', valor: 'none' });
+  await p.executar({ telefone: t, acao: 'mudar-privacidade', campo: 'readreceipts', valor: 'none' });
+  await p.executar({ telefone: t, acao: 'mudar-privacidade', campo: 'temporarias', valor: 86400 });
+  assert.deepEqual(s.chamadas, [['privacidade', 'last', 'none'], ['privacidade', 'readreceipts', 'none'], ['temporarias-padrao', 86400]]);
+  await assert.rejects(p.executar({ telefone: t, acao: 'mudar-privacidade', campo: 'readreceipts', valor: 'contacts' }), /dados_invalidos/);
+  await assert.rejects(p.executar({ telefone: t, acao: 'mudar-privacidade', campo: 'senha', valor: 'all' }), /dados_invalidos/);
+  await assert.rejects(p.executar({ telefone: t, acao: 'mudar-privacidade', campo: 'temporarias', valor: 60 }), /dados_invalidos/);
 });

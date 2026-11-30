@@ -24,6 +24,7 @@ import {
   type Participante,
 } from "../../lib/whatsapp-grupos-fns.ts";
 import { Carregando } from "../comum/Carregando.tsx";
+import { ControleNosDados } from "./ControleDaConversa.tsx";
 import { ImagemComPrevia } from "../comum/ImagemComPrevia.tsx";
 
 /**
@@ -104,6 +105,7 @@ export function PainelDeDados({
         {extra && <div className="bg-superficie">{extra}</div>}
         {conversa?.grupo && <Participantes conversa={conversa} dados={dados.data} carregando={dados.isPending} />}
         {conversa && <FavoritarConversa conversa={conversa} />}
+        {conversa && <ControleNosDados conversa={conversa} />}
         {conversa?.grupo && dados.data?.minha && <AcoesDoGrupo conversa={conversa} dados={dados.data} onSaiu={onFechar} />}
       </div>
     </div>
