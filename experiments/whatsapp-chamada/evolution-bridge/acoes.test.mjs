@@ -473,3 +473,20 @@ test('status: posta em lotes de 10 com o mesmo id (a mídia sobe uma vez); "vist
   await p.executar({ telefone: t, acao: 'ler', jid: 'status@broadcast', mensagens: [{ id: 'STA1', participante: '5547900000077@s.whatsapp.net' }, { id: 'STA2' }] });
   assert.deepEqual(s.chamadas.at(-1), ['ler', [{ remoteJid: 'status@broadcast', id: 'STA1', fromMe: false, participant: '5547900000077@s.whatsapp.net' }]]);
 });
+
+test('gif: vídeo com gifPlayback (e a expiração na conversa temporária); recusa o que não é', async () => {
+  const p = new PonteDeAcoes({ token: TOKEN, escutar: false });
+  const s = sessao('5547900000001');
+  p.attach(s.sock);
+  const mp4 = Buffer.from('mp4-falso').toString('base64');
+  const r = await p.executar({ telefone: '5547900000001', acao: 'gif', jid: '120363000000000001@g.us', base64: mp4, legenda: 'kkk' });
+  assert.deepEqual(r, { id: 'NOVA1', jid: '120363000000000001@g.us' });
+  const [envio] = s.chamadas.filter((c) => c[0] === 'send');
+  assert.equal(envio[2].gifPlayback, true);
+  assert.equal(envio[2].caption, 'kkk');
+  assert.deepEqual(envio[3], {});
+  await p.executar({ telefone: '5547900000001', acao: 'gif', jid: '5547900000077@s.whatsapp.net', base64: mp4, expiracao: 86400 });
+  assert.deepEqual(s.chamadas.filter((c) => c[0] === 'send')[1][3], { ephemeralExpiration: 86400 });
+  await assert.rejects(p.executar({ telefone: '5547900000001', acao: 'gif', jid: '5547900000077@s.whatsapp.net', base64: mp4, expiracao: 60 }), /dados_invalidos/);
+  await assert.rejects(p.executar({ telefone: '5547900000001', acao: 'gif', jid: 'x@broadcast', base64: mp4 }), /dados_invalidos/);
+});

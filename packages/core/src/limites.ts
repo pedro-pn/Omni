@@ -88,6 +88,9 @@ export const LIMITES_FUNCOES: Record<string, RegraDeLimite[]> = {
   apagarRespostaRapida: [{ nome: "whatsapp-conversa", max: 20, janelaMs: MIN }],
   catalogoDoWhatsApp: [{ nome: "whatsapp-catalogo", max: 10, janelaMs: MIN }],
   votarEnquete: [{ nome: "whatsapp-envio", max: 30, janelaMs: MIN }],
+  // GIFs: a busca pergunta ao GIPHY; o envio manda para fora.
+  buscarGifs: [{ nome: "gifs-busca", max: 60, janelaMs: MIN }],
+  enviarGif: [{ nome: "whatsapp-envio", max: 30, janelaMs: MIN }],
   enviarEnqueteWhatsApp: [{ nome: "whatsapp-envio", max: 30, janelaMs: MIN }],
   enviarContatoNaConversa: [{ nome: "whatsapp-envio", max: 30, janelaMs: MIN }],
   enviarLocalizacaoWhatsApp: [{ nome: "whatsapp-envio", max: 30, janelaMs: MIN }],

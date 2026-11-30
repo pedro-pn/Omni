@@ -16,7 +16,7 @@ import { getPonteDeAcoes, getWhatsApp } from "./whatsapp.ts";
  */
 
 /** `voz`: gravado no Omni, sai como mensagem de voz (não como arquivo de áudio). */
-export type ArquivoParaEnviar = { conteudo: Buffer; mimetype: string; nome: string; voz?: boolean; /** Sai como figurinha (até 1 MB). */ figurinha?: boolean };
+export type ArquivoParaEnviar = { conteudo: Buffer; mimetype: string; nome: string; voz?: boolean; /** Sai como figurinha (até 1 MB). */ figurinha?: boolean; /** MP4 que sai como GIF (toca sozinho, sem som). */ gif?: boolean };
 
 /** Gravação do navegador (Chrome: WebM/Opus; Safari: MP4/AAC). */
 export const TIPOS_VOZ = /^audio\/(webm|ogg|mp4|mpeg|aac)$/;
@@ -106,7 +106,11 @@ export async function enviarPeloWhatsApp(
     const tipoNaPonte = !arquivo ? null : arquivo.voz || arquivo.figurinha ? undefined : arquivo.mimetype.startsWith("image/") ? "imagem" : arquivo.mimetype.startsWith("video/") ? "video" : arquivo.mimetype.startsWith("audio/") ? undefined : "documento";
     const pelaPonte = !alvo.grupo && alvo.temporarias && ponte && alvo.linha && tipoNaPonte !== undefined;
     const e = opcoes.especial;
-    const enviada = e
+    // GIF: pela ponte (a Evolution manda o vídeo sem o gifPlayback); sem ela, vai como vídeo.
+    const gifPelaPonte = arquivo?.gif && ponte && alvo.linha;
+    const enviada = gifPelaPonte
+      ? await ponte.enviarGif(alvo.linha!, alvo.grupo ? alvo.jid : alvo.telefone ? `${alvo.telefone}@s.whatsapp.net` : alvo.jid, arquivo.conteudo, { legenda: texto || undefined, expiracao: alvo.grupo ? null : alvo.temporarias })
+      : e
       ? e.tipo === "enquete"
         ? await w.whatsapp.enviarEnquete(alvo.instancia, para, e)
         : e.tipo === "contato"

@@ -21,6 +21,7 @@ describe("atalhos do teclado", () => {
     expect(acaoDoAtalho(t("KeyU", { ctrl: true, alt: true, shift: true }))).toBe("nao-lida");
     expect(acaoDoAtalho(t("KeyM", { ctrl: true, alt: true, shift: true }))).toBe("silenciar");
     expect(acaoDoAtalho(t("KeyE", { ctrl: true, alt: true }))).toBe("emojis");
+    expect(acaoDoAtalho(t("KeyG", { ctrl: true, alt: true }))).toBe("gifs");
     expect(acaoDoAtalho(t("IntlRo", { ctrl: true, alt: true }, "/"))).toBe("pesquisar"); // "/" do ABNT2
     expect(acaoDoAtalho(t("Slash", { ctrl: true }, "/"))).toBe("ajuda");
     expect(acaoDoAtalho(t("ArrowDown", { alt: true }, "ArrowDown"))).toBe("proxima");

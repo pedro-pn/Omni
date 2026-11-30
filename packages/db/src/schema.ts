@@ -26,6 +26,7 @@ export type DetalheDaMensagem = {
   contatos?: Array<{ nome: string; telefones: string[] }>;
   gif?: true;
   visualizacaoUnica?: true;
+  lottie?: true;
   /** Enquete (0099): as opções e se aceita mais de uma resposta. */
   enquete?: { opcoes: string[]; multipla: boolean; /** Segredo da enquete (base64; para votar — não vai à tela). */ segredo?: string; /** Só na tela: dá para votar pelo Omni. */ votavel?: boolean };
 };

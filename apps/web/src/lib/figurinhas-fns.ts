@@ -73,7 +73,8 @@ export const minhasFigurinhas = createServerFn({ method: "GET" }).handler(async 
       .from(schema.whatsappMessages)
       .innerJoin(schema.whatsappChats, eq(schema.whatsappChats.id, schema.whatsappMessages.chatId))
       .innerJoin(schema.whatsappNumbers, eq(schema.whatsappNumbers.id, schema.whatsappChats.numberId))
-      .where(and(eq(schema.whatsappMessages.kind, "figurinha"), eq(schema.whatsappNumbers.ownerPersonId, personId), sql`${schema.whatsappMessages.deletedAt} IS NULL`))
+      // As animadas do WhatsApp (Lottie) ficam de fora: o Omni ainda não as manda.
+      .where(and(eq(schema.whatsappMessages.kind, "figurinha"), eq(schema.whatsappNumbers.ownerPersonId, personId), sql`${schema.whatsappMessages.deletedAt} IS NULL`, sql`NOT coalesce(${schema.whatsappMessages.detail} ? 'lottie', false)`))
       .orderBy(desc(schema.whatsappMessages.sentAt))
       .limit(60);
     return { minhas, recentes };
