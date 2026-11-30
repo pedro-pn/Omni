@@ -27,7 +27,7 @@ import { emailDoAviso } from "../../lib/caixa-fns.ts";
 import { ContatoEPrisma } from "../unica/Sugestoes.tsx";
 import { acharContato, FiltrosDaCaixa, juntarContatos, ListaUnica, PainelContatoEmail, useAgenda, useCorrespondentes, type FiltroCaixa, type MissaoNaCaixa } from "../unica/CaixaUnica.tsx";
 import { eConversaPrivada, grupoDeCadaMissao } from "../../lib/missoes-whatsapp.ts";
-import { AbrirDadosContexto, PainelDeDados } from "../conversas/DadosDaConversa.tsx";
+import { AbrirDadosContexto, PainelDeBusca, PainelDeDados } from "../conversas/DadosDaConversa.tsx";
 import { iconeComBarraAntiga } from "../../lib/tela-iphone.ts";
 import { etapaResumo, tituloMissao, type Modulo } from "@omni/core";
 import { Carregando } from "../comum/Carregando.tsx";
@@ -180,8 +180,9 @@ export function AppShell({ me }: { me: Me }) {
   const [tarefaDoAviso, setTarefaDoAviso] = useState<string | null>(null);
   const [filtroRevisao, setFiltroRevisao] = useState<FiltroRevisao>("todas");
   // Dados da conversa/missão (como no WhatsApp Web): abre ao tocar no nome no alto; fecha ao trocar.
-  const [dadosAbertos, setDadosAbertos] = useState(false);
-  const abrirDados = useCallback(() => setDadosAbertos(true), []);
+  const [painelLado, setPainelLado] = useState<null | "dados" | "busca">(null);
+  const abrirDados = useCallback((qual: "dados" | "busca" = "dados") => setPainelLado(qual), []);
+  const fecharLado = useCallback(() => setPainelLado(null), []);
   // Links: tarefa (/?task=ID, o formato do Foco, ou /?tarefa=ID), missão (/?missao=ID&aba=interno),
   // conversa (/?conversa=ID) e aba (/?ver=tarefas) — também o que a notificação do celular abre.
   useEffect(() => {
@@ -356,7 +357,7 @@ export function AppShell({ me }: { me: Me }) {
     Boolean(revisaoDados) ||
     ((view === "emails" || view === "tudo") && centroEmail !== null) ||
     Boolean(unico);
-  useEffect(() => setDadosAbertos(false), [view, conversaId, missaoId, contatoUnico]);
+  useEffect(() => setPainelLado(null), [view, conversaId, missaoId, contatoUnico]);
   const escreverEmail = (para: string) => setCentroEmail({ tipo: "escrever", rascunho: { para, cc: "", cco: "", assunto: "", texto: "" } });
   const trocarView = (v: View) => {
     setView(v);
@@ -368,7 +369,9 @@ export function AppShell({ me }: { me: Me }) {
     setBusca("");
   };
 
-  const temDados = dadosAbertos && Boolean(missao || conversa || unico);
+  // Pesquisa: na conversa aberta (na missão, no grupo dela).
+  const conversaDaBusca = painelLado === "busca" ? (missao ? (gruposDasMissoes.get(missao.id) ?? null) : conversa) : null;
+  const temDados = (painelLado === "dados" && Boolean(missao || conversa || unico)) || Boolean(conversaDaBusca);
   // relative + overflow-hidden: nada posicionado lá dentro (ex.: rótulo sr-only no fim de um
   // painel comprido) pode aumentar a página e criar uma rolagem da página inteira.
   return (
@@ -736,13 +739,15 @@ export function AppShell({ me }: { me: Me }) {
           aria-label="Dados"
           className="fixed inset-0 z-40 flex flex-col border-linha bg-superficie pt-[env(safe-area-inset-top)] sm:left-auto sm:w-[400px] sm:border-l sm:shadow-xl xl:static xl:z-auto xl:w-auto xl:pt-0 xl:shadow-none"
         >
-          {missao ? (
+          {conversaDaBusca ? (
+            <PainelDeBusca key={conversaDaBusca.id} conversa={conversaDaBusca} onFechar={fecharLado} />
+          ) : missao ? (
             <PainelDeDados
               titulo="Dados da missão"
               conversa={gruposDasMissoes.get(missao.id) ?? null}
               cabecalho={{ nome: tituloMissao(missao.code, missao.clientName), subtitulo: etapaResumo(missao.stage) }}
               extra={<MissionContext missao={missao} />}
-              onFechar={() => setDadosAbertos(false)}
+              onFechar={fecharLado}
             />
           ) : conversa ? (
             <PainelDeDados
@@ -767,7 +772,7 @@ export function AppShell({ me }: { me: Me }) {
                   </div>
                 ) : null
               }
-              onFechar={() => setDadosAbertos(false)}
+              onFechar={fecharLado}
             />
           ) : unico ? (
             <PainelDeDados
@@ -779,7 +784,7 @@ export function AppShell({ me }: { me: Me }) {
                   <NoPrismaInfo email={unico.enderecos[0] ?? null} telefone={unico.telefones[0] ?? null} />
                 </div>
               }
-              onFechar={() => setDadosAbertos(false)}
+              onFechar={fecharLado}
             />
           ) : null}
         </aside>

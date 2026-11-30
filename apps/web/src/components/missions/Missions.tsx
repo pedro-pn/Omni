@@ -55,6 +55,7 @@ import { AcessoMissao } from "./AcessoMissao.tsx";
 import {
   useWhatsAppDaMissao,
   FotoConversa,
+  TiqueDaLista,
   WhatsAppDaMissao,
 } from "../conversas/Conversas.tsx";
 import {
@@ -210,7 +211,10 @@ export function MissionList({
                           </span>
                           <span className="flex items-center justify-between gap-2">
                             {grupo?.previa ? (
-                              <span className={`truncate text-sm ${naoLidasGrupo ? "text-ink" : "text-muted"}`}>{grupo.previa}</span>
+                              <span className={`flex min-w-0 items-center gap-1 text-sm ${naoLidasGrupo ? "text-ink" : "text-muted"}`}>
+                                <TiqueDaLista status={grupo.minhaUltima} />
+                                <span className="truncate">{grupo.previa}</span>
+                              </span>
                             ) : (
                               <span
                                 className={`truncate text-sm ${etapa ? "text-azul" : "text-muted"}`}
@@ -601,7 +605,7 @@ export function MissionDetail({
         {/* Como no WhatsApp Web: tocar no nome abre os dados da missão (e do grupo) ao lado. */}
         <button
           type="button"
-          onClick={abrirDados ?? undefined}
+          onClick={() => abrirDados?.("dados")}
           disabled={!abrirDados}
           title={abrirDados ? "Dados da missão" : undefined}
           className="flex min-w-0 items-center gap-3 text-left disabled:cursor-default"

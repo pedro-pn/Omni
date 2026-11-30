@@ -1,10 +1,13 @@
 import { formatarTelefone } from "@omni/core";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, Camera, Check, ChevronRight, Copy, FileText, Link2, LogOut, MoreVertical, Pencil, Play, Settings2, UserPlus, Users, X } from "lucide-react";
+import { ArrowLeft, Camera, Check, ChevronRight, Copy, FileText, Link2, LogOut, MoreVertical, Pencil, Play, Search, Settings2, UserPlus, Users, X } from "lucide-react";
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 
 import type { ConversaResumo } from "../../lib/conversas-fns.ts";
 import { quandoCurto } from "../../lib/datas-sp.ts";
+import { buscarNaConversa, type AchadoNaConversa } from "../../lib/busca-conversa-fns.ts";
+import { diaSP, filtrarMensagens, temFiltro, trechos, type FiltroDaBusca } from "../../lib/busca-conversa.ts";
+import { mensagensDoAparelho, pessoaDoAparelho } from "../../lib/whatsapp-aparelho.ts";
 import { abrirConversaNova, contatosDoWhatsApp, telefoneComDdi } from "../../lib/whatsapp-aparelho-fns.ts";
 import {
   configurarGrupo,
@@ -28,8 +31,8 @@ import { ImagemComPrevia } from "../comum/ImagemComPrevia.tsx";
  * dá para mudar no grupo. Substitui a coluna fixa da direita ("Missão"/"Contexto").
  */
 
-/** Abre o painel de dados (a tela principal fornece; sem ela, o nome no alto não é botão). */
-export const AbrirDadosContexto = createContext<(() => void) | null>(null);
+/** Abre o painel ao lado: os dados ou a pesquisa na conversa (a tela principal fornece; sem ela, o nome no alto não é botão). */
+export const AbrirDadosContexto = createContext<((qual?: "dados" | "busca") => void) | null>(null);
 export const useAbrirDados = () => useContext(AbrirDadosContexto);
 
 const erroDe = (e: unknown, padrao: string) => (e instanceof Error && e.message ? e.message : padrao);
@@ -748,3 +751,152 @@ export function NovoGrupo({ numberId, fechar, onCriado }: { numberId: string; fe
     />
   );
 }
+
+// ---------------------------------------------------------------- pesquisar na conversa
+
+/**
+ * Pesquisar mensagens, como no WhatsApp Web: texto, período e quem mandou. Junta o que o Omni guarda
+ * (servidor) com o histórico baixado no aparelho; tocar no resultado leva à mensagem na conversa.
+ */
+export function PainelDeBusca({ conversa, onFechar }: { conversa: ConversaResumo; onFechar: () => void }) {
+  const [filtro, setFiltro] = useState<FiltroDaBusca>({ termo: "" });
+  const [adiado, setAdiado] = useState<FiltroDaBusca>(filtro);
+  useEffect(() => {
+    const t = setTimeout(() => setAdiado(filtro), 300);
+    return () => clearTimeout(t);
+  }, [filtro]);
+  useEffect(() => {
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && onFechar();
+    window.addEventListener("keydown", esc);
+    return () => window.removeEventListener("keydown", esc);
+  }, [onFechar]);
+  const servidor = useQuery({
+    queryKey: ["whatsapp", "busca", conversa.id, adiado],
+    queryFn: () => buscarNaConversa({ data: { chatId: conversa.id, termo: adiado.termo, de: adiado.de || undefined, ate: adiado.ate || undefined, autor: adiado.autor || undefined } }),
+    staleTime: 30_000,
+  });
+  const [doAparelho, setDoAparelho] = useState<AchadoNaConversa[]>([]);
+  useEffect(() => {
+    const personId = pessoaDoAparelho();
+    if (!personId || !temFiltro(adiado)) return setDoAparelho([]);
+    let vivo = true;
+    mensagensDoAparelho(personId, conversa.id, 5000)
+      .then((r) => {
+        if (!vivo) return;
+        setDoAparelho(
+          filtrarMensagens(r.mensagens, adiado).map((x) => ({ id: `h:${x.waId}`, waId: x.waId, tipo: x.tipo, texto: x.texto, arquivo: x.arquivo, em: x.em, deMim: x.deMim, autor: x.deMim ? "Você" : x.autor })),
+        );
+      })
+      .catch(() => vivo && setDoAparelho([]));
+    return () => {
+      vivo = false;
+    };
+  }, [conversa.id, adiado]);
+  // Os dois juntos, sem repetir (a mesma mensagem pode estar nos dois), os mais novos primeiro.
+  const achados = (() => {
+    const porWa = new Map<string, AchadoNaConversa>();
+    for (const a of [...(servidor.data?.achados ?? []), ...doAparelho]) if (!porWa.has(a.waId)) porWa.set(a.waId, a);
+    return [...porWa.values()].sort((a, b) => b.em.localeCompare(a.em)).slice(0, 200);
+  })();
+  const irPara = (a: AchadoNaConversa) => {
+    window.dispatchEvent(new CustomEvent("omni:ir-para-mensagem", { detail: { chatId: conversa.id, waId: a.waId } }));
+    // Fora da tela larga o painel cobre a conversa: fecha para mostrar a mensagem.
+    if (window.innerWidth < 1280) onFechar();
+  };
+  const campo = "rounded-md border border-linha bg-superficie px-2 py-1.5 text-sm outline-none focus:border-floresta";
+  return (
+    <div className="flex h-full min-h-0 flex-col bg-superficie">
+      <header className="flex items-center gap-3 border-b border-linha px-4 py-3">
+        <button type="button" onClick={onFechar} aria-label="Fechar" className="rounded-md p-1.5 hover:bg-superficie-2">
+          <X size={20} />
+        </button>
+        <h2 className="font-semibold">Pesquisar mensagens</h2>
+      </header>
+      <div className="space-y-2 border-b border-linha p-3">
+        <label className="flex items-center gap-2 rounded-md bg-superficie-2 px-3 py-2 focus-within:outline-2 focus-within:outline-azul">
+          <Search size={16} className="text-muted" aria-hidden />
+          <input
+            autoFocus
+            type="search"
+            value={filtro.termo}
+            onChange={(e) => setFiltro((f) => ({ ...f, termo: e.target.value }))}
+            placeholder="Pesquisar nesta conversa…"
+            aria-label="Texto da pesquisa"
+            className="w-full bg-transparent outline-none"
+          />
+        </label>
+        <div className="grid grid-cols-2 gap-2">
+          <label className="text-xs text-muted">
+            De
+            <input type="date" value={filtro.de ?? ""} onChange={(e) => setFiltro((f) => ({ ...f, de: e.target.value || undefined }))} className={`mt-0.5 w-full ${campo}`} />
+          </label>
+          <label className="text-xs text-muted">
+            Até
+            <input type="date" value={filtro.ate ?? ""} onChange={(e) => setFiltro((f) => ({ ...f, ate: e.target.value || undefined }))} className={`mt-0.5 w-full ${campo}`} />
+          </label>
+        </div>
+        <label className="block text-xs text-muted">
+          Quem mandou
+          <select value={filtro.autor ?? ""} onChange={(e) => setFiltro((f) => ({ ...f, autor: e.target.value || undefined }))} className={`mt-0.5 w-full ${campo}`}>
+            <option value="">Todos</option>
+            <option value="eu">Você</option>
+            {conversa.grupo
+              ? (servidor.data?.autores ?? []).map((a) => (
+                  <option key={a.jid} value={a.jid}>
+                    {a.nome}
+                  </option>
+                ))
+              : (servidor.data?.autores ?? []).slice(0, 1).map((a) => (
+                  <option key={a.jid} value={a.jid}>
+                    {conversa.nome}
+                  </option>
+                ))}
+          </select>
+        </label>
+        {(filtro.de || filtro.ate || filtro.autor) && (
+          <button type="button" onClick={() => setFiltro((f) => ({ termo: f.termo }))} className="text-xs text-azul underline">
+            Limpar filtros
+          </button>
+        )}
+      </div>
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        {!temFiltro(adiado) ? (
+          <p className="px-4 py-8 text-center text-sm text-muted">Escreva ao menos 2 letras ou escolha uma data ou uma pessoa.</p>
+        ) : servidor.isPending ? (
+          <Carregando className="py-6" />
+        ) : servidor.isError ? (
+          <p className="px-4 py-6 text-sm text-vermelho">{erroDe(servidor.error, "Não foi possível pesquisar.")}</p>
+        ) : !achados.length ? (
+          <p className="px-4 py-8 text-center text-sm text-muted">Nenhuma mensagem encontrada.</p>
+        ) : (
+          <ul>
+            {achados.map((a) => (
+              <li key={a.waId} className="border-b border-linha">
+                <button type="button" onClick={() => irPara(a)} className="block w-full px-4 py-2.5 text-left hover:bg-superficie-2">
+                  <span className="flex justify-between gap-2 text-xs text-muted">
+                    <span className="truncate">{a.autor ?? (a.deMim ? "Você" : "")}</span>
+                    <span className="shrink-0">{diaSP(a.em).split("-").reverse().join("/")}</span>
+                  </span>
+                  <span className="line-clamp-3 text-sm">
+                    {a.texto
+                      ? trechos(a.texto, adiado.termo).map((p, i) =>
+                          p.achado ? (
+                            <mark key={i} className="rounded bg-amber-200 px-0.5 text-black">
+                              {p.t}
+                            </mark>
+                          ) : (
+                            <span key={i}>{p.t}</span>
+                          ),
+                        )
+                      : (a.arquivo ?? `[${a.tipo}]`)}
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </div>
+  );
+}
+
