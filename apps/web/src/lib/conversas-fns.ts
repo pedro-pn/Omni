@@ -10,6 +10,7 @@ import { getEnv } from "../server/env.ts";
 import { personIdFromRequest } from "../server/session.ts";
 import { enviarPeloWhatsApp } from "../server/whatsapp-envio.ts";
 import { confirmarLeitura } from "../server/whatsapp-presenca.ts";
+import { telefoneComDdi } from "./whatsapp-aparelho-fns.ts";
 import { arquivarNoCelular, marcarLidaNoCelular } from "../server/whatsapp-celular.ts";
 import { enderecoDoProxy } from "../server/email-imagem.ts";
 import { previaDoEndereco, type PreviaDeLink } from "../server/link-previa.ts";
@@ -78,7 +79,9 @@ export type MensagemWhatsApp = {
   autorId?: string | null;
   /** Grupo, quem não está salvo na agenda: o nome de perfil ("~ Nome"), ao lado do número. */
   autorPerfil?: string | null;
-  tipo: "texto" | "imagem" | "video" | "audio" | "documento" | "figurinha" | "localizacao" | "contato" | "outro";
+  tipo: "texto" | "imagem" | "video" | "audio" | "documento" | "figurinha" | "localizacao" | "contato" | "enquete" | "outro";
+  /** Enquete (0099): quem votou e a escolha atual (só as enquetes que o Omni guarda). */
+  votos?: Array<{ quem: string; deMim: boolean; opcoes: string[]; em: string }>;
   texto: string | null;
   arquivo: string | null;
   em: string;
@@ -360,9 +363,11 @@ export const mensagensDaConversa = createServerFn({ method: "GET" })
         .where(eq(schema.whatsappChats.id, data.chatId));
       // Grupo: quem escreveu pelo nome salvo na agenda do celular; senão o número e o nome de perfil (0088).
       const comMencao = linhas.some((x) => x.mentions.length);
-      if (conversa && (conversa.grupo || comMencao)) {
+      const enquetes = linhas.filter((x) => x.kind === "enquete").map((x) => x.waId);
+      let agenda: Agenda | null = null;
+      if (conversa && (conversa.grupo || comMencao || enquetes.length)) {
         const [num] = await db.select({ lida: schema.whatsappNumbers.contactsSyncedAt }).from(schema.whatsappNumbers).where(eq(schema.whatsappNumbers.id, conversa.numberId));
-        const agenda = num?.lida ? ((await agendasDosNumeros(db, [conversa.numberId])).get(conversa.numberId) ?? null) : null;
+        agenda = num?.lida ? ((await agendasDosNumeros(db, [conversa.numberId])).get(conversa.numberId) ?? null) : null;
         // Marcações (0089): o @lid ou @número do texto vira o nome.
         if (comMencao) {
           const mencoes = await mencoesDasMensagens(db, conversa, linhas, agenda);
@@ -380,6 +385,22 @@ export const mensagensDaConversa = createServerFn({ method: "GET" })
             msg.autorPerfil = n.perfil;
           }
         }
+      }
+      // Enquetes (0099): os votos de cada uma, com o nome de quem votou (agenda, perfil ou número).
+      if (enquetes.length) {
+        const votos = await db
+          .select()
+          .from(schema.whatsappPollVotes)
+          .where(and(eq(schema.whatsappPollVotes.chatId, data.chatId), inArray(schema.whatsappPollVotes.pollWaId, enquetes)));
+        const perfis = new Map(linhas.flatMap((x) => (x.authorJid && x.authorName ? [[x.authorJid, x.authorName] as const] : [])));
+        const porEnquete = new Map<string, NonNullable<MensagemWhatsApp["votos"]>>();
+        for (const v of votos) {
+          // Quem não está na agenda aparece pelo nome de perfil (como no "digitando…").
+          const n = v.voterJid === "eu" ? null : nomeDoAutor(v.voterJid, perfis.get(v.voterJid) ?? null, agenda);
+          const quem = v.voterJid === "eu" ? "Você" : (n?.perfil ?? n?.autor ?? "Contato");
+          porEnquete.set(v.pollWaId, [...(porEnquete.get(v.pollWaId) ?? []), { quem, deMim: v.voterJid === "eu", opcoes: v.options, em: v.votedAt.toISOString() }]);
+        }
+        for (const msg of todas) if (msg.tipo === "enquete" && msg.waId) msg.votos = porEnquete.get(msg.waId) ?? [];
       }
       const tel = conversa && !conversa.grupo ? (conversa.telefone ?? conversa.jid.match(/^(\d{8,15})@s\.whatsapp\.net$/)?.[1] ?? null) : null;
       if (conversa && tel) {
@@ -464,6 +485,54 @@ export const enviarMensagemWhatsApp = createServerFn({ method: "POST" })
   .handler(async ({ data }): Promise<{ modo: "ensaio" | "real" }> =>
     enviarPeloWhatsApp(await pessoa(), data.chatId, data.texto, undefined, { citada: data.citada, mencoes: data.mencoes, mencionarTodos: data.mencionarTodos }),
   );
+
+/** Enquete, como no WhatsApp: pergunta, 2 a 12 opções e se aceita mais de uma resposta. */
+export const enviarEnqueteWhatsApp = createServerFn({ method: "POST" })
+  .validator(
+    z.object({
+      chatId: z.uuid(),
+      pergunta: z.string().trim().min(1, "Escreva a pergunta.").max(255, "Pergunta com até 255 caracteres."),
+      opcoes: z.array(z.string().trim().min(1).max(100, "Opção com até 100 caracteres.")).min(2, "Ponha ao menos 2 opções.").max(12, "Até 12 opções."),
+      multipla: z.boolean(),
+    }),
+  )
+  .handler(async ({ data }): Promise<{ modo: "ensaio" | "real" }> => {
+    const opcoes = [...new Set(data.opcoes)];
+    if (opcoes.length < 2) throw new ErroParaTela("As opções precisam ser diferentes.");
+    const resumo = `📊 ${data.pergunta}\n${opcoes.map((o) => `○ ${o}`).join("\n")}`;
+    return enviarPeloWhatsApp(await pessoa(), data.chatId, resumo, undefined, { especial: { tipo: "enquete", pergunta: data.pergunta, opcoes, multipla: data.multipla } });
+  });
+
+/** Cartão de contato (até 10): nome e telefone com DDD (ou DDI de outro país). */
+export const enviarContatoNaConversa = createServerFn({ method: "POST" })
+  .validator(z.object({ chatId: z.uuid(), contatos: z.array(z.object({ nome: z.string().trim().min(1, "Escreva o nome.").max(120), telefone: z.string().trim().min(8).max(30) })).min(1).max(10) }))
+  .handler(async ({ data }): Promise<{ modo: "ensaio" | "real" }> => {
+    const contatos = data.contatos.map((c) => {
+      const telefone = telefoneComDdi(c.telefone);
+      if (!telefone) throw new ErroParaTela(`Número inválido para ${c.nome}. Use o DDD e o número (ex.: 47 99999-0000).`);
+      return { nome: c.nome, telefone };
+    });
+    const resumo = contatos.map((c) => `👤 ${c.nome} · ${formatarTelefone(c.telefone) ?? c.telefone}`).join("\n");
+    return enviarPeloWhatsApp(await pessoa(), data.chatId, resumo, undefined, { especial: { tipo: "contato", contatos } });
+  });
+
+/** Localização: o ponto (da localização atual do aparelho, de um link de mapa ou de coordenadas) e um nome. */
+export const enviarLocalizacaoWhatsApp = createServerFn({ method: "POST" })
+  .validator(
+    z.object({
+      chatId: z.uuid(),
+      lat: z.number().min(-90).max(90),
+      lng: z.number().min(-180).max(180),
+      nome: z.string().trim().max(200).nullable(),
+      endereco: z.string().trim().max(300).nullable(),
+    }),
+  )
+  .handler(async ({ data }): Promise<{ modo: "ensaio" | "real" }> => {
+    const resumo = `📍 ${data.nome || data.endereco || "Localização"} (${data.lat.toFixed(5)}, ${data.lng.toFixed(5)})`;
+    return enviarPeloWhatsApp(await pessoa(), data.chatId, resumo, undefined, {
+      especial: { tipo: "localizacao", lat: data.lat, lng: data.lng, nome: data.nome || null, endereco: data.endereco || null },
+    });
+  });
 
 /** Modo de envio deste ambiente (para a tela avisar quando é ensaio). */
 export const modoEnvioWhatsApp = createServerFn({ method: "GET" }).handler(async () => {

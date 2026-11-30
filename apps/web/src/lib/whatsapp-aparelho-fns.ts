@@ -51,6 +51,7 @@ const PREVIA: Record<Mensagem["conteudo"], string> = {
   figurinha: "[figurinha]",
   localizacao: "[localização]",
   contato: "[contato]",
+  enquete: "[enquete]",
   outro: "[mensagem]",
 };
 const previa = (m: Mensagem) => (m.texto ?? (m.conteudo === "documento" && m.arquivo ? `[arquivo] ${m.arquivo}` : PREVIA[m.conteudo])).slice(0, 160);

@@ -1,6 +1,6 @@
 import { formatarTelefone } from "@omni/core";
 import { useMutation } from "@tanstack/react-query";
-import { EyeOff, MapPin, MessageCircle, Radio, UserPlus, UserRound } from "lucide-react";
+import { Check, ChartBar, EyeOff, MapPin, MessageCircle, Radio, UserPlus, UserRound } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import type { MensagemWhatsApp } from "../../lib/conversas-fns.ts";
@@ -103,6 +103,64 @@ export function VisualizacaoUnica({ tipo, deMim }: { tipo: MensagemWhatsApp["tip
         <span className={`text-xs ${deMim ? "text-white/80" : "text-muted"}`}>Por privacidade, o WhatsApp só abre no celular.</span>
       </span>
     </p>
+  );
+}
+
+/**
+ * Enquete, como no WhatsApp: a pergunta, cada opção com a quantidade de votos e a barra (parte de
+ * quem votou), o meu voto marcado e "Ver votos" com quem escolheu o quê. Votar, pelo celular.
+ */
+export function Enquete({ pergunta, e, votos, deMim }: { pergunta: string | null; e: NonNullable<Detalhe["enquete"]>; votos: NonNullable<MensagemWhatsApp["votos"]>; deMim: boolean }) {
+  const [ver, setVer] = useState(false);
+  const total = votos.length;
+  const sub = deMim ? "text-white/80" : "text-muted";
+  const opcoes = e.opcoes.map((o) => ({ o, quem: votos.filter((v) => v.opcoes.includes(o)), minha: votos.some((v) => v.deMim && v.opcoes.includes(o)) }));
+  return (
+    <div className="mb-1 min-w-60">
+      <p className="flex items-start gap-1.5 font-semibold">
+        <ChartBar size={16} aria-hidden className="mt-0.5 shrink-0" /> {pergunta ?? "Enquete"}
+      </p>
+      <p className={`mb-2 text-xs ${sub}`}>{e.multipla ? "Selecione uma ou mais opções" : "Selecione uma opção"}</p>
+      <ul className="space-y-2">
+        {opcoes.map(({ o, quem, minha }) => (
+          <li key={o}>
+            <div className="flex items-center gap-2 text-sm">
+              <span
+                className={`flex size-4 shrink-0 items-center justify-center rounded-full border ${minha ? (deMim ? "border-white bg-white text-floresta" : "border-floresta bg-floresta text-white") : "border-current/40"}`}
+                aria-hidden
+              >
+                {minha && <Check size={11} />}
+              </span>
+              <span className="min-w-0 flex-1 break-words">{o}</span>
+              <span className={`shrink-0 tabular-nums text-xs ${sub}`}>{quem.length}</span>
+            </div>
+            <div className={`ml-6 mt-1 h-1.5 rounded-full ${deMim ? "bg-white/20" : "bg-superficie-2"}`}>
+              <div className={`h-full rounded-full ${deMim ? "bg-white" : "bg-floresta"}`} style={{ width: `${total ? (quem.length / total) * 100 : 0}%` }} />
+            </div>
+          </li>
+        ))}
+      </ul>
+      <div className={`mt-2 flex items-center justify-between gap-2 border-t border-current/15 pt-1.5 text-xs ${sub}`}>
+        <span>{total === 1 ? "1 voto" : `${total} votos`} · vote pelo celular</span>
+        {total > 0 && (
+          <button type="button" onClick={() => setVer((x) => !x)} aria-expanded={ver} className="font-medium hover:underline">
+            {ver ? "Esconder votos" : "Ver votos"}
+          </button>
+        )}
+      </div>
+      {ver && (
+        <dl className="mt-1.5 space-y-1.5 text-xs">
+          {opcoes
+            .filter((x) => x.quem.length)
+            .map(({ o, quem }) => (
+              <div key={o}>
+                <dt className="font-semibold">{o}</dt>
+                <dd className={sub}>{quem.map((q) => q.quem).join(", ")}</dd>
+              </div>
+            ))}
+        </dl>
+      )}
+    </div>
   );
 }
 

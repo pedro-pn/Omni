@@ -67,7 +67,7 @@ import { abrirConversaNova, contatosDoWhatsApp, telefoneComDdi } from "../../lib
 import type { Mencao } from "../../lib/nomes-whatsapp.ts";
 import { PreviaDaConversa, usePresencaDoAlto, usePresencaNaConversa } from "./Presenca.tsx";
 import { avisarAtalho, irDepoisDeAbrir, irParaFeito, irParaPendente, ordemDaLista, ouvirAtalho, respostaPendente } from "../../lib/whatsapp-tela.ts";
-import { AudioComVelocidade, CartaoDeContato, Gif, Localizacao, VisualizacaoUnica } from "./MidiaEspecial.tsx";
+import { AudioComVelocidade, CartaoDeContato, Enquete, Gif, Localizacao, VisualizacaoUnica } from "./MidiaEspecial.tsx";
 import { AvisoDeBloqueio, DialogoSilenciar, silenciadaAgora } from "./ControleDaConversa.tsx";
 import { CaixaDeEscrever, useSoltarNaConversa, type AnexarNaCaixa } from "./CaixaDeEscrever.tsx";
 import { EscolherFundo, estiloDoFundo, useFundoDaConversa } from "./FundoConversa.tsx";
@@ -937,6 +937,7 @@ const ROTULO_TIPO: Record<MensagemWhatsApp["tipo"], string> = {
   figurinha: "Figurinha",
   localizacao: "Localização",
   contato: "Contato",
+  enquete: "Enquete",
   outro: "Mensagem que o Omni ainda não mostra",
 };
 
@@ -1077,6 +1078,8 @@ function Balao({
       <Localizacao l={m.detalhe.localizacao} deMim={m.deMim && !m.ensaio} />
     ) : m.tipo === "contato" && m.detalhe?.contatos?.length ? (
       <CartaoDeContato contatos={m.detalhe.contatos} deMim={m.deMim && !m.ensaio} />
+    ) : m.tipo === "enquete" && m.detalhe?.enquete ? (
+      <Enquete pergunta={m.texto} e={m.detalhe.enquete} votos={m.votos ?? []} deMim={m.deMim && !m.ensaio} />
     ) : null;
   return (
     <div

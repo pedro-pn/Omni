@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { FileText, Mic, Paperclip, Send, Timer, Trash2, X } from "lucide-react";
+import { FileText, Mic, Send, Timer, Trash2, X } from "lucide-react";
 import { useEffect, useRef, useState, type DragEvent, type FormEvent, type MutableRefObject } from "react";
 
 import { enviarMensagemWhatsApp, modoEnvioWhatsApp, type ConversaResumo, type MensagemWhatsApp } from "../../lib/conversas-fns.ts";
@@ -12,6 +12,7 @@ import { BotaoFigurinhas } from "./Figurinhas.tsx";
 import { MAX_SEGUNDOS_VOZ, relogio, useGravador } from "./gravador.ts";
 import { useSinalizarEscrita } from "./Presenca.tsx";
 import { NOME_TEMPORARIAS } from "./ControleDaConversa.tsx";
+import { MenuDeAnexar } from "./EnviarEspecial.tsx";
 
 /**
  * A caixa de escrever da conversa, como no WhatsApp Web (30/11/2026): rascunho por conversa,
@@ -364,15 +365,7 @@ export function CaixaDeEscrever({
               e.target.value = "";
             }}
           />
-          <button
-            type="button"
-            onClick={() => seletor.current?.click()}
-            aria-label="Anexar arquivos"
-            title="Anexar (ou cole/arraste para a conversa)"
-            className="flex size-10 items-center justify-center rounded-md border border-linha hover:bg-superficie-2"
-          >
-            <Paperclip size={18} />
-          </button>
+          <MenuDeAnexar conversa={conversa} abrirArquivos={() => seletor.current?.click()} />
           <textarea
             ref={caixaTexto}
             value={texto}

@@ -43,7 +43,7 @@ export function politicaCsp(nonce: string): string {
 }
 
 /** Recursos do aparelho: só o microfone (voz e chamadas), e só para o próprio Omni. */
-export const PERMISSIONS_POLICY = "camera=(), microphone=(self), geolocation=(), payment=(), usb=(), serial=(), bluetooth=(), hid=(), midi=(), display-capture=(), interest-cohort=()";
+export const PERMISSIONS_POLICY = "camera=(), microphone=(self), geolocation=(self), payment=(), usb=(), serial=(), bluetooth=(), hid=(), midi=(), display-capture=(), interest-cohort=()";
 
 export function novoNonce(): string {
   return randomBytes(16).toString("base64");

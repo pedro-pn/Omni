@@ -23,9 +23,12 @@ const PREVIA: Record<Mensagem["conteudo"], string> = {
   figurinha: "[figurinha]",
   localizacao: "[localização]",
   contato: "[contato]",
+  enquete: "[enquete]",
   outro: "[mensagem]",
 };
-const previa = (m: Mensagem) => (m.texto ?? (m.conteudo === "documento" && m.arquivo ? `[arquivo] ${m.arquivo}` : PREVIA[m.conteudo])).slice(0, 160);
+// Enquete: "📊 pergunta", como no webhook (0099).
+const previa = (m: Mensagem) =>
+  (m.conteudo === "enquete" && m.texto ? `📊 ${m.texto}` : (m.texto ?? (m.conteudo === "documento" && m.arquivo ? `[arquivo] ${m.arquivo}` : PREVIA[m.conteudo]))).slice(0, 160);
 
 /** Grava mensagens de um número (sem duplicar); devolve quantas eram novas e em quais conversas. */
 export async function guardarMensagens(db: Db, numberId: string, mensagens: Mensagem[]): Promise<{ novas: number; conversas: Set<string> }> {

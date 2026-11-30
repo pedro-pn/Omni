@@ -79,6 +79,9 @@ export const LIMITES_FUNCOES: Record<string, RegraDeLimite[]> = {
   salvarPerfilComercial: [{ nome: "whatsapp-perfil", max: 10, janelaMs: MIN }],
   // Figurinhas: enviar (mensagem para fora) e guardar (baixa do WhatsApp/celular).
   enviarFigurinha: [{ nome: "whatsapp-envio", max: 30, janelaMs: MIN }],
+  enviarEnqueteWhatsApp: [{ nome: "whatsapp-envio", max: 30, janelaMs: MIN }],
+  enviarContatoNaConversa: [{ nome: "whatsapp-envio", max: 30, janelaMs: MIN }],
+  enviarLocalizacaoWhatsApp: [{ nome: "whatsapp-envio", max: 30, janelaMs: MIN }],
   guardarFigurinha: [{ nome: "whatsapp-figurinha-guardar", max: 30, janelaMs: MIN }],
   // Presença (online a cada 20 s, digitando a cada 5 s): vai ao WhatsApp em nome da pessoa.
   presencaNaConversa: [{ nome: "whatsapp-presenca", max: 60, janelaMs: MIN }],

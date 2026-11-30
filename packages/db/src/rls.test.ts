@@ -17,6 +17,7 @@ import {
   prismaCredentials,
   syncRuns,
   whatsappChatFavorites,
+  whatsappPollVotes,
   whatsappFigurinhas,
 } from "./schema.ts";
 import { login, logout, resolveSession } from "./sessions.ts";
@@ -473,6 +474,39 @@ describe.skipIf(!available)("RLS e sessões", () => {
       expect(apagadas).toBeGreaterThanOrEqual(1);
       expect((await owner.query("select wa_id from whatsapp_messages where chat_id = $1 order by wa_id", [chat])).rows.map((r) => r.wa_id)).toEqual(["TEMP2"]);
       expect((await owner.query("select body from whatsapp_outbox where chat_id = $1 and wa_id = 'TEMP1'", [chat])).rows[0].body).toBe("[mensagem temporária]");
+    });
+  });
+
+  describe("enquetes (0099)", () => {
+    it("voto só em enquete guardada; troca a escolha, tira com lista vazia; quem não vê a conversa não vê o voto; sai com a enquete", async () => {
+      const instancia = `omni-${randomUUID().replaceAll("-", "").slice(0, 10)}`;
+      const numero = (await owner.query<{ id: string }>("insert into whatsapp_numbers(instance_name,label,purpose,owner_person_id,status) values($1,'Linha enquete','outro',$2,'conectado') returning id", [instancia, commonId])).rows[0]!.id;
+      const grupo = `120363${Date.now()}9@g.us`;
+      const chat = (await owner.query<{ id: string }>("insert into whatsapp_chats(number_id,jid,is_group) values($1,$2,true) returning id", [numero, grupo])).rows[0]!.id;
+      await app.query(
+        "select app.whatsapp_registrar_mensagem($1,$2,null,true,null,'POLL1',true,null,null,'enquete','Almoço?',null,now(),null,null,null,false,'{}',$3,null)",
+        [instancia, grupo, JSON.stringify({ enquete: { opcoes: ["Sim", "Não"], multipla: false } })],
+      );
+      expect((await owner.query("select last_preview from whatsapp_chats where id = $1", [chat])).rows[0].last_preview).toBe("📊 Almoço?");
+      const votar = (quem: string | null, opcoes: string[], em: string, deMim = false) =>
+        app.query("select app.whatsapp_registrar_voto($1,$2,null,$3,$4,$5,$6,$7::timestamptz)", [instancia, grupo, "POLL1", deMim, quem, opcoes, em]);
+      const ana = "5547900000011@s.whatsapp.net";
+      await votar(ana, ["Sim"], "2026-11-30T12:00:00Z");
+      await votar(ana, ["Não"], "2026-11-30T12:05:00Z");
+      await votar(ana, ["Sim"], "2026-11-30T12:01:00Z"); // mais antigo: não passa por cima
+      await votar(null, ["Sim"], "2026-11-30T12:02:00Z", true);
+      await app.query("select app.whatsapp_registrar_voto($1,$2,null,'NAOEXISTE',false,$3,'{Sim}',now())", [instancia, grupo, ana]);
+      const votos = await withPerson(app, commonId, (db) => db.select({ quem: whatsappPollVotes.voterJid, opcoes: whatsappPollVotes.options }).from(whatsappPollVotes).where(eq(whatsappPollVotes.chatId, chat)));
+      expect(votos.sort((a, b) => a.quem.localeCompare(b.quem))).toEqual([
+        { quem: ana, opcoes: ["Não"] },
+        { quem: "eu", opcoes: ["Sim"] },
+      ]);
+      // Admin não vê o WhatsApp dos outros (0054): nem os votos.
+      expect(await withPerson(app, adminId, (db) => db.select().from(whatsappPollVotes).where(eq(whatsappPollVotes.chatId, chat)))).toHaveLength(0);
+      await votar(ana, [], "2026-11-30T12:10:00Z");
+      expect((await owner.query("select count(*)::int as n from whatsapp_poll_votes where chat_id = $1", [chat])).rows[0].n).toBe(1);
+      await owner.query("delete from whatsapp_messages where chat_id = $1 and wa_id = 'POLL1'", [chat]);
+      expect((await owner.query("select count(*)::int as n from whatsapp_poll_votes where chat_id = $1", [chat])).rows[0].n).toBe(0);
     });
   });
 
