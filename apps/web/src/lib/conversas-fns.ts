@@ -26,6 +26,8 @@ import { exigirModulo } from "../server/modulos.ts";
  */
 
 export type ConversaResumo = {
+  /** Endereço no WhatsApp (o mesmo grupo aparece uma vez por número de quem está nele). */
+  jid: string;
   id: string;
   numero: { id: string; rotulo: string };
   grupo: boolean;
@@ -183,6 +185,7 @@ async function resumir(db: Db, filtro: ReturnType<typeof and> | undefined, limit
     : new Map<string, number>();
   return linhas.map(({ c: x, numero, podeResponder, podeLigar }) => ({
     id: x.id,
+    jid: x.jid,
     numero,
     grupo: x.isGroup,
     ...nomeDaConversa({ grupo: x.isGroup, nome: x.name, nomeManual: x.nameManual, telefone: x.phone, jid: x.jid, lid: x.lid }, agendas.get(numero.id) ?? null),
@@ -364,6 +367,8 @@ export const ligarConversaMissao = createServerFn({ method: "POST" })
       if (!data.ligar) {
         const tiradas = await db.delete(l).where(and(eq(l.chatId, data.chatId), eq(l.missionId, data.missionId))).returning({ chatId: l.chatId });
         if (!tiradas.length) throw new ErroParaTela("Só quem acompanha o número pode desligar a conversa da missão.");
+        // Grupo "Missão XXXX" se liga sozinho (0093): desligado à mão, não religa.
+        await db.insert(schema.whatsappLinkDismissals).values({ chatId: data.chatId, missionId: data.missionId, dismissedBy: personId }).onConflictDoNothing();
         return { ok: true };
       }
       try {

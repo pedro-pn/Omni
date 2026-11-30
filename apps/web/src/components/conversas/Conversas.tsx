@@ -1689,7 +1689,15 @@ export function WhatsAppDaMissao({ missionId }: { missionId: string }) {
         Não foi possível carregar o WhatsApp da missão.
       </p>
     );
-  const conversas = q.data;
+  // O mesmo grupo aparece uma vez por número de quem está nele: fica um só, de preferência o meu
+  // (posso responder), e o mais recente.
+  const porGrupo = new Map<string, ConversaResumo>();
+  for (const c of q.data) {
+    const ja = porGrupo.get(c.jid);
+    const melhor = !ja || (c.podeResponder && !ja.podeResponder) || (c.podeResponder === ja.podeResponder && (c.ultimaEm ?? "") > (ja.ultimaEm ?? ""));
+    if (melhor) porGrupo.set(c.jid, c);
+  }
+  const conversas = [...porGrupo.values()];
   const atual =
     conversas.find((c) => c.id === aberta) ??
     (conversas.length === 1 ? conversas[0] : undefined);

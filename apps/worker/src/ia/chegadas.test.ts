@@ -59,7 +59,8 @@ describe.skipIf(!available)("chegada da equipe pelo grupo do WhatsApp", () => {
     ).rows[0]!.id;
     const numero = (await owner.query<{ id: string }>("INSERT INTO whatsapp_numbers (instance_name, label, purpose, status) VALUES ('omni-chegadateste1', 'Teste', 'outro', 'desconectado') RETURNING id")).rows[0]!.id;
     grupo = (await owner.query<{ id: string }>("INSERT INTO whatsapp_chats (number_id, jid, is_group, name) VALUES ($1, '120363000000000001@g.us', true, 'Missão 7601') RETURNING id", [numero])).rows[0]!.id;
-    await owner.query("INSERT INTO whatsapp_chat_missions (chat_id, mission_id) VALUES ($1, $2)", [grupo, missao]);
+    // Grupo "Missão 7601" já se liga sozinho (0093); a ligação explícita fica para o caso de o nome mudar.
+    await owner.query("INSERT INTO whatsapp_chat_missions (chat_id, mission_id) VALUES ($1, $2) ON CONFLICT DO NOTHING", [grupo, missao]);
   });
   afterAll(async () => {
     await owner?.query("DELETE FROM ai_questions WHERE mission_id = $1", [missao]);

@@ -6,6 +6,7 @@ import type { ContatoDaAgenda, Correspondente } from "./unica-fns.ts";
 
 const conversa = (id: string, nome: string, telefone: string | null, ultimaEm: string, extra: Partial<ConversaResumo> = {}): ConversaResumo => ({
   id,
+  jid: `${id}@s.whatsapp.net`,
   numero: { id: "n1", rotulo: "Meu WhatsApp" },
   grupo: false,
   nome,
