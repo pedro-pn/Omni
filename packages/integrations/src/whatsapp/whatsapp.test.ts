@@ -178,6 +178,14 @@ describe("eventos do webhook", () => {
       }),
     );
     expect(e).toMatchObject({ tipo: "mensagem", conteudo: "enquete", texto: "Almoço?", detalhe: { enquete: { opcoes: ["Sim", "Não"], multipla: false } } });
+    // O segredo da enquete (para votar), nos formatos em que a Evolution manda.
+    const comSegredo = (messageSecret: unknown) =>
+      (lerEventoWebhook(upsert({ key: { remoteJid: "120363000000000001@g.us", fromMe: true, id: "POLL2" }, message: { pollCreationMessage: { name: "X", options: [{ optionName: "A" }, { optionName: "B" }] }, messageContextInfo: { messageSecret } }, messageTimestamp: 1793800000 }))[0] as { detalhe?: { enquete?: { segredo?: string } } }).detalhe?.enquete?.segredo;
+    const segredo = Buffer.alloc(32, 7);
+    expect(comSegredo(segredo.toString("base64"))).toBe(segredo.toString("base64"));
+    expect(comSegredo({ type: "Buffer", data: [...segredo] })).toBe(segredo.toString("base64"));
+    expect(comSegredo({ ...[...segredo] })).toBe(segredo.toString("base64"));
+    expect(comSegredo("curto")).toBeUndefined();
     const voto = (extra: Record<string, unknown>, selecionadas: unknown[]) =>
       lerEventoWebhook(
         upsert({

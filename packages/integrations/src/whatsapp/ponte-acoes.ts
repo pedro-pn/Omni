@@ -121,6 +121,21 @@ export class PonteDeAcoes {
     await this.chamar({ telefone, acao: "mudar-privacidade", campo, valor }, 20_000);
   }
 
+  /** Quem recebeu e quem leu (segundos) as minhas mensagens nos grupos; null = a ponte não sabe. */
+  async recibos(telefone: string, ids: string[]): Promise<Record<string, Array<{ quem: string; entregue: number | null; lida: number | null }> | null>> {
+    const d = await this.chamar({ telefone, acao: "recibos", ids: ids.slice(0, 50) }, 15_000);
+    const r = z
+      .object({ recibos: z.record(z.string(), z.array(z.object({ quem: z.string().max(80), entregue: z.number().nullable(), lida: z.number().nullable() })).max(1100).nullable()) })
+      .safeParse(d);
+    if (!r.success) throw new WhatsAppError("Resposta inesperada da ponte", 502);
+    return r.data.recibos;
+  }
+
+  /** Voto numa enquete (a escolha inteira; vazia tira o voto). */
+  async votar(telefone: string, v: { jid: string; enqueteId: string; deMim: boolean; autor: string | null; segredo: string; opcoes: string[] }): Promise<void> {
+    await this.chamar({ telefone, acao: "votar", ...v }, 30_000);
+  }
+
   /** Etiquetas, as conversas de cada uma e respostas rápidas (a ponte guarda por 5 min). */
   async comercial(telefone: string, recarregar = false): Promise<ContaComercial> {
     const d = await this.chamar({ telefone, acao: "comercial", recarregar }, 90_000);

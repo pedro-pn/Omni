@@ -4,7 +4,7 @@
 // favoritar e fixar mensagem. Só na rede interna do compose, com token; desligada sem
 // OMNI_ACOES_TOKEN. Cada linha é achada pelo número da sessão (creds.me).
 import { createServer } from 'node:http';
-import { timingSafeEqual } from 'node:crypto';
+import { createCipheriv, createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 
 const PESSOA = /^\d{5,20}@(s\.whatsapp\.net|lid)$/;
 const GRUPO = /^[\d-]{6,40}@g\.us$/;
@@ -34,6 +34,25 @@ const SETE_DIAS = 7 * 24 * 3600;
 const ONLINE_MS = 45_000;
 const AUSENTE_MS = 3_000;
 const ESTADO_NA_CONVERSA = { digitando: 'composing', gravando: 'recording', pausado: 'paused' };
+// Recibos de leitura das minhas mensagens nos grupos (o Baileys emite; a Evolution não repassa):
+// guardados na memória, por número, até este tanto de mensagens (as mais antigas saem).
+const MAX_RECIBOS = 20_000;
+const semAparelho = (j) => String(j ?? '').replace(/:\d+@/, '@');
+
+/**
+ * Voto cifrado de enquete, o mesmo caminho do decryptPollVote do Baileys ao contrário: a chave sai
+ * do segredo da enquete e de quem criou/vota; as opções vão como SHA-256 do nome.
+ */
+export function cifrarVoto({ enqueteId, criador, votante, segredo, opcoes, encode }) {
+  const sign = Buffer.concat([Buffer.from(enqueteId), Buffer.from(criador), Buffer.from(votante), Buffer.from('Poll Vote'), Buffer.from([1])]);
+  const key0 = createHmac('sha256', Buffer.alloc(32)).update(segredo).digest();
+  const chave = createHmac('sha256', key0).update(sign).digest();
+  const iv = randomBytes(12);
+  const cifra = createCipheriv('aes-256-gcm', chave, iv);
+  cifra.setAAD(Buffer.from(`${enqueteId}\u0000${votante}`));
+  const claro = encode({ selectedOptions: opcoes.map((o) => createHash('sha256').update(o).digest()) });
+  return { encPayload: Buffer.concat([cifra.update(claro), cifra.final(), cifra.getAuthTag()]), encIv: iv };
+}
 
 // Coleção do app state com os contatos salvos (contactAction), e as das ações que a ponte altera.
 const COLECAO_CONTATOS = 'critical_unblock_low';
@@ -43,7 +62,7 @@ const versaoNum = (v) => Number(v?.toString?.() ?? v ?? 0) || 0;
 /** Peças do Baileys da imagem (lib/omni-chamada/acoes.mjs → lib/Utils, WAProto). Nos testes, injetadas. */
 async function baileysDaImagem() {
   const [u, w] = await Promise.all([import('../Utils/index.js'), import('../../WAProto/index.js')]);
-  return { extractSyncdPatches: u.extractSyncdPatches, downloadExternalPatch: u.downloadExternalPatch, aesDecrypt: u.aesDecrypt, hkdf: u.hkdf, downloadContentFromMessage: u.downloadContentFromMessage, proto: w.proto };
+  return { extractSyncdPatches: u.extractSyncdPatches, downloadExternalPatch: u.downloadExternalPatch, aesDecrypt: u.aesDecrypt, hkdf: u.hkdf, downloadContentFromMessage: u.downloadContentFromMessage, generateWAMessageFromContent: u.generateWAMessageFromContent, proto: w.proto };
 }
 
 export class PonteDeAcoes {
@@ -53,6 +72,7 @@ export class PonteDeAcoes {
     this.token = token;
     this.esperado = `${hostname}:${port}`;
     this.linhas = new Map(); // ws -> { sock, contatos (do histórico): Map<jid, contato> }
+    this.recibos = new Map(); // telefone -> Map<id da mensagem, Map<quem, { entregue, lida }>>
     this.baileys = baileys ? async () => baileys : baileysDaImagem;
     if (escutar) {
       this.http = createServer((req, res) => void this.atender(req, res));
@@ -79,6 +99,25 @@ export class PonteDeAcoes {
         } else if (podeApagar) linha.contatos.delete(c.id);
       }
     };
+    // Quem recebeu e quem leu as minhas mensagens nos grupos ("Dados da mensagem").
+    sock.ev.on('message-receipt.update', (lista) => {
+      const tel = digitos(sock.authState?.creds?.me?.id?.split(':')[0]?.split('@')[0]);
+      if (!tel || !Array.isArray(lista)) return;
+      let porMensagem = this.recibos.get(tel);
+      if (!porMensagem) this.recibos.set(tel, (porMensagem = new Map()));
+      for (const u of lista) {
+        const id = u?.key?.id;
+        const quem = semAparelho(u?.receipt?.userJid);
+        if (!ID.test(String(id ?? '')) || !PESSOA.test(quem)) continue;
+        let r = porMensagem.get(id);
+        if (!r) {
+          if (porMensagem.size >= MAX_RECIBOS) porMensagem.delete(porMensagem.keys().next().value);
+          porMensagem.set(id, (r = new Map()));
+        }
+        const antes = r.get(quem) ?? { entregue: null, lida: null };
+        r.set(quem, { entregue: u.receipt.receiptTimestamp ?? antes.entregue ?? u.receipt.readTimestamp ?? null, lida: u.receipt.readTimestamp ?? antes.lida });
+      }
+    });
     sock.ev.on('contacts.upsert', (l) => guardar(l, true));
     sock.ev.on('contacts.update', (l) => guardar(l, false));
     // Histórico do pareamento: traz os contatos com o nome da agenda (só acrescenta).
@@ -500,6 +539,57 @@ export class PonteDeAcoes {
         const r = await l.sock.sendMessage(jid, conteudo, { ephemeralExpiration: exp, ...(quoted ? { quoted } : {}) });
         if (!r?.key?.id) throw Object.assign(new Error('falhou'), { status: 502 });
         return { id: r.key.id, jid: r.key.remoteJid };
+      }
+      case 'recibos': {
+        // Quem recebeu e quem leu (segundos desde 1970) cada uma das minhas mensagens pedidas.
+        const ids = Array.isArray(corpo.ids) ? corpo.ids.filter((x) => ID.test(String(x))).slice(0, 50) : [];
+        const tel = digitos(l.sock.authState?.creds?.me?.id?.split(':')[0]?.split('@')[0]);
+        const porMensagem = this.recibos.get(tel);
+        return {
+          recibos: Object.fromEntries(ids.map((id) => [id, porMensagem?.has(id) ? [...porMensagem.get(id)].map(([quem, r]) => ({ quem, ...r })) : null])),
+        };
+      }
+      case 'votar': {
+        // Voto numa enquete (a escolha inteira; vazia tira o voto). Na conversa endereçada por @lid
+        // (grupo com addressingMode "lid" ou conversa @lid), quem cria e quem vota vão pelo @lid.
+        const B = await this.baileys();
+        const id = String(corpo.enqueteId ?? '');
+        const segredo = Buffer.from(String(corpo.segredo ?? ''), 'base64');
+        const opcoes = Array.isArray(corpo.opcoes) ? corpo.opcoes.filter((o) => typeof o === 'string' && o.length <= 100).slice(0, 12) : null;
+        if ((!PESSOA.test(jid) && !GRUPO.test(jid)) || !ID.test(id) || segredo.length !== 32 || !opcoes) throw Object.assign(new Error('dados_invalidos'), { status: 400 });
+        const me = l.sock.authState?.creds?.me ?? {};
+        const meuPn = `${digitos(String(me.id ?? '').split(':')[0].split('@')[0])}@s.whatsapp.net`;
+        const meuLid = me.lid ? semAparelho(me.lid) : null;
+        let porLid = jid.endsWith('@lid');
+        if (GRUPO.test(jid)) {
+          try {
+            porLid = (await l.sock.groupMetadata(jid))?.addressingMode === 'lid';
+          } catch {}
+        }
+        const mapa = l.sock.signalRepository?.lidMapping;
+        const comoConversa = async (j) => {
+          const x = semAparelho(j);
+          try {
+            if (porLid && x.endsWith('@s.whatsapp.net')) return semAparelho((await mapa?.getLIDForPN(x)) ?? x);
+            if (!porLid && x.endsWith('@lid')) return semAparelho((await mapa?.getPNForLID(x)) ?? x);
+          } catch {}
+          return x;
+        };
+        const votante = porLid && meuLid ? meuLid : meuPn;
+        const autor = corpo.deMim === true ? null : String(corpo.autor ?? (GRUPO.test(jid) ? '' : jid));
+        if (autor !== null && !PESSOA.test(semAparelho(autor))) throw Object.assign(new Error('dados_invalidos'), { status: 400 });
+        const criador = autor === null ? votante : await comoConversa(autor);
+        const vote = cifrarVoto({ enqueteId: id, criador, votante, segredo, opcoes, encode: (m) => B.proto.Message.PollVoteMessage.encode(m).finish() });
+        const conteudo = {
+          pollUpdateMessage: {
+            pollCreationMessageKey: { remoteJid: jid, fromMe: autor === null, id, ...(GRUPO.test(jid) && autor !== null ? { participant: criador } : {}) },
+            vote,
+            senderTimestampMs: Date.now(),
+          },
+        };
+        const msg = B.generateWAMessageFromContent(jid, conteudo, { userJid: l.sock.user?.id ?? me.id });
+        await l.sock.relayMessage(jid, msg.message, { messageId: msg.key.id });
+        return { ok: true, votante, criador };
       }
       case 'comercial':
         return await this.comercial(l, corpo.recarregar === true);

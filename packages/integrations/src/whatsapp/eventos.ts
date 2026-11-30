@@ -18,8 +18,8 @@ export type DetalheDaMensagemWhatsApp = {
   gif?: true;
   /** O WhatsApp só abre no celular (também no WhatsApp Web): o Omni mostra o aviso, sem o conteúdo. */
   visualizacaoUnica?: true;
-  /** Enquete: as opções e se aceita mais de uma resposta (a pergunta vai no texto). */
-  enquete?: { opcoes: string[]; multipla: boolean };
+  /** Enquete: as opções, se aceita mais de uma resposta e o segredo dela (base64; para votar). */
+  enquete?: { opcoes: string[]; multipla: boolean; segredo?: string };
 };
 /** Presença de alguém na conversa, como o WhatsApp mostra (digitando, gravando áudio, online, visto por último). */
 export type PresencaWhatsApp = "digitando" | "gravando" | "online" | "offline" | "pausado";
@@ -170,6 +170,18 @@ function nomeDoVcard(vcard: string | null): string | null {
   return fn ? s(fn.slice(fn.indexOf(":") + 1).trim(), 120) : null;
 }
 
+/** O segredo da mensagem (32 bytes) como a Evolution manda: base64, Buffer em JSON ou bytes soltos. */
+function segredoDaMensagem(v: unknown): string | null {
+  let b: Buffer | null = null;
+  if (typeof v === "string") b = Buffer.from(v, "base64");
+  else if (v && typeof v === "object") {
+    const x = v as { type?: string; data?: unknown };
+    const bytes = x.type === "Buffer" && Array.isArray(x.data) ? x.data : Object.values(v);
+    if (bytes.every((n) => Number.isInteger(n) && (n as number) >= 0 && (n as number) < 256)) b = Buffer.from(bytes as number[]);
+  }
+  return b && b.length === 32 ? b.toString("base64") : null;
+}
+
 /** Localização, contato, GIF e visualização única (null para mensagem sem nada disso). */
 export function detalheDaMensagem(bruta: Record<string, unknown>): DetalheDaMensagemWhatsApp | null {
   const d: DetalheDaMensagemWhatsApp = {};
@@ -197,7 +209,10 @@ export function detalheDaMensagem(bruta: Record<string, unknown>): DetalheDaMens
   const enquete = o(m.pollCreationMessage ?? m.pollCreationMessageV2 ?? m.pollCreationMessageV3);
   if (Array.isArray(enquete.options)) {
     const opcoes = enquete.options.flatMap((x) => (s(o(x).optionName, 100) ? [s(o(x).optionName, 100)!] : [])).slice(0, 12);
-    if (opcoes.length) d.enquete = { opcoes, multipla: Number(enquete.selectableOptionsCount ?? 0) !== 1 };
+    if (opcoes.length) {
+      const segredo = segredoDaMensagem(o(bruta.messageContextInfo).messageSecret);
+      d.enquete = { opcoes, multipla: Number(enquete.selectableOptionsCount ?? 0) !== 1, ...(segredo ? { segredo } : {}) };
+    }
   }
   return Object.keys(d).length ? d : null;
 }

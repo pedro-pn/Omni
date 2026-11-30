@@ -1101,7 +1101,7 @@ function Balao({
     ) : m.tipo === "contato" && m.detalhe?.contatos?.length ? (
       <CartaoDeContato contatos={m.detalhe.contatos} deMim={m.deMim && !m.ensaio} />
     ) : m.tipo === "enquete" && m.detalhe?.enquete ? (
-      <Enquete pergunta={m.texto} e={m.detalhe.enquete} votos={m.votos ?? []} deMim={m.deMim && !m.ensaio} />
+      <Enquete pergunta={m.texto} e={m.detalhe.enquete} votos={m.votos ?? []} deMim={m.deMim && !m.ensaio} mensagemId={/^[0-9a-f-]{36}$/i.test(m.id) ? m.id : undefined} />
     ) : null;
   return (
     <div

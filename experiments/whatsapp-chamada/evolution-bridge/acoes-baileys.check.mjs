@@ -32,4 +32,13 @@ assert.equal((await p3.executar({ telefone: '5547900000001', acao: 'contatos' })
 const p2 = new PonteDeAcoes({ token: 'x'.repeat(40), escutar: false });
 const pecas = await p2.baileys();
 assert.equal(typeof pecas.extractSyncdPatches, 'function'); assert.equal(typeof pecas.downloadContentFromMessage, 'function'); assert.equal(typeof pecas.hkdf, 'function'); assert.equal(typeof pecas.proto.SyncActionData.decode, 'function');
-console.log('IDA_E_VOLTA_OK', JSON.stringify(r.diagnostico));
+assert.equal(typeof pecas.generateWAMessageFromContent, 'function');
+// Voto de enquete: o que a ponte cifra, o decryptPollVote do Baileys abre (as mesmas opções).
+const { cifrarVoto } = await import('./acoes.mjs');
+const { createHash } = await import('node:crypto');
+const segredo = Buffer.alloc(32, 3);
+const ctx = { enqueteId: '3EB0POLL', criador: '5547900000011@s.whatsapp.net', votante: '5547900000001@s.whatsapp.net' };
+const voto = cifrarVoto({ ...ctx, segredo, opcoes: ['Sim', 'Talvez'], encode: (m) => proto.Message.PollVoteMessage.encode(m).finish() });
+const aberto = U.decryptPollVote(voto, { pollCreatorJid: ctx.criador, pollMsgId: ctx.enqueteId, pollEncKey: segredo, voterJid: ctx.votante });
+assert.deepEqual(aberto.selectedOptions.map((b) => Buffer.from(b).toString('hex')), ['Sim', 'Talvez'].map((o) => createHash('sha256').update(o).digest('hex')));
+console.log('IDA_E_VOLTA_OK', JSON.stringify(r.diagnostico), 'VOTO_OK');

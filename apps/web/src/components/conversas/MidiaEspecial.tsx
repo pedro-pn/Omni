@@ -1,11 +1,11 @@
 import { formatarTelefone } from "@omni/core";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, ChartBar, EyeOff, MapPin, MessageCircle, Radio, UserPlus, UserRound } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 
 import { modoEnvioWhatsApp, type MensagemWhatsApp } from "../../lib/conversas-fns.ts";
+import { salvarContatoWhatsApp, votarEnquete } from "../../lib/whatsapp-acoes-fns.ts";
 import { transcreverAudio } from "../../lib/transcricao-fns.ts";
-import { salvarContatoWhatsApp } from "../../lib/whatsapp-acoes-fns.ts";
 import { abrirConversaNova } from "../../lib/whatsapp-aparelho-fns.ts";
 import { useAcoes } from "./AcoesDaMensagem.tsx";
 
@@ -111,8 +111,28 @@ export function VisualizacaoUnica({ tipo, deMim }: { tipo: MensagemWhatsApp["tip
  * Enquete, como no WhatsApp: a pergunta, cada opção com a quantidade de votos e a barra (parte de
  * quem votou), o meu voto marcado e "Ver votos" com quem escolheu o quê. Votar, pelo celular.
  */
-export function Enquete({ pergunta, e, votos, deMim }: { pergunta: string | null; e: NonNullable<Detalhe["enquete"]>; votos: NonNullable<MensagemWhatsApp["votos"]>; deMim: boolean }) {
+export function Enquete({ pergunta, e, votos: votosDaMensagem, deMim, mensagemId }: { pergunta: string | null; e: NonNullable<Detalhe["enquete"]>; votos: NonNullable<MensagemWhatsApp["votos"]>; deMim: boolean; mensagemId?: string }) {
   const [ver, setVer] = useState(false);
+  // Votar pelo Omni (como tocar na opção no WhatsApp): dono do número, envio real e enquete com o segredo.
+  const a = useAcoes();
+  const qc = useQueryClient();
+  const modo = useQuery({ queryKey: ["whatsapp", "modo"], queryFn: () => modoEnvioWhatsApp(), staleTime: Infinity });
+  const podeVotar = Boolean(e.votavel && mensagemId && a?.conversa.podeResponder && modo.data?.modo === "real");
+  const [meuVoto, setMeuVoto] = useState<string[] | null>(null);
+  const votos = meuVoto === null ? votosDaMensagem : [...votosDaMensagem.filter((v) => !v.deMim), ...(meuVoto.length ? [{ quem: "Você", deMim: true, opcoes: meuVoto, em: new Date().toISOString() }] : [])];
+  const votar = useMutation({
+    mutationFn: (opcoes: string[]) => votarEnquete({ data: { chatId: a!.conversa.id, mensagemId: mensagemId!, opcoes } }),
+    onMutate: (opcoes) => setMeuVoto(opcoes),
+    onError: (err) => {
+      setMeuVoto(null);
+      a?.aviso(erroDe(err));
+    },
+    onSettled: () => void qc.invalidateQueries({ queryKey: ["whatsapp", "mensagens", a?.conversa.id] }),
+  });
+  const escolher = (o: string) => {
+    const atual = votos.find((v) => v.deMim)?.opcoes ?? [];
+    votar.mutate(e.multipla ? (atual.includes(o) ? atual.filter((x) => x !== o) : [...atual, o]) : atual.includes(o) ? [] : [o]);
+  };
   const total = votos.length;
   const sub = deMim ? "text-white/80" : "text-muted";
   const opcoes = e.opcoes.map((o) => ({ o, quem: votos.filter((v) => v.opcoes.includes(o)), minha: votos.some((v) => v.deMim && v.opcoes.includes(o)) }));
@@ -125,7 +145,12 @@ export function Enquete({ pergunta, e, votos, deMim }: { pergunta: string | null
       <ul className="space-y-2">
         {opcoes.map(({ o, quem, minha }) => (
           <li key={o}>
-            <div className="flex items-center gap-2 text-sm">
+            <div
+              className={`flex items-center gap-2 text-sm ${podeVotar ? "cursor-pointer" : ""}`}
+              {...(podeVotar
+                ? { role: "button", tabIndex: 0, "aria-pressed": minha, onClick: () => escolher(o), onKeyDown: (ev: KeyboardEvent) => (ev.key === "Enter" || ev.key === " ") && (ev.preventDefault(), escolher(o)) }
+                : {})}
+            >
               <span
                 className={`flex size-4 shrink-0 items-center justify-center rounded-full border ${minha ? (deMim ? "border-white bg-white text-floresta" : "border-floresta bg-floresta text-white") : "border-current/40"}`}
                 aria-hidden
@@ -142,7 +167,10 @@ export function Enquete({ pergunta, e, votos, deMim }: { pergunta: string | null
         ))}
       </ul>
       <div className={`mt-2 flex items-center justify-between gap-2 border-t border-current/15 pt-1.5 text-xs ${sub}`}>
-        <span>{total === 1 ? "1 voto" : `${total} votos`} · vote pelo celular</span>
+        <span>
+          {total === 1 ? "1 voto" : `${total} votos`}
+          {podeVotar ? (votar.isPending ? " · votando…" : " · toque para votar") : " · vote pelo celular"}
+        </span>
         {total > 0 && (
           <button type="button" onClick={() => setVer((x) => !x)} aria-expanded={ver} className="font-medium hover:underline">
             {ver ? "Esconder votos" : "Ver votos"}

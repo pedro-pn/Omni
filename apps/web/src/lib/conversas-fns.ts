@@ -336,7 +336,8 @@ export const mensagensDaConversa = createServerFn({ method: "GET" })
           autorId: x.fromMe ? null : x.authorJid,
           citada: x.quotedWaId ? { waId: x.quotedWaId, texto: x.quotedBody, autorId: x.quotedAuthor } : null,
           encaminhada: x.forwarded,
-          detalhe: x.detail ?? null,
+          // O segredo da enquete não vai à tela: só diz se dá para votar pelo Omni.
+          detalhe: x.detail?.enquete ? { ...x.detail, enquete: { opcoes: x.detail.enquete.opcoes, multipla: x.detail.enquete.multipla, votavel: Boolean(x.detail.enquete.segredo) } } : (x.detail ?? null),
           expiraEm: x.expiresAt?.toISOString() ?? null,
           editada: Boolean(x.editedAt),
           apagada: Boolean(x.deletedAt),
