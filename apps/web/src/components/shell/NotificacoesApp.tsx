@@ -3,6 +3,7 @@ import { BellRing, Download, Smartphone, X } from "lucide-react";
 import { Fragment, useEffect, useState } from "react";
 
 import { criarAgenda, desativarAgenda, statusAgenda } from "../../lib/agenda-fns.ts";
+import { areasSeguras, iconeComBarraAntiga } from "../../lib/tela-iphone.ts";
 import { configPush, desinscreverAparelho, inscreverAparelho, preferenciasEmail, salvarPreferenciasEmail, salvarPreferenciasPush, testarNotificacao, type PreferenciasEmail } from "../../lib/push-fns.ts";
 
 /**
@@ -323,13 +324,8 @@ function AgendaPorLink() {
 function TelaDoAparelho() {
   const [m, setM] = useState<Array<[string, string]> | null>(null);
   const medir = () => {
-    const sonda = document.createElement("div");
-    sonda.style.cssText =
-      "position:fixed;visibility:hidden;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)";
-    document.body.appendChild(sonda);
-    const cs = getComputedStyle(sonda);
-    const areas = [cs.paddingTop, cs.paddingBottom, cs.paddingLeft, cs.paddingRight].map((v) => Math.round(parseFloat(v))).join(" / ");
-    sonda.remove();
+    const a = areasSeguras();
+    const areas = [a.alto, a.baixo, a.esquerda, a.direita].join(" / ");
     const vv = window.visualViewport;
     const ios = navigator.userAgent.match(/OS (\d+)[._](\d+)/);
     setM([
@@ -338,7 +334,9 @@ function TelaDoAparelho() {
       ["Janela", `${innerWidth} × ${innerHeight}`],
       ["Área visível", vv ? `${Math.round(vv.width)} × ${Math.round(vv.height)} (a ${Math.round(vv.offsetTop)} do alto)` : "—"],
       ["Áreas seguras (alto / baixo / esq. / dir.)", areas],
-      ["Barra de status", document.querySelector<HTMLMetaElement>('meta[name="apple-mobile-web-app-status-bar-style"]')?.content ?? "—"],
+      // O que a página pede e o que o ícone instalado usa de fato (ele guarda o estilo de quando foi instalado).
+      ["Barra pedida pela página", document.querySelector<HTMLMetaElement>('meta[name="apple-mobile-web-app-status-bar-style"]')?.content ?? "—"],
+      ["Barra em uso", iconeComBarraAntiga() ? "translúcida (ícone antigo: apague e adicione de novo)" : instalado() ? "padrão" : "—"],
       ["iOS", ios ? `${ios[1]}.${ios[2]}` : "—"],
     ]);
   };
