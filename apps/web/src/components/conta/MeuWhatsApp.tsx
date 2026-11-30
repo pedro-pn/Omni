@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { PerfilWhatsApp } from "./PerfilWhatsApp.tsx";
 import { History, QrCode, RefreshCw, Smartphone } from "lucide-react";
 import { useEffect, useState } from "react";
 
@@ -116,6 +117,7 @@ export function MeuWhatsApp({ personId }: { personId: string }) {
           />
         ))}
       </ul>
+      {p.numeros.some((n) => n.status === "conectado") && <PerfilWhatsApp />}
       {historico && (
         <DialogoHistorico
           numero={historico}

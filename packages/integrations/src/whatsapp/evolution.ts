@@ -377,6 +377,58 @@ export class EvolutionClient implements WhatsApp {
     };
   }
 
+  // ------------------------------------------------------------ meu perfil
+
+  async mudarMeuNome(instancia: string, nome: string) {
+    if (!nome.trim() || nome.length > 25) throw new WhatsAppError("Nome com até 25 caracteres", 400, "texto_invalido");
+    const r = await this.chamar("POST", "chat/updateProfileName", instancia, { name: nome.trim() });
+    if (r.status >= 400) this.falha("chat/updateProfileName", r.status);
+  }
+
+  async mudarMeuRecado(instancia: string, recado: string) {
+    if (recado.length > 139) throw new WhatsAppError("Recado com até 139 caracteres", 400, "texto_invalido");
+    const r = await this.chamar("POST", "chat/updateProfileStatus", instancia, { status: recado });
+    if (r.status >= 400) this.falha("chat/updateProfileStatus", r.status);
+  }
+
+  async mudarMinhaFoto(instancia: string, imagem: Buffer) {
+    if (!imagem.length || imagem.length > 5 * 1024 * 1024) throw new WhatsAppError("Imagem inválida", 400, "arquivo_invalido");
+    const r = await this.chamar("POST", "chat/updateProfilePicture", instancia, { picture: imagem.toString("base64") }, { timeoutMs: 30_000 });
+    if (r.status >= 400) this.falha("chat/updateProfilePicture", r.status);
+  }
+
+  async tirarMinhaFoto(instancia: string) {
+    const r = await this.chamar("DELETE", "chat/removeProfilePicture", instancia);
+    if (r.status >= 400) this.falha("chat/removeProfilePicture", r.status);
+  }
+
+  /** Perfil comercial (conta comercial do WhatsApp); null se não for conta comercial. */
+  async perfilComercial(instancia: string, numero: string): Promise<PerfilComercial | null> {
+    if (!/^\d{8,15}$/.test(numero)) throw new WhatsAppError("Número inválido", 400, "destino_invalido");
+    const r = await this.chamar("POST", "chat/fetchBusinessProfile", instancia, { number: numero }, { timeoutMs: 12_000 });
+    if (r.status >= 400) return null;
+    const p = z
+      .object({
+        isBusiness: z.boolean().nullish(),
+        description: z.string().nullish(),
+        address: z.string().nullish(),
+        email: z.string().nullish(),
+        category: z.string().nullish(),
+        website: z.union([z.array(z.string()), z.string()]).nullish(),
+      })
+      .loose()
+      .safeParse(r.dados);
+    if (!p.success || !p.data.isBusiness) return null;
+    const sites = Array.isArray(p.data.website) ? p.data.website : p.data.website ? [p.data.website] : [];
+    return {
+      descricao: p.data.description?.trim() || null,
+      endereco: p.data.address?.trim() || null,
+      email: p.data.email || null,
+      categoria: p.data.category || null,
+      sites: sites.filter(Boolean).slice(0, 2),
+    };
+  }
+
   // ------------------------------------------------------------ grupos (como no WhatsApp Web)
 
   private grupoValido(jid: string) {
@@ -499,4 +551,7 @@ export type PerfilWhatsApp = {
   recado: string | null;
   comercial: { descricao: string | null; email: string | null; site: string | null } | null;
 };
+
+/** Perfil da conta comercial do WhatsApp. */
+export type PerfilComercial = { descricao: string | null; endereco: string | null; email: string | null; categoria: string | null; sites: string[] };
 

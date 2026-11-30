@@ -382,3 +382,26 @@ describe("grupos pela Evolution (como no WhatsApp Web)", () => {
   });
 });
 
+describe("meu perfil pela Evolution", () => {
+  it("nome, recado, foto, tirar foto e perfil comercial", async () => {
+    const { c, chamadas } = evolution({
+      "POST chat/updateProfileName/omni-abc123": [{ status: 201, body: {} }],
+      "POST chat/updateProfileStatus/omni-abc123": [{ status: 201, body: {} }],
+      "POST chat/updateProfilePicture/omni-abc123": [{ status: 201, body: {} }],
+      "DELETE chat/removeProfilePicture/omni-abc123": [{ status: 200, body: {} }],
+      "POST chat/fetchBusinessProfile/omni-abc123": [
+        { status: 200, body: { isBusiness: true, description: "Filtragem", address: "Itajaí", email: "c@exemplo.invalid", category: "Serviços", website: ["https://exemplo.invalid"] } },
+        { status: 200, body: { isBusiness: false } },
+      ],
+    });
+    await c.mudarMeuNome("omni-abc123", " Equipe ");
+    await c.mudarMeuRecado("omni-abc123", "Em campo");
+    await c.mudarMinhaFoto("omni-abc123", Buffer.from("jpeg"));
+    await c.tirarMinhaFoto("omni-abc123");
+    expect(await c.perfilComercial("omni-abc123", "5547900000001")).toEqual({ descricao: "Filtragem", endereco: "Itajaí", email: "c@exemplo.invalid", categoria: "Serviços", sites: ["https://exemplo.invalid"] });
+    expect(await c.perfilComercial("omni-abc123", "5547900000001")).toBeNull();
+    expect(chamadas.slice(0, 3).map((x) => x.body)).toEqual([{ name: "Equipe" }, { status: "Em campo" }, { picture: Buffer.from("jpeg").toString("base64") }]);
+    await expect(c.mudarMeuNome("omni-abc123", "x".repeat(26))).rejects.toMatchObject({ code: "texto_invalido" });
+  });
+});
+

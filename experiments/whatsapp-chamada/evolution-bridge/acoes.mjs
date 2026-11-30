@@ -214,6 +214,21 @@ export class PonteDeAcoes {
         await this.exigirSincronizada(l, 'regular_low');
         await l.sock.chatModify({ star: { messages: [{ id: corpo.id, fromMe: corpo.fromMe === true }], star: corpo.favorita === true } }, jid);
         return { ok: true };
+      case 'perfil-comercial': {
+        // Conta comercial do WhatsApp: descrição, endereço, e-mail e até 2 sites. O WhatsApp só
+        // grava os campos preenchidos (mudança "delta"): apagar um campo, só pelo celular.
+        const texto = (v, max) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : undefined);
+        const sites = Array.isArray(corpo.sites)
+          ? corpo.sites.map((x) => texto(x, 256)).filter((x) => x && /^https?:\/\/[^\s]+$/i.test(x)).slice(0, 2)
+          : [];
+        const email = texto(corpo.email, 128);
+        if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw Object.assign(new Error('dados_invalidos'), { status: 400 });
+        const dados = { description: texto(corpo.descricao, 512), address: texto(corpo.endereco, 256), email, websites: sites.length ? sites : undefined };
+        if (!Object.values(dados).some(Boolean)) throw Object.assign(new Error('dados_invalidos'), { status: 400 });
+        if (typeof l.sock.updateBussinesProfile !== 'function') throw Object.assign(new Error('indisponivel'), { status: 501 });
+        await l.sock.updateBussinesProfile(dados);
+        return { ok: true };
+      }
       case 'lids': {
         // Marcações nos grupos: o telefone por trás de cada @lid, pelo mapeamento que o Baileys
         // já guardou na sessão (nada é perguntado ao WhatsApp), e o meu @lid.

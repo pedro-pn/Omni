@@ -73,6 +73,10 @@ export const LIMITES_FUNCOES: Record<string, RegraDeLimite[]> = {
   linkDoGrupo: [{ nome: "whatsapp-grupo-link", max: 20, janelaMs: MIN }],
   sairDoGrupo: [{ nome: "whatsapp-grupo", max: 20, janelaMs: MIN }],
   criarGrupo: [{ nome: "whatsapp-grupo-criar", max: 5, janelaMs: MIN }, { nome: "whatsapp-grupo-criar-hora", max: 30, janelaMs: HORA }],
+  // Meu perfil do WhatsApp (muda o WhatsApp de verdade).
+  salvarMeuPerfil: [{ nome: "whatsapp-perfil", max: 10, janelaMs: MIN }],
+  fotoDoMeuPerfil: [{ nome: "whatsapp-perfil", max: 10, janelaMs: MIN }],
+  salvarPerfilComercial: [{ nome: "whatsapp-perfil", max: 10, janelaMs: MIN }],
   // Prisma (escreve no CRM em nome de quem clicou)
   registrarNoPrisma: [{ nome: "prisma-escrita", max: 30, janelaMs: MIN }],
   registrarNoPrismaEmLote: [{ nome: "prisma-lote", max: 5, janelaMs: MIN }],

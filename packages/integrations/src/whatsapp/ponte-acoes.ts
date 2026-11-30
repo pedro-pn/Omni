@@ -78,6 +78,11 @@ export class PonteDeAcoes {
     return r.data;
   }
 
+  /** Conta comercial: descrição, endereço, e-mail e sites (só os preenchidos mudam). */
+  perfilComercial(telefone: string, dados: { descricao?: string; endereco?: string; email?: string; sites?: string[] }) {
+    return this.chamar({ telefone, acao: "perfil-comercial", ...dados }).then(() => undefined);
+  }
+
   salvarContato(telefone: string, jid: string, nome: string) {
     return this.chamar({ telefone, acao: "contato", jid, nome }).then(() => undefined);
   }

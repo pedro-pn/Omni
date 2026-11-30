@@ -33,6 +33,7 @@ import {
   Search,
   Send,
   Smartphone,
+  UserRound,
   Users,
   Video,
   X, User } from "lucide-react";
@@ -314,6 +315,14 @@ function BarraDoWhatsApp({ numero, onSelecionar }: { numero: MeuWhatsApp["numero
         >
           <Users size={16} aria-hidden />
         </button>
+        <a
+          href="/conta/whatsapp#perfil"
+          title="Meu perfil no WhatsApp (foto, nome, recado)"
+          aria-label="Meu perfil no WhatsApp"
+          className="flex shrink-0 items-center justify-center rounded-md border border-linha p-1.5 hover:bg-superficie-2"
+        >
+          <UserRound size={16} aria-hidden />
+        </a>
       </div>
       {pct !== null && p.fase === "baixando" && (
         <div className="h-0.5 bg-superficie-2" aria-hidden>
