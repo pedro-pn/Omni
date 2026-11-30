@@ -1,4 +1,4 @@
-import type { DadosDoGrupo, PerfilWhatsApp } from "./evolution.ts";
+import type { DadosDoGrupo, PerfilComercial, PerfilWhatsApp } from "./evolution.ts";
 
 /**
  * WhatsApp do Omni (ADR 0004): o que as telas e o worker usam, sem saber qual
@@ -72,6 +72,12 @@ export interface WhatsApp {
   midia(instancia: string, waId: string): Promise<{ conteudo: Buffer; mimetype: string; nome: string | null }>;
   /** Perfil de um número (nome de perfil, recado, foto e dados da conta comercial). */
   perfil(instancia: string, numero: string): Promise<PerfilWhatsApp | null>;
+  /** Meu perfil: nome (até 25), recado (até 139), foto; e o perfil da conta comercial. */
+  mudarMeuNome(instancia: string, nome: string): Promise<void>;
+  mudarMeuRecado(instancia: string, recado: string): Promise<void>;
+  mudarMinhaFoto(instancia: string, imagem: Buffer): Promise<void>;
+  tirarMinhaFoto(instancia: string): Promise<void>;
+  perfilComercial(instancia: string, numero: string): Promise<PerfilComercial | null>;
   /** Grupos, como no WhatsApp Web: dados, editar, participantes, configurações, link, sair e criar. */
   dadosDoGrupo(instancia: string, jid: string): Promise<DadosDoGrupo | null>;
   mudarNomeDoGrupo(instancia: string, jid: string, nome: string): Promise<void>;

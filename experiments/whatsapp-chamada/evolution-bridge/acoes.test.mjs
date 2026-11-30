@@ -158,3 +158,15 @@ test('lids: o telefone de cada @lid pelo mapeamento da sessão e o meu @lid; nad
   assert.deepEqual(r, { mapa: { '222222222222222@lid': '5547900000011', '333333333333333@lid': null }, eu: '111111111111111@lid' });
   await assert.rejects(p.executar({ telefone: '5547900000001', acao: 'lids', lids: 'x' }), /dados_invalidos/);
 });
+
+test('perfil comercial: só os campos preenchidos, sites válidos (até 2), e-mail conferido', async () => {
+  const p = new PonteDeAcoes({ token: TOKEN, escutar: false, baileys: baileys({}) });
+  const s = sessao('5547900000001');
+  s.sock.updateBussinesProfile = async (d) => s.chamadas.push(['comercial', d]);
+  p.attach(s.sock);
+  await p.executar({ telefone: '5547900000001', acao: 'perfil-comercial', descricao: '  Filtragem de óleo  ', endereco: '', email: 'contato@exemplo.invalid', sites: ['https://exemplo.invalid', 'javascript:x', 'https://b.invalid', 'https://c.invalid'] });
+  assert.deepEqual(s.chamadas.at(-1), ['comercial', { description: 'Filtragem de óleo', address: undefined, email: 'contato@exemplo.invalid', websites: ['https://exemplo.invalid', 'https://b.invalid'] }]);
+  await assert.rejects(p.executar({ telefone: '5547900000001', acao: 'perfil-comercial', email: 'sem-arroba' }), /dados_invalidos/);
+  await assert.rejects(p.executar({ telefone: '5547900000001', acao: 'perfil-comercial' }), /dados_invalidos/);
+});
+
