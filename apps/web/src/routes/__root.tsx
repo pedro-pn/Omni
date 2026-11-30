@@ -64,7 +64,7 @@ function RootComponent() {
 
 function NotFound() {
   return (
-    <main className="flex min-h-screen items-center justify-center p-4">
+    <main className="flex min-h-full items-center justify-center p-4">
       <div className="max-w-sm rounded-lg border border-linha bg-superficie p-6 text-center">
         <h1 className="text-lg font-semibold">Página não encontrada</h1>
         <p className="mt-1 text-muted">O endereço não existe ou mudou.</p>

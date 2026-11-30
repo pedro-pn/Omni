@@ -31,7 +31,7 @@ export function ChavesApi() {
   const campo = "rounded-md border border-linha bg-superficie px-2 py-1.5";
 
   return (
-    <main className="min-h-dvh bg-fundo px-4 py-6 text-ink">
+    <main className="min-h-full bg-fundo px-4 py-6 text-ink">
       <div className="mx-auto grid max-w-2xl gap-5">
         <Link to="/" className="flex items-center gap-1.5 text-sm text-floresta-texto">
           <ArrowLeft size={16} /> Voltar ao Omni

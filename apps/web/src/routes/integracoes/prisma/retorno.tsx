@@ -82,7 +82,7 @@ function Retorno() {
   }, []);
 
   return (
-    <main className="flex min-h-screen items-center justify-center bg-fundo px-4">
+    <main className="flex min-h-full items-center justify-center bg-fundo px-4">
       <div className="w-full max-w-md rounded-lg border border-linha bg-superficie p-6">
         <h1 className="text-lg font-semibold">Prisma CRM</h1>
         {estado.fase === "trocando" && <p className="mt-2 text-muted">Concluindo a conexão…</p>}

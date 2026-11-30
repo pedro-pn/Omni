@@ -39,7 +39,7 @@ function Termos() {
   const [ano, mes, dia] = TERMOS.versao.slice(0, 10).split("-");
 
   return (
-    <main className="min-h-dvh bg-floresta px-4 py-8">
+    <main className="min-h-full bg-floresta px-4 py-8">
       <div className="mx-auto w-full max-w-2xl">
         <img src="/marca/filtrovali-logo-horizontal-white.png" alt="Filtrovali" className="mx-auto mb-6 h-10 w-auto" />
         <article className="rounded-lg bg-superficie p-6 shadow-sm sm:p-8" aria-labelledby="titulo-termos">

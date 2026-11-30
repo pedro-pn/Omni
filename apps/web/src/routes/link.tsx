@@ -19,7 +19,7 @@ const campo = "mt-1 w-full rounded-md border border-linha bg-superficie-2 px-3 p
 
 function Moldura({ children }: { children: ReactNode }) {
   return (
-    <main className="flex min-h-screen items-center justify-center bg-floresta px-4 py-10">
+    <main className="flex min-h-full items-center justify-center bg-floresta px-4 py-10">
       <div className="w-full max-w-sm">
         <img src="/marca/filtrovali-logo-horizontal-white.png" alt="Filtrovali" className="mx-auto mb-8 h-12 w-auto" />
         <div className="rounded-lg bg-superficie p-6 shadow-sm">{children}</div>

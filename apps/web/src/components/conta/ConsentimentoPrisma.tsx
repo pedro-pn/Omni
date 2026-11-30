@@ -33,7 +33,7 @@ export function ConsentimentoPrisma({ me, busca }: { me: Me; busca: string }) {
 
   const botao = "w-full rounded-md px-4 py-2.5 font-medium disabled:opacity-60";
   return (
-    <main className="flex min-h-screen items-center justify-center bg-floresta px-4 py-10">
+    <main className="flex min-h-full items-center justify-center bg-floresta px-4 py-10">
       <section className="w-full max-w-md rounded-lg bg-superficie p-6 text-ink shadow-sm">
         <ShieldCheck size={32} className="text-floresta-texto" aria-hidden />
         <p className="rotulo mt-3 text-muted">Omni · Integrações</p>

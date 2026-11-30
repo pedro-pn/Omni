@@ -47,7 +47,7 @@ function Admin() {
   const souAdmin = me.profiles.includes("admin");
 
   return (
-    <div className="min-h-dvh bg-fundo">
+    <div className="min-h-full bg-fundo">
       <header className="flex items-center gap-3 bg-floresta px-4 py-3 text-white">
         <Link to="/" aria-label="Voltar ao Omni" className="rounded-md p-1.5 hover:bg-white/10">
           <ArrowLeft size={20} />
