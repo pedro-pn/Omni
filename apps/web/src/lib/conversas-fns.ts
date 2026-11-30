@@ -52,6 +52,8 @@ export type ConversaResumo = {
   fixadaEm: string | null;
   /** Mensagens do contato depois da última leitura desta pessoa (até 99; 0075). */
   naoLidas: number;
+  /** A última mensagem é minha: o status dela (✓ enviada, ✓✓ entregue, ✓✓ azul lida), como no WhatsApp Web. */
+  minhaUltima: "enviada" | "entregue" | "lida" | "erro" | null;
   /** Marcada como não lida pela pessoa (mostra o ponto mesmo sem mensagem nova). */
   marcadaNaoLida: boolean;
   /** Até quando a pessoa leu (null: nunca abriu). */
@@ -163,6 +165,20 @@ async function resumir(db: Db, filtro: ReturnType<typeof and> | undefined, limit
         ).rows.map((r) => r.chat_id),
       )
     : new Set<string>();
+  // Status da última mensagem (se for minha): a mais recente que se vê, uma por conversa pelo índice (chat_id, sent_at).
+  const ultimas = ids.length
+    ? new Map(
+        (
+          await db.execute<{ chat_id: string; from_me: boolean; status: string | null; sent_at: string }>(sql`
+            SELECT c.id AS chat_id, m.from_me, m.status, m.sent_at
+              FROM unnest(${`{${ids.join(",")}}`}::uuid[]) AS c(id)
+              CROSS JOIN LATERAL (
+                SELECT from_me, status, sent_at FROM whatsapp_messages w
+                 WHERE w.chat_id = c.id AND w.kind <> 'outro' AND w.deleted_at IS NULL
+                 ORDER BY w.sent_at DESC LIMIT 1) m`)
+        ).rows.map((r) => [r.chat_id, r]),
+      )
+    : new Map<string, { from_me: boolean; status: string | null; sent_at: string }>();
   // Lida / não lida (0075): leitura da pessoa e, só nas conversas com algo depois dela, a contagem.
   const leituras = ids.length
     ? new Map(
@@ -205,6 +221,7 @@ async function resumir(db: Db, filtro: ReturnType<typeof and> | undefined, limit
     concluida: concluidas.has(x.id),
     fixadaEm: fixadas.get(x.id) ?? null,
     naoLidas: contagens.get(x.id) ?? 0,
+    minhaUltima: statusDaUltima(ultimas.get(x.id), x.lastMessageAt),
     marcadaNaoLida: leituras.get(x.id)?.markedUnread ?? false,
     lidaAte: leituras.get(x.id)?.readAt.toISOString() ?? null,
   }));
@@ -225,6 +242,13 @@ export const marcarConversaLida = createServerFn({ method: "POST" })
     });
     return { ok: true };
   });
+
+/** Status da última mensagem, se ela for minha e for a da prévia (a do histórico do aparelho pode ser mais nova). */
+function statusDaUltima(u: { from_me: boolean; status: string | null; sent_at: string } | undefined, ultimaEm: Date | null): ConversaResumo["minhaUltima"] {
+  if (!u?.from_me) return null;
+  if (ultimaEm && Math.abs(new Date(u.sent_at).getTime() - ultimaEm.getTime()) > 2000) return null;
+  return u.status === "entregue" || u.status === "lida" || u.status === "erro" ? u.status : "enviada";
+}
 
 export const listarConversas = createServerFn({ method: "GET" }).handler(async (): Promise<ConversaResumo[]> => {
   const personId = await pessoa();

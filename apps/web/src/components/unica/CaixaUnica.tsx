@@ -35,7 +35,7 @@ export {
   type ContatoUnico,
 } from "../../lib/caixa-unica.ts";
 import { FalhaAoCarregar } from "../comum/TentarDeNovo.tsx";
-import { FotoConversa, quandoCurto, useMarcarConversaLida } from "../conversas/Conversas.tsx";
+import { TiqueDaLista, FotoConversa, quandoCurto, useMarcarConversaLida } from "../conversas/Conversas.tsx";
 import { CartaoEmail } from "./CartaoEmail.tsx";
 import { VincularContato } from "./Vincular.tsx";
 import { useListaProgressiva } from "../comum/ListaProgressiva.tsx";
@@ -380,6 +380,7 @@ const ItemContato = memo(function ItemContato({ c, selecionado, onSelecionar }: 
           {c.previa && (
             <span className={`flex items-center gap-1 truncate text-sm ${lida ? "text-muted" : "text-ink"}`}>
               {c.canal === "email" ? <Mail size={13} aria-label="E-mail" className="shrink-0" /> : <MessageCircle size={13} aria-label="WhatsApp" className="shrink-0" />}
+              {c.canal === "whatsapp" && <TiqueDaLista status={c.conversa?.minhaUltima} />}
               <span className="truncate">{c.previa}</span>
             </span>
           )}
@@ -463,7 +464,7 @@ export function PainelContatoEmail({
         {/* Tocar no nome abre os dados do contato ao lado (agenda da empresa, Prisma). */}
         <button
           type="button"
-          onClick={abrirDados ?? undefined}
+          onClick={() => abrirDados?.("dados")}
           disabled={!abrirDados}
           title={abrirDados ? "Dados do contato" : undefined}
           className="flex min-w-0 items-center gap-3 text-left disabled:cursor-default"

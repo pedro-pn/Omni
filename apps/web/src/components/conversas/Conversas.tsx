@@ -4,6 +4,7 @@ import {
   Archive,
   ArchiveRestore,
   ArrowLeft,
+  AlertCircle,
   Check,
   Ban,
   CheckCheck,
@@ -29,6 +30,7 @@ import {
   PhoneMissed,
   PhoneOutgoing,
   QrCode,
+  Search,
   Send,
   Smartphone,
   Users,
@@ -687,6 +689,15 @@ function prefetchMensagens(qc: ReturnType<typeof useQueryClient>, chatId: string
   void qc.prefetchQuery({ queryKey: ["whatsapp", "mensagens", chatId], queryFn: () => mensagensDaConversa({ data: { chatId } }), staleTime: 15_000 });
 }
 
+/** Status da minha última mensagem na lista (como no WhatsApp Web): ✓ enviada, ✓✓ entregue, ✓✓ azul lida. */
+export function TiqueDaLista({ status }: { status: ConversaResumo["minhaUltima"] | undefined }) {
+  if (!status) return null;
+  if (status === "erro") return <AlertCircle size={14} aria-label="Não enviada" className="shrink-0 text-vermelho" />;
+  if (status === "lida") return <CheckCheck size={15} strokeWidth={2.4} aria-label="Lida" className="shrink-0 text-sky-500" />;
+  if (status === "entregue") return <CheckCheck size={15} aria-label="Entregue" className="shrink-0 text-muted" />;
+  return <Check size={15} aria-label="Enviada" className="shrink-0 text-muted" />;
+}
+
 const ItemConversa = memo(function ItemConversa({
   c,
   selecionada,
@@ -739,7 +750,10 @@ const ItemConversa = memo(function ItemConversa({
             </span>
           </span>
           <span className="flex items-center justify-between gap-2">
-            <span className={`truncate text-sm ${lida ? "text-muted" : "text-ink"}`}>{c.previa ?? ""}</span>
+            <span className={`flex min-w-0 items-center gap-1 text-sm ${lida ? "text-muted" : "text-ink"}`}>
+              <TiqueDaLista status={c.minhaUltima} />
+              <span className="truncate">{c.previa ?? ""}</span>
+            </span>
             {!lida &&
               (c.naoLidas ? (
                 <span
@@ -1087,6 +1101,17 @@ export function PainelConversa({
     },
     aviso: setAvisoAcao,
   };
+  // Pesquisar mensagens (painel ao lado): tocar no resultado traz a mensagem para a vista.
+  const irParaRef = useRef(acoes.irPara);
+  irParaRef.current = acoes.irPara;
+  useEffect(() => {
+    const ir = (e: Event) => {
+      const d = (e as CustomEvent<{ chatId: string; waId: string }>).detail;
+      if (d?.chatId === conversa.id) irParaRef.current(d.waId);
+    };
+    window.addEventListener("omni:ir-para-mensagem", ir);
+    return () => window.removeEventListener("omni:ir-para-mensagem", ir);
+  }, [conversa.id]);
   const enderecos = contato?.enderecos ?? [];
   const emails = useQuery({
     queryKey: ["unica", "emails", enderecos.join(",")],
@@ -1155,7 +1180,7 @@ export function PainelConversa({
         {/* Como no WhatsApp Web: tocar na foto ou no nome abre os dados da conversa ao lado. */}
         <button
           type="button"
-          onClick={abrirDados ?? undefined}
+          onClick={() => abrirDados?.("dados")}
           disabled={!abrirDados}
           aria-label={conversa.grupo ? "Dados do grupo" : "Dados do contato"}
           className="shrink-0 rounded-full disabled:cursor-default"
@@ -1163,10 +1188,10 @@ export function PainelConversa({
           <FotoConversa c={conversa} tamanho="size-10" />
         </button>
         <div className="min-w-0">
-          <NomeDaConversa conversa={conversa} onAbrir={abrirDados ?? undefined} />
+          <NomeDaConversa conversa={conversa} onAbrir={abrirDados ? () => abrirDados("dados") : undefined} />
           <button
             type="button"
-            onClick={abrirDados ?? undefined}
+            onClick={() => abrirDados?.("dados")}
             disabled={!abrirDados}
             className="block max-w-full truncate text-left text-sm text-muted disabled:cursor-default"
           >
@@ -1176,7 +1201,18 @@ export function PainelConversa({
             · WhatsApp · {conversa.numero.rotulo}
           </button>
         </div>
-        <div className="ml-auto">
+        <div className="ml-auto flex items-center">
+          {abrirDados && (
+            <button
+              type="button"
+              onClick={() => abrirDados("busca")}
+              aria-label="Pesquisar mensagens"
+              title="Pesquisar mensagens"
+              className="mr-1 inline-flex rounded-md p-2 text-muted hover:bg-superficie-2 hover:text-ink"
+            >
+              <Search size={18} />
+            </button>
+          )}
           <EscolherFundo chatId={conversa.id} />
         </div>
         {contato && enderecos.length > 0 && (

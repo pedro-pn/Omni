@@ -23,6 +23,7 @@ const conversa = (id: string, nome: string, telefone: string | null, ultimaEm: s
   perfil: null,
   salvo: true,
   naoLidas: 0,
+  minhaUltima: null,
   marcadaNaoLida: false,
   lidaAte: null,
   ...extra,
