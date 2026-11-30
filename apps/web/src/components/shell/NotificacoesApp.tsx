@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { BellRing, Download, Smartphone, X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 
 import { criarAgenda, desativarAgenda, statusAgenda } from "../../lib/agenda-fns.ts";
 import { configPush, desinscreverAparelho, inscreverAparelho, preferenciasEmail, salvarPreferenciasEmail, salvarPreferenciasPush, testarNotificacao, type PreferenciasEmail } from "../../lib/push-fns.ts";
@@ -128,7 +128,10 @@ export function NotificacoesApp({ fechar }: { fechar: () => void }) {
             <Smartphone size={16} aria-hidden /> Instalar o Omni
           </h3>
           {instalado() ? (
-            <p className="text-muted">O Omni já está instalado neste aparelho.</p>
+            <>
+              <p className="text-muted">O Omni já está instalado neste aparelho.</p>
+              <TelaDoAparelho />
+            </>
           ) : pedidoDeInstalacao ? (
             <button
               type="button"
@@ -312,3 +315,47 @@ function AgendaPorLink() {
     </section>
   );
 }
+
+/**
+ * Medidas da tela deste aparelho (só números, nada pessoal), para conferir o app instalado no iPhone:
+ * o iOS 26 já mediu a tela mais curta e informou 0 de área segura no alto (WebKit 301994/306465).
+ */
+function TelaDoAparelho() {
+  const [m, setM] = useState<Array<[string, string]> | null>(null);
+  const medir = () => {
+    const sonda = document.createElement("div");
+    sonda.style.cssText =
+      "position:fixed;visibility:hidden;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)";
+    document.body.appendChild(sonda);
+    const cs = getComputedStyle(sonda);
+    const areas = [cs.paddingTop, cs.paddingBottom, cs.paddingLeft, cs.paddingRight].map((v) => Math.round(parseFloat(v))).join(" / ");
+    sonda.remove();
+    const vv = window.visualViewport;
+    const ios = navigator.userAgent.match(/OS (\d+)[._](\d+)/);
+    setM([
+      ["Modo", instalado() ? "instalado" : "navegador"],
+      ["Tela", `${screen.width} × ${screen.height}`],
+      ["Janela", `${innerWidth} × ${innerHeight}`],
+      ["Área visível", vv ? `${Math.round(vv.width)} × ${Math.round(vv.height)} (a ${Math.round(vv.offsetTop)} do alto)` : "—"],
+      ["Áreas seguras (alto / baixo / esq. / dir.)", areas],
+      ["Barra de status", document.querySelector<HTMLMetaElement>('meta[name="apple-mobile-web-app-status-bar-style"]')?.content ?? "—"],
+      ["iOS", ios ? `${ios[1]}.${ios[2]}` : "—"],
+    ]);
+  };
+  return (
+    <details className="text-xs" onToggle={(e) => (e.currentTarget as HTMLDetailsElement).open && medir()}>
+      <summary className="cursor-pointer text-muted">Tela deste aparelho</summary>
+      {m && (
+        <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
+          {m.map(([k, v]) => (
+            <Fragment key={k}>
+              <dt className="text-muted">{k}</dt>
+              <dd className="font-mono">{v}</dd>
+            </Fragment>
+          ))}
+        </dl>
+      )}
+    </details>
+  );
+}
+
