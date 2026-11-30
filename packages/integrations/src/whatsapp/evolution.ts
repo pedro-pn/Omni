@@ -395,6 +395,51 @@ export class EvolutionClient implements WhatsApp {
     };
   }
 
+  private chaveEnviada(rota: string, r: { status: number; dados: unknown }) {
+    if (r.status !== 200 && r.status !== 201) this.falha(rota, r.status);
+    const k = z.object({ key: z.object({ id: z.string(), remoteJid: z.string() }) }).safeParse(r.dados);
+    if (!k.success) throw new WhatsAppError("Resposta inesperada da Evolution", 502);
+    return { id: k.data.key.id, jid: k.data.key.remoteJid };
+  }
+
+  /** Enquete: pergunta (até 255), 2 a 12 opções (até 100 cada, sem repetir) e se aceita mais de uma resposta. */
+  async enviarEnquete(instancia: string, para: string, e: { pergunta: string; opcoes: string[]; multipla: boolean }) {
+    if (!DESTINO.test(para)) throw new WhatsAppError("Destino inválido", 400, "destino_invalido");
+    const opcoes = [...new Set(e.opcoes.map((x) => x.trim()).filter(Boolean))];
+    if (!e.pergunta.trim() || e.pergunta.length > 255 || opcoes.length < 2 || opcoes.length > 12 || opcoes.some((x) => x.length > 100)) {
+      throw new WhatsAppError("Enquete inválida", 400, "texto_invalido");
+    }
+    const r = await this.chamar("POST", "message/sendPoll", instancia, { number: para, name: e.pergunta.trim(), selectableCount: e.multipla ? 0 : 1, values: opcoes });
+    return this.chaveEnviada("message/sendPoll", r);
+  }
+
+  /** Cartão de contato (até 10): nome e telefone (só dígitos, com DDI). */
+  async enviarContato(instancia: string, para: string, contatos: Array<{ nome: string; telefone: string }>) {
+    if (!DESTINO.test(para)) throw new WhatsAppError("Destino inválido", 400, "destino_invalido");
+    if (!contatos.length || contatos.length > 10 || contatos.some((c) => !c.nome.trim() || c.nome.length > 120 || !/^\d{8,15}$/.test(c.telefone))) {
+      throw new WhatsAppError("Contato inválido", 400, "texto_invalido");
+    }
+    const r = await this.chamar("POST", "message/sendContact", instancia, {
+      number: para,
+      contact: contatos.map((c) => ({ fullName: c.nome.trim(), wuid: c.telefone, phoneNumber: `+${c.telefone}` })),
+    });
+    return this.chaveEnviada("message/sendContact", r);
+  }
+
+  /** Localização: o ponto e, se houver, o nome e o endereço. */
+  async enviarLocalizacao(instancia: string, para: string, l: { lat: number; lng: number; nome?: string | null; endereco?: string | null }) {
+    if (!DESTINO.test(para)) throw new WhatsAppError("Destino inválido", 400, "destino_invalido");
+    if (!Number.isFinite(l.lat) || !Number.isFinite(l.lng) || Math.abs(l.lat) > 90 || Math.abs(l.lng) > 180) throw new WhatsAppError("Localização inválida", 400, "texto_invalido");
+    const r = await this.chamar("POST", "message/sendLocation", instancia, {
+      number: para,
+      latitude: l.lat,
+      longitude: l.lng,
+      ...(l.nome?.trim() ? { name: l.nome.trim().slice(0, 200) } : {}),
+      ...(l.endereco?.trim() ? { address: l.endereco.trim().slice(0, 300) } : {}),
+    });
+    return this.chaveEnviada("message/sendLocation", r);
+  }
+
   /** Figurinha (a Evolution converte a imagem para figurinha do WhatsApp). */
   async enviarFigurinha(instancia: string, para: string, imagem: Buffer) {
     if (!DESTINO.test(para)) throw new WhatsAppError("Destino inválido", 400, "destino_invalido");

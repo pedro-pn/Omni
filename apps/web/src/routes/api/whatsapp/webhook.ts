@@ -40,6 +40,8 @@ export const Route = createFileRoute("/api/whatsapp/webhook")({
                 e.detalhe ? JSON.stringify(e.detalhe) : null,
                 e.expiracao ?? null,
               ]);
+            } else if (e.tipo === "voto") {
+              await pool.query("SELECT app.whatsapp_registrar_voto($1, $2, $3, $4, $5, $6, $7, $8)", [e.instancia, e.chatJid, e.lid, e.enqueteId, e.deMim, e.votante, e.opcoes, e.em]);
             } else if (e.tipo === "temporarias") {
               await pool.query("SELECT app.whatsapp_registrar_temporarias($1, $2, $3, $4)", [e.instancia, e.chatJid, e.lid, e.segundos]);
             } else if (e.tipo === "status") {

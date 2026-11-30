@@ -9,7 +9,7 @@ import { INSTANCIA_VALIDA, telefoneDoJid } from "./evolution.ts";
  * são ignorados.
  */
 
-export type TipoMensagemWhatsApp = "texto" | "imagem" | "video" | "audio" | "documento" | "figurinha" | "localizacao" | "contato" | "outro";
+export type TipoMensagemWhatsApp = "texto" | "imagem" | "video" | "audio" | "documento" | "figurinha" | "localizacao" | "contato" | "enquete" | "outro";
 export type StatusMensagemWhatsApp = "enviada" | "entregue" | "lida" | "erro";
 /** O que a mensagem traz além do texto, para mostrar como o WhatsApp (0097). */
 export type DetalheDaMensagemWhatsApp = {
@@ -18,6 +18,8 @@ export type DetalheDaMensagemWhatsApp = {
   gif?: true;
   /** O WhatsApp só abre no celular (também no WhatsApp Web): o Omni mostra o aviso, sem o conteúdo. */
   visualizacaoUnica?: true;
+  /** Enquete: as opções e se aceita mais de uma resposta (a pergunta vai no texto). */
+  enquete?: { opcoes: string[]; multipla: boolean };
 };
 /** Presença de alguém na conversa, como o WhatsApp mostra (digitando, gravando áudio, online, visto por último). */
 export type PresencaWhatsApp = "digitando" | "gravando" | "online" | "offline" | "pausado";
@@ -62,6 +64,8 @@ export type EventoWhatsApp =
   /** Fixada ou desafixada na conversa. */
   | { tipo: "fixada"; instancia: string; chatJid: string; lid: string | null; id: string; fixar: boolean }
   | { tipo: "status"; instancia: string; chatJid: string; id: string; status: StatusMensagemWhatsApp }
+  /** Voto numa enquete (decifrado pela Evolution): a escolha atual de quem votou (vazia = tirou o voto). */
+  | { tipo: "voto"; instancia: string; chatJid: string; lid: string | null; enqueteId: string; deMim: boolean; votante: string | null; opcoes: string[]; em: Date }
   /** Presença (não é guardada): quem, na conversa, está digitando/gravando/online; "visto" quando o WhatsApp manda. */
   | { tipo: "presenca"; instancia: string; chatJid: string; lid: null; quem: string; estado: PresencaWhatsApp; visto: Date | null }
   | { tipo: "conexao"; instancia: string; estado: "conectado" | "conectando" | "desconectado"; telefone: string | null; nomePerfil: string | null };
@@ -126,6 +130,8 @@ export function conteudoDaMensagem(bruta: Record<string, unknown>): { conteudo: 
     return { conteudo: "documento", texto: s(d.caption), arquivo: s(d.fileName, 255) ?? s(d.title, 255) };
   }
   if ("stickerMessage" in m) return { conteudo: "figurinha", texto: null, arquivo: null };
+  const enquete = o(m.pollCreationMessage ?? m.pollCreationMessageV2 ?? m.pollCreationMessageV3);
+  if ("pollCreationMessage" in m || "pollCreationMessageV2" in m || "pollCreationMessageV3" in m) return { conteudo: "enquete", texto: s(enquete.name, 255), arquivo: null };
   if ("locationMessage" in m || "liveLocationMessage" in m) return { conteudo: "localizacao", texto: s(o(m.locationMessage).name ?? o(m.locationMessage).address), arquivo: null };
   if ("contactMessage" in m || "contactsArrayMessage" in m) return { conteudo: "contato", texto: s(o(m.contactMessage).displayName), arquivo: null };
   // Mensagens de empresa (modelo e interativa): o texto delas.
@@ -188,6 +194,11 @@ export function detalheDaMensagem(bruta: Record<string, unknown>): DetalheDaMens
     return nome || telefones.length ? [{ nome: nome ?? telefones[0]!, telefones }] : [];
   });
   if (contatos.length) d.contatos = contatos;
+  const enquete = o(m.pollCreationMessage ?? m.pollCreationMessageV2 ?? m.pollCreationMessageV3);
+  if (Array.isArray(enquete.options)) {
+    const opcoes = enquete.options.flatMap((x) => (s(o(x).optionName, 100) ? [s(o(x).optionName, 100)!] : [])).slice(0, 12);
+    if (opcoes.length) d.enquete = { opcoes, multipla: Number(enquete.selectableOptionsCount ?? 0) !== 1 };
+  }
   return Object.keys(d).length ? d : null;
 }
 
@@ -294,6 +305,19 @@ function eventoEspecial(instancia: string, dados: unknown): EventoWhatsApp | nul
     if (!alvo) return null;
     const autorJid = k.fromMe ? null : grupo ? (pessoaValida(k.participantAlt) ?? pessoaValida(k.participant)) : (pessoa?.jid ?? null);
     return { tipo: "reacao", ...onde, alvoId: alvo, deMim: k.fromMe, autorJid, autorNome: k.fromMe ? null : s(p.data.pushName, 120), emoji: typeof r.text === "string" ? r.text.slice(0, 16) : "", em };
+  }
+  if ("pollUpdateMessage" in m) {
+    // A Evolution troca os hashes pelos nomes das opções e diz quem votou (pollUpdates).
+    const u = o(m.pollUpdateMessage);
+    const enqueteId = s(o(u.pollCreationMessageKey).id, 128);
+    const escolhidas = o(u.vote).selectedOptions;
+    if (!enqueteId || !Array.isArray(escolhidas)) return null;
+    const opcoes = escolhidas.flatMap((x) => (typeof x === "string" && x.trim() ? [x.slice(0, 100)] : [])).slice(0, 12);
+    // Ainda cifrado (a Evolution não achou a chave): não dá para saber a escolha.
+    if (escolhidas.length && !opcoes.length) return null;
+    const pelaEvolution = Array.isArray(p.data.pollUpdates) ? (p.data.pollUpdates as unknown[]).flatMap((x) => (Array.isArray(o(x).voters) ? (o(x).voters as unknown[]) : [])) : [];
+    const votante = k.fromMe ? null : (pelaEvolution.map((v) => pessoaValida(typeof v === "string" ? semAparelho(v) : null)).find(Boolean) ?? (grupo ? (pessoaValida(k.participantAlt) ?? pessoaValida(k.participant)) : (pessoa?.jid ?? null)));
+    return { tipo: "voto", ...onde, enqueteId, deMim: k.fromMe, votante: votante ? semAparelho(votante) : null, opcoes, em };
   }
   if ("pinInChatMessage" in m) {
     const f = o(m.pinInChatMessage);

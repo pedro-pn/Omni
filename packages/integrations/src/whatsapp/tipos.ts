@@ -74,6 +74,10 @@ export interface WhatsApp {
   midia(instancia: string, waId: string): Promise<{ conteudo: Buffer; mimetype: string; nome: string | null }>;
   /** Perfil de um número (nome de perfil, recado, foto e dados da conta comercial). */
   perfil(instancia: string, numero: string): Promise<PerfilWhatsApp | null>;
+  /** Enquete, cartão de contato e localização. */
+  enviarEnquete(instancia: string, para: string, e: { pergunta: string; opcoes: string[]; multipla: boolean }): Promise<{ id: string; jid: string }>;
+  enviarContato(instancia: string, para: string, contatos: Array<{ nome: string; telefone: string }>): Promise<{ id: string; jid: string }>;
+  enviarLocalizacao(instancia: string, para: string, l: { lat: number; lng: number; nome?: string | null; endereco?: string | null }): Promise<{ id: string; jid: string }>;
   /** Figurinha (imagem até 1 MB; o provedor converte). */
   enviarFigurinha(instancia: string, para: string, imagem: Buffer): Promise<{ id: string; jid: string }>;
   /** Meu perfil: nome (até 25), recado (até 139), foto; e o perfil da conta comercial. */

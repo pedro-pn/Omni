@@ -34,6 +34,11 @@ export async function enviarPeloWhatsApp(
     citada?: { waId: string; deMim: boolean; autorId?: string | null; texto?: string | null; jid?: string };
     mencoes?: string[];
     mencionarTodos?: boolean;
+    /** Enquete, cartão de contato ou localização (o texto é o resumo que fica no registro do envio). */
+    especial?:
+      | { tipo: "enquete"; pergunta: string; opcoes: string[]; multipla: boolean }
+      | { tipo: "contato"; contatos: Array<{ nome: string; telefone: string }> }
+      | { tipo: "localizacao"; lat: number; lng: number; nome: string | null; endereco: string | null };
   } = {},
 ): Promise<{ modo: "ensaio" | "real" }> {
   if (!podeSairPeloWhatsApp("conversa")) throw new ErroParaTela("Envio não permitido.");
@@ -100,7 +105,14 @@ export async function enviarPeloWhatsApp(
     const ponte = getPonteDeAcoes();
     const tipoNaPonte = !arquivo ? null : arquivo.voz || arquivo.figurinha ? undefined : arquivo.mimetype.startsWith("image/") ? "imagem" : arquivo.mimetype.startsWith("video/") ? "video" : arquivo.mimetype.startsWith("audio/") ? undefined : "documento";
     const pelaPonte = !alvo.grupo && alvo.temporarias && ponte && alvo.linha && tipoNaPonte !== undefined;
-    const enviada = pelaPonte
+    const e = opcoes.especial;
+    const enviada = e
+      ? e.tipo === "enquete"
+        ? await w.whatsapp.enviarEnquete(alvo.instancia, para, e)
+        : e.tipo === "contato"
+          ? await w.whatsapp.enviarContato(alvo.instancia, para, e.contatos)
+          : await w.whatsapp.enviarLocalizacao(alvo.instancia, para, e)
+      : pelaPonte
       ? await ponte.enviar(alvo.linha!, alvo.telefone ? `${alvo.telefone}@s.whatsapp.net` : alvo.jid, alvo.temporarias!, {
           texto,
           ...(arquivo && tipoNaPonte ? { arquivo: { tipo: tipoNaPonte, mimetype: arquivo.mimetype, nome: arquivo.nome, conteudo: arquivo.conteudo } } : {}),

@@ -81,6 +81,24 @@ describe("Evolution", () => {
     expect(todos.chamadas[0]!.body).not.toHaveProperty("mentioned");
   });
 
+  it("enquete, contato e localização: o formato da Evolution e o que se recusa antes de chamar", async () => {
+    const ok = { status: 201, body: { key: { id: "3EB0X", remoteJid: "120363000000000001@g.us", fromMe: true } } };
+    const { c, chamadas } = evolution({ "POST message/sendPoll/omni-abc123": [ok], "POST message/sendContact/omni-abc123": [ok], "POST message/sendLocation/omni-abc123": [ok] });
+    const g = "120363000000000001@g.us";
+    await c.enviarEnquete("omni-abc123", g, { pergunta: " Almoço? ", opcoes: ["Sim", "Não", "Sim", " "], multipla: false });
+    await c.enviarContato("omni-abc123", g, [{ nome: "Bruno", telefone: "5547900000078" }]);
+    await c.enviarLocalizacao("omni-abc123", g, { lat: -26.9, lng: -48.66, nome: "Canteiro", endereco: null });
+    expect(chamadas.map((x) => x.body)).toEqual([
+      { number: g, name: "Almoço?", selectableCount: 1, values: ["Sim", "Não"] },
+      { number: g, contact: [{ fullName: "Bruno", wuid: "5547900000078", phoneNumber: "+5547900000078" }] },
+      { number: g, latitude: -26.9, longitude: -48.66, name: "Canteiro" },
+    ]);
+    await expect(c.enviarEnquete("omni-abc123", g, { pergunta: "Só uma?", opcoes: ["Sim"], multipla: true })).rejects.toMatchObject({ code: "texto_invalido" });
+    await expect(c.enviarContato("omni-abc123", g, [{ nome: "X", telefone: "abc" }])).rejects.toMatchObject({ code: "texto_invalido" });
+    await expect(c.enviarLocalizacao("omni-abc123", g, { lat: 200, lng: 0 })).rejects.toMatchObject({ code: "texto_invalido" });
+    expect(chamadas).toHaveLength(3);
+  });
+
   it("eventos do webhook: lê o que está gravado e só grava de novo se faltar evento", async () => {
     const completo = evolution({ "GET webhook/find/omni-abc123": [{ status: 200, body: webhookGravado }] });
     await completo.c.garantirEventosDoWebhook("omni-abc123", WEBHOOK);
@@ -121,6 +139,32 @@ describe("eventos do webhook", () => {
       );
     expect(ligar(86400)).toEqual([{ tipo: "temporarias", instancia: "omni-abc123", chatJid: "5547999990000@s.whatsapp.net", lid: null, segundos: 86400 }]);
     expect(ligar(0)[0]).toMatchObject({ tipo: "temporarias", segundos: 0 });
+  });
+
+  it("enquete criada (pergunta e opções) e voto decifrado pela Evolution (quem votou e a escolha)", () => {
+    const [e] = lerEventoWebhook(
+      upsert({
+        key: { remoteJid: "120363000000000001@g.us", fromMe: false, id: "POLL1", participant: "5547900000011@s.whatsapp.net" },
+        message: { pollCreationMessageV3: { name: "Almoço?", options: [{ optionName: "Sim" }, { optionName: "Não" }], selectableOptionsCount: 1 } },
+        messageTimestamp: 1793800000,
+      }),
+    );
+    expect(e).toMatchObject({ tipo: "mensagem", conteudo: "enquete", texto: "Almoço?", detalhe: { enquete: { opcoes: ["Sim", "Não"], multipla: false } } });
+    const voto = (extra: Record<string, unknown>, selecionadas: unknown[]) =>
+      lerEventoWebhook(
+        upsert({
+          key: { remoteJid: "120363000000000001@g.us", fromMe: false, id: "V1", participant: "123456789012345@lid", participantAlt: "5547900000012@s.whatsapp.net" },
+          message: { pollUpdateMessage: { pollCreationMessageKey: { id: "POLL1", remoteJid: "120363000000000001@g.us" }, vote: { selectedOptions: selecionadas } } },
+          messageTimestamp: 1793800100,
+          ...extra,
+        }),
+      );
+    expect(voto({ pollUpdates: [{ name: "Sim", voters: ["5547900000012:4@s.whatsapp.net"] }, { name: "Não", voters: [] }] }, ["Sim"])).toEqual([
+      { tipo: "voto", instancia: "omni-abc123", chatJid: "120363000000000001@g.us", lid: null, enqueteId: "POLL1", deMim: false, votante: "5547900000012@s.whatsapp.net", opcoes: ["Sim"], em: new Date(1793800100 * 1000) },
+    ]);
+    // Sem o pollUpdates: quem votou pela chave. Voto tirado: lista vazia. Ainda cifrado: ignora.
+    expect(voto({}, [])[0]).toMatchObject({ votante: "5547900000012@s.whatsapp.net", opcoes: [] });
+    expect(voto({}, [{ type: "Buffer", data: [1, 2] }])).toEqual([]);
   });
 
   it("localização, cartão de contato (vCard), GIF e visualização única viram detalhe", () => {
@@ -352,7 +396,8 @@ describe("ações nas mensagens pelo webhook (0087)", () => {
     expect(upsert({ ptvMessage: {} })[0]).toMatchObject({ conteudo: "video" });
     expect(upsert({ templateMessage: { hydratedTemplate: { hydratedContentText: "Seu pedido saiu" } } })[0]).toMatchObject({ conteudo: "texto", texto: "Seu pedido saiu" });
     expect(upsert({ interactiveMessage: { body: { text: "Escolha uma opção" } } })[0]).toMatchObject({ conteudo: "texto", texto: "Escolha uma opção" });
-    expect(upsert({ pollCreationMessage: { name: "Enquete" } })[0]).toMatchObject({ conteudo: "outro" });
+    // Enquete é mensagem que se mostra (0099), com a pergunta.
+    expect(upsert({ pollCreationMessage: { name: "Enquete" } })[0]).toMatchObject({ conteudo: "enquete", texto: "Enquete" });
   });
 
   it("marcações no grupo: os JIDs de mentionedJid, sem repetir e só de pessoa", () => {

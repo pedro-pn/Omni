@@ -26,6 +26,8 @@ export type DetalheDaMensagem = {
   contatos?: Array<{ nome: string; telefones: string[] }>;
   gif?: true;
   visualizacaoUnica?: true;
+  /** Enquete (0099): as opções e se aceita mais de uma resposta. */
+  enquete?: { opcoes: string[]; multipla: boolean };
 };
 
 /**
@@ -1090,7 +1092,7 @@ export const whatsappMessages = pgTable("whatsapp_messages", {
   fromMe: boolean("from_me").notNull(),
   authorJid: text("author_jid"),
   authorName: text("author_name"),
-  kind: text("kind", { enum: ["texto", "imagem", "video", "audio", "documento", "figurinha", "localizacao", "contato", "outro"] }).notNull(),
+  kind: text("kind", { enum: ["texto", "imagem", "video", "audio", "documento", "figurinha", "localizacao", "contato", "enquete", "outro"] }).notNull(),
   body: text("body"),
   fileName: text("file_name"),
   sentAt: timestamp("sent_at", { withTimezone: true }).notNull(),
@@ -1685,6 +1687,19 @@ export const whatsappMessageFlags = pgTable(
 );
 
 /** Conversas fixadas no topo da lista de cada pessoa (até 3). */
+/** Votos das enquetes (0099): a escolha atual de cada pessoa ('eu' = o dono do número). */
+export const whatsappPollVotes = pgTable(
+  "whatsapp_poll_votes",
+  {
+    chatId: uuid("chat_id").notNull(),
+    pollWaId: text("poll_wa_id").notNull(),
+    voterJid: text("voter_jid").notNull(),
+    options: text("options").array().notNull(),
+    votedAt: timestamp("voted_at", { withTimezone: true }).notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.chatId, t.pollWaId, t.voterJid] })],
+);
+
 /** Conversas favoritas de cada pessoa (filtro "Favoritas" da lista; 0097). */
 export const whatsappChatFavorites = pgTable(
   "whatsapp_chat_favorites",
