@@ -77,6 +77,9 @@ export const LIMITES_FUNCOES: Record<string, RegraDeLimite[]> = {
   salvarMeuPerfil: [{ nome: "whatsapp-perfil", max: 10, janelaMs: MIN }],
   fotoDoMeuPerfil: [{ nome: "whatsapp-perfil", max: 10, janelaMs: MIN }],
   salvarPerfilComercial: [{ nome: "whatsapp-perfil", max: 10, janelaMs: MIN }],
+  // Figurinhas: enviar (mensagem para fora) e guardar (baixa do WhatsApp/celular).
+  enviarFigurinha: [{ nome: "whatsapp-envio", max: 30, janelaMs: MIN }],
+  guardarFigurinha: [{ nome: "whatsapp-figurinha-guardar", max: 30, janelaMs: MIN }],
   // Prisma (escreve no CRM em nome de quem clicou)
   registrarNoPrisma: [{ nome: "prisma-escrita", max: 30, janelaMs: MIN }],
   registrarNoPrismaEmLote: [{ nome: "prisma-lote", max: 5, janelaMs: MIN }],

@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 
 import { eq, sql } from "drizzle-orm";
 import * as callSchema from "./schema.ts";
@@ -16,6 +16,7 @@ import {
   personProfiles,
   prismaCredentials,
   syncRuns,
+  whatsappFigurinhas,
 } from "./schema.ts";
 import { login, logout, resolveSession } from "./sessions.ts";
 
@@ -385,4 +386,25 @@ describe.skipIf(!available)("RLS e sessões", () => {
       expect(admin.length).toBeGreaterThan(0);
     });
   });
+
+  describe("figurinhas do WhatsApp (0095)", () => {
+    it("cada pessoa vê, guarda e apaga só as dela", async () => {
+      const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]);
+      const sha = (b: Buffer) => createHash("sha256").update(b).digest();
+      const [minha] = await withPerson(app, commonId, (db) =>
+        db.insert(whatsappFigurinhas).values({ personId: commonId, imagem: png, mimetype: "image/png", sha256: sha(png) }).returning({ id: whatsappFigurinhas.id }),
+      );
+      // Em nome de outra pessoa, não grava.
+      await expectDbError(
+        withPerson(app, commonId, (db) => db.insert(whatsappFigurinhas).values({ personId: adminId, imagem: png, mimetype: "image/png", sha256: sha(Buffer.from("x")) })),
+        /row-level security/,
+      );
+      expect(await withPerson(app, adminId, (db) => db.select({ id: whatsappFigurinhas.id }).from(whatsappFigurinhas).where(eq(whatsappFigurinhas.id, minha!.id)))).toHaveLength(0);
+      const apagadasPorOutro = await withPerson(app, adminId, (db) => db.delete(whatsappFigurinhas).where(eq(whatsappFigurinhas.id, minha!.id)).returning({ id: whatsappFigurinhas.id }));
+      expect(apagadasPorOutro).toHaveLength(0);
+      expect(await withPerson(app, commonId, (db) => db.select({ id: whatsappFigurinhas.id }).from(whatsappFigurinhas).where(eq(whatsappFigurinhas.id, minha!.id)))).toHaveLength(1);
+      await withPerson(app, commonId, (db) => db.delete(whatsappFigurinhas).where(eq(whatsappFigurinhas.id, minha!.id)));
+    });
+  });
 });
+

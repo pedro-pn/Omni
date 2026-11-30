@@ -78,6 +78,22 @@ export class PonteDeAcoes {
     return r.data;
   }
 
+  /** Figurinhas favoritas do celular (lidas do app state; a ponte guarda por 10 min). */
+  async figurinhas(telefone: string, recarregar = false): Promise<Array<{ id: string; mimetype: string; animada: boolean }>> {
+    const d = await this.chamar({ telefone, acao: "figurinhas", recarregar }, 60_000);
+    const r = z.object({ figurinhas: z.array(z.object({ id: z.string().regex(/^[A-Za-z0-9+/=_-]{4,120}$/), mimetype: z.string().max(60), animada: z.boolean() }).loose()).max(500) }).safeParse(d);
+    if (!r.success) throw new WhatsAppError("Resposta inesperada da ponte", 502);
+    return r.data.figurinhas.map(({ id, mimetype, animada }) => ({ id, mimetype, animada }));
+  }
+
+  /** A imagem de uma figurinha favorita do celular (até 1 MB). */
+  async figurinha(telefone: string, id: string): Promise<{ mimetype: string; conteudo: Buffer }> {
+    const d = await this.chamar({ telefone, acao: "figurinha", id }, 30_000);
+    const r = z.object({ mimetype: z.string().max(60), base64: z.string().max(1_500_000) }).safeParse(d);
+    if (!r.success) throw new WhatsAppError("Resposta inesperada da ponte", 502);
+    return { mimetype: r.data.mimetype, conteudo: Buffer.from(r.data.base64, "base64") };
+  }
+
   /** Conta comercial: descrição, endereço, e-mail e sites (só os preenchidos mudam). */
   perfilComercial(telefone: string, dados: { descricao?: string; endereco?: string; email?: string; sites?: string[] }) {
     return this.chamar({ telefone, acao: "perfil-comercial", ...dados }).then(() => undefined);

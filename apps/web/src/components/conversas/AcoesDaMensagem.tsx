@@ -1,6 +1,6 @@
 import { formatarTelefone } from "@omni/core";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import {
+import { Sticker,
   Ban,
   CheckSquare,
   ChevronDown,
@@ -24,6 +24,7 @@ import { createPortal } from "react-dom";
 
 import type { ConversaResumo, DetalhesDaConversa, MensagemWhatsApp } from "../../lib/conversas-fns.ts";
 import { detalhesDaConversa } from "../../lib/conversas-fns.ts";
+import { guardarFigurinha } from "../../lib/figurinhas-fns.ts";
 import { abrirConversaNova } from "../../lib/whatsapp-aparelho-fns.ts";
 import {
   apagarMensagem,
@@ -183,6 +184,14 @@ export function MenuDaMensagem({ m, children }: { m: MensagemWhatsApp; children:
       : null,
     { rotulo: favorita ? "Desfavoritar" : "Favoritar", icone: favorita ? StarOff : Star, fazer: () => acao.mutate(() => favoritarMensagem({ data: { chatId: c.id, waId, favorita: !favorita, deMim: m.deMim } })) },
     { rotulo: "Selecionar", icone: CheckSquare, fazer: () => a.alternarSelecao(m) },
+    // Figurinha recebida (guardada no Omni): vira uma das minhas, para mandar de novo.
+    m.tipo === "figurinha" && !m.apagada && /^[0-9a-f-]{36}$/i.test(m.id)
+      ? {
+          rotulo: "Adicionar às minhas figurinhas",
+          icone: Sticker,
+          fazer: () => acao.mutate(() => guardarFigurinha({ data: { mensagemId: m.id } }).then(() => a.aviso("Figurinha guardada nas suas."))),
+        }
+      : null,
     c.grupo && !m.deMim && telefoneDoAutor && responde
       ? {
           rotulo: `Conversar com ${m.autor ?? "esta pessoa"}`,

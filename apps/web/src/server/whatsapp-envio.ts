@@ -16,7 +16,7 @@ import { getWhatsApp } from "./whatsapp.ts";
  */
 
 /** `voz`: gravado no Omni, sai como mensagem de voz (não como arquivo de áudio). */
-export type ArquivoParaEnviar = { conteudo: Buffer; mimetype: string; nome: string; voz?: boolean };
+export type ArquivoParaEnviar = { conteudo: Buffer; mimetype: string; nome: string; voz?: boolean; /** Sai como figurinha (até 1 MB). */ figurinha?: boolean };
 
 /** Gravação do navegador (Chrome: WebM/Opus; Safari: MP4/AAC). */
 export const TIPOS_VOZ = /^audio\/(webm|ogg|mp4|mpeg|aac)$/;
@@ -38,7 +38,10 @@ export async function enviarPeloWhatsApp(
   if (arquivo?.voz && (!TIPOS_VOZ.test(arquivo.mimetype) || arquivo.conteudo.length > MAX_ARQUIVO || !arquivo.conteudo.length)) {
     throw new ErroParaTela("Áudio não aceito: grave de novo (até 16 MB).");
   }
-  if (arquivo && !arquivo.voz && (!TIPOS_ARQUIVO.test(arquivo.mimetype) || arquivo.conteudo.length > MAX_ARQUIVO || !arquivo.conteudo.length)) {
+  if (arquivo?.figurinha && (!/^image\/(webp|png|jpeg)$/.test(arquivo.mimetype) || arquivo.conteudo.length > 1024 * 1024 || !arquivo.conteudo.length)) {
+    throw new ErroParaTela("Figurinha não aceita: use uma imagem de até 1 MB.");
+  }
+  if (arquivo && !arquivo.voz && !arquivo.figurinha && (!TIPOS_ARQUIVO.test(arquivo.mimetype) || arquivo.conteudo.length > MAX_ARQUIVO || !arquivo.conteudo.length)) {
     throw new ErroParaTela("Arquivo não aceito: use foto, PDF, documento do Office, áudio ou vídeo de até 16 MB.");
   }
   const { saida, alvo } = await withPerson(getPool(), personId, async (db) => {
@@ -85,7 +88,9 @@ export async function enviarPeloWhatsApp(
   const para = alvo.grupo ? alvo.jid : (alvo.telefone ?? alvo.jid);
   try {
     if (!w) throw new WhatsAppError("WhatsApp não configurado", 503, "indisponivel");
-    const enviada = arquivo?.voz
+    const enviada = arquivo?.figurinha
+      ? await w.whatsapp.enviarFigurinha(alvo.instancia, para, arquivo.conteudo)
+      : arquivo?.voz
       ? await w.whatsapp.enviarAudio(alvo.instancia, para, arquivo.conteudo)
       : arquivo
         ? await w.whatsapp.enviarArquivo(alvo.instancia, para, { conteudo: arquivo.conteudo, mimetype: arquivo.mimetype, nome: arquivo.nome, legenda: texto || undefined })

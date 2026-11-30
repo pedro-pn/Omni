@@ -64,6 +64,7 @@ import { listMissoes } from "../../lib/missions-fns.ts";
 import { abrirConversaNova, contatosDoWhatsApp, telefoneComDdi } from "../../lib/whatsapp-aparelho-fns.ts";
 import type { Mencao } from "../../lib/nomes-whatsapp.ts";
 import { BotaoEmojis } from "./Emojis.tsx";
+import { BotaoFigurinhas } from "./Figurinhas.tsx";
 import { EscolherFundo, estiloDoFundo, useFundoDaConversa } from "./FundoConversa.tsx";
 import { MAX_SEGUNDOS_VOZ, relogio, useGravador } from "./gravador.ts";
 import {
@@ -1694,6 +1695,7 @@ function Resposta({ conversa, respondendo = null, onResposta }: { conversa: Conv
       ) : (
       <div className="flex items-end gap-2">
         <BotaoEmojis aoEscolher={inserirEmoji} />
+        <BotaoFigurinhas chatId={conversa.id} />
         <input
           ref={seletor}
           type="file"

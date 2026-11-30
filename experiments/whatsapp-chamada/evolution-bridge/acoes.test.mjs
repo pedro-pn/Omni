@@ -7,8 +7,12 @@ import { PonteDeAcoes } from './acoes.mjs';
 const TOKEN = 'x'.repeat(40);
 
 // Baileys falso: o "registro cifrado" é o JSON da ação; "RUIM" no começo não decifra (como o bad decrypt).
-const baileys = (colecao) => ({
-  extractSyncdPatches: async () => ({ critical_unblock_low: colecao }),
+const baileys = (colecao, outras = {}) => ({
+  extractSyncdPatches: async (r) => {
+    const nome = r?.nome ?? 'critical_unblock_low';
+    return { [nome]: { critical_unblock_low: colecao, ...outras }[nome] };
+  },
+  downloadContentFromMessage: async (m) => [Buffer.from(`webp:${m.directPath}`)],
   downloadExternalPatch: async () => ({ mutations: [] }),
   hkdf: async () => Buffer.alloc(160, 7),
   aesDecrypt: (buf) => {
@@ -20,6 +24,10 @@ const baileys = (colecao) => ({
 const registro = (jid, acao, chave = 'K1') => ({
   keyId: { id: Buffer.from(chave) },
   value: { blob: Buffer.concat([Buffer.from(JSON.stringify({ index: ['contact', jid], value: { contactAction: acao } })), Buffer.alloc(32)]) },
+});
+const registroDe = (indice, valor, chave = 'K1') => ({
+  keyId: { id: Buffer.from(chave) },
+  value: { blob: Buffer.concat([Buffer.from(JSON.stringify({ index: indice, value: valor })), Buffer.alloc(32)]) },
 });
 const ruim = () => ({ keyId: { id: Buffer.from('K1') }, value: { blob: Buffer.concat([Buffer.from('RUIM'), Buffer.alloc(32)]) } });
 
@@ -37,7 +45,7 @@ function sessao(telefone, { versoes = { critical_unblock_low: { version: 42 }, r
           Object.fromEntries(ids.map((i) => [i, tipo === 'app-state-sync-version' ? (versoes[i] ?? null) : tipo === 'app-state-sync-key' && i === Buffer.from('K1').toString('base64') ? { keyData: Buffer.alloc(32, 1) } : undefined])),
       },
     },
-    query: async (no) => (chamadas.push(['query', no.content[0].content[0].attrs]), {}),
+    query: async (no) => (chamadas.push(['query', no.content[0].content[0].attrs]), { nome: no.content[0].content[0].attrs.name }),
     resyncAppState: async (colecoes, inicial) => chamadas.push(['resync', colecoes, inicial]),
     addOrEditContact: async (jid, c) => chamadas.push(['contato', jid, c]),
     chatModify: async (m, jid) => chamadas.push(['modify', m, jid]),
@@ -168,5 +176,26 @@ test('perfil comercial: só os campos preenchidos, sites válidos (até 2), e-ma
   assert.deepEqual(s.chamadas.at(-1), ['comercial', { description: 'Filtragem de óleo', address: undefined, email: 'contato@exemplo.invalid', websites: ['https://exemplo.invalid', 'https://b.invalid'] }]);
   await assert.rejects(p.executar({ telefone: '5547900000001', acao: 'perfil-comercial', email: 'sem-arroba' }), /dados_invalidos/);
   await assert.rejects(p.executar({ telefone: '5547900000001', acao: 'perfil-comercial' }), /dados_invalidos/);
+});
+
+test('figurinhas favoritas do celular: lê as coleções só de leitura, tira as desfavoritadas e baixa pelo id', async () => {
+  const fav = (hash, extra = {}) => ({ stickerAction: { imageHash: hash, directPath: `/d/${hash}`, mediaKey: Buffer.alloc(32, 1), url: `https://mmg.invalid/${hash}`, mimetype: 'image/webp', width: 512, height: 512, isFavorite: true, ...extra } });
+  const colecoes = {
+    regular_high: { snapshot: { version: { version: 3 }, records: [registroDe(['favoriteSticker', 'AAAA'], fav('AAAA')), registroDe(['favoriteSticker', 'BBBB'], fav('BBBB'))] }, patches: [{ version: { version: 4 }, mutations: [{ operation: 0, record: registroDe(['favoriteSticker', 'BBBB'], fav('BBBB', { isFavorite: false })) }] }], hasMorePatches: false },
+    regular_low: { snapshot: { version: { version: 1 }, records: [registroDe(['pin_v1', 'x@s.whatsapp.net'], { pinAction: { pinned: true } })] }, patches: [], hasMorePatches: false },
+  };
+  const p = new PonteDeAcoes({ token: TOKEN, escutar: false, baileys: baileys({ snapshot: { version: { version: 1 }, records: [] }, patches: [], hasMorePatches: false }, colecoes) });
+  const s = sessao('5547900000001');
+  p.attach(s.sock);
+  const r = await p.executar({ telefone: '5547900000001', acao: 'figurinhas' });
+  assert.deepEqual(r, { figurinhas: [{ id: 'AAAA', mimetype: 'image/webp', largura: 512, altura: 512, animada: false }] });
+  assert.deepEqual(s.chamadas.filter((c) => c[0] === 'query').map((c) => c[1].name), ['regular_high', 'regular_low', 'regular', 'critical_block', 'critical_unblock_low']);
+  const f = await p.executar({ telefone: '5547900000001', acao: 'figurinha', id: 'AAAA' });
+  assert.equal(Buffer.from(f.base64, 'base64').toString(), 'webp:/d/AAAA');
+  // Guardada por 10 min: a segunda lista não lê de novo.
+  await p.executar({ telefone: '5547900000001', acao: 'figurinhas' });
+  assert.equal(s.chamadas.filter((c) => c[0] === 'query').length, 5);
+  await assert.rejects(p.executar({ telefone: '5547900000001', acao: 'figurinha', id: 'BBBB' }), /inexistente/);
+  await assert.rejects(p.executar({ telefone: '5547900000001', acao: 'figurinha', id: '../x' }), /dados_invalidos/);
 });
 
