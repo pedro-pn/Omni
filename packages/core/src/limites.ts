@@ -82,6 +82,11 @@ export const LIMITES_FUNCOES: Record<string, RegraDeLimite[]> = {
   guardarFigurinha: [{ nome: "whatsapp-figurinha-guardar", max: 30, janelaMs: MIN }],
   // Presença (online a cada 20 s, digitando a cada 5 s): vai ao WhatsApp em nome da pessoa.
   presencaNaConversa: [{ nome: "whatsapp-presenca", max: 60, janelaMs: MIN }],
+  // Controle da conversa e privacidade: mudam a conta do WhatsApp da pessoa.
+  silenciarConversa: [{ nome: "whatsapp-conversa", max: 20, janelaMs: MIN }],
+  bloquearContato: [{ nome: "whatsapp-conversa", max: 20, janelaMs: MIN }],
+  mudarTemporarias: [{ nome: "whatsapp-conversa", max: 20, janelaMs: MIN }],
+  mudarPrivacidade: [{ nome: "whatsapp-perfil", max: 10, janelaMs: MIN }],
   // Prisma (escreve no CRM em nome de quem clicou)
   registrarNoPrisma: [{ nome: "prisma-escrita", max: 30, janelaMs: MIN }],
   registrarNoPrismaEmLote: [{ nome: "prisma-lote", max: 5, janelaMs: MIN }],

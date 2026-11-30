@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { FileText, Mic, Paperclip, Send, Trash2, X } from "lucide-react";
+import { FileText, Mic, Paperclip, Send, Timer, Trash2, X } from "lucide-react";
 import { useEffect, useRef, useState, type DragEvent, type FormEvent, type MutableRefObject } from "react";
 
 import { enviarMensagemWhatsApp, modoEnvioWhatsApp, type ConversaResumo, type MensagemWhatsApp } from "../../lib/conversas-fns.ts";
@@ -11,6 +11,7 @@ import { BotaoEmojis } from "./Emojis.tsx";
 import { BotaoFigurinhas } from "./Figurinhas.tsx";
 import { MAX_SEGUNDOS_VOZ, relogio, useGravador } from "./gravador.ts";
 import { useSinalizarEscrita } from "./Presenca.tsx";
+import { NOME_TEMPORARIAS } from "./ControleDaConversa.tsx";
 
 /**
  * A caixa de escrever da conversa, como no WhatsApp Web (30/11/2026): rascunho por conversa,
@@ -272,6 +273,11 @@ export function CaixaDeEscrever({
     <form onSubmit={submeter} className="border-t border-linha bg-superficie px-5 py-3">
       {respondendo && <RespondendoA m={respondendo} onFechar={() => onResposta?.()} />}
       {modo.data?.modo === "ensaio" && <p className="mb-1 text-xs text-muted">Modo de ensaio: a mensagem fica registrada no Omni e não sai pelo WhatsApp.</p>}
+      {conversa.temporarias ? (
+        <p className="mb-1 flex items-center gap-1 text-xs text-muted">
+          <Timer size={12} aria-hidden /> Mensagens temporárias: as novas somem em {NOME_TEMPORARIAS[conversa.temporarias] ?? "pouco tempo"}.
+        </p>
+      ) : null}
       {enviar.isError && <p className="mb-1 text-sm text-vermelho">{(enviar.error as Error).message}</p>}
       {(enviarVoz.isError || gravador.erro) && (
         <p role="alert" className="mb-1 text-sm text-vermelho">

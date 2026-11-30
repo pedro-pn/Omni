@@ -1,5 +1,5 @@
 import { schema, withPerson } from "@omni/db";
-import { WhatsAppError } from "@omni/integrations/whatsapp";
+import { WhatsAppError, type PrivacidadeWhatsApp } from "@omni/integrations/whatsapp";
 import { createServerFn } from "@tanstack/react-start";
 import { getRequest } from "@tanstack/react-start/server";
 import { and, desc, eq, ne, sql } from "drizzle-orm";
@@ -118,6 +118,46 @@ export const fotoDoMeuPerfil = createServerFn({ method: "POST" })
     const png = imagem.subarray(0, 4).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47]));
     if (!jpeg && !png) throw new ErroParaTela("Use uma imagem JPG ou PNG.");
     await mudar(personId, "whatsapp.perfil_foto", (n) => n.w.mudarMinhaFoto(n.instancia, imagem));
+    return { ok: true };
+  });
+
+/** Privacidade da conta (Configurações → Privacidade do WhatsApp). */
+export const minhaPrivacidade = createServerFn({ method: "GET" }).handler(async (): Promise<{ privacidade: PrivacidadeWhatsApp | null; real: boolean }> => {
+  const personId = await pessoa();
+  const n = await meuNumero(personId);
+  const ponte = getPonteDeAcoes();
+  // Sem a ponte de ações (desenvolvimento), a seção não aparece.
+  if (!ponte) return { privacidade: null, real: false };
+  try {
+    return { privacidade: await ponte.privacidade(n.telefone), real: getEnv().WHATSAPP_ENVIO === "real" };
+  } catch (error) {
+    if (error instanceof WhatsAppError) throw new ErroParaTela("O WhatsApp não respondeu agora. Tente de novo.");
+    throw error;
+  }
+});
+
+const VALORES = {
+  last: ["all", "contacts", "none"],
+  online: ["all", "match_last_seen"],
+  profile: ["all", "contacts", "none"],
+  status: ["all", "contacts", "none"],
+  readreceipts: ["all", "none"],
+  groupadd: ["all", "contacts"],
+} as const;
+
+export const mudarPrivacidade = createServerFn({ method: "POST" })
+  .validator(
+    z.union([
+      z.object({ campo: z.enum(["last", "online", "profile", "status", "readreceipts", "groupadd"]), valor: z.string().max(40) }),
+      z.object({ campo: z.literal("temporarias"), valor: z.union([z.literal(0), z.literal(86400), z.literal(604800), z.literal(7776000)]) }),
+    ]),
+  )
+  .handler(async ({ data }) => {
+    const personId = await pessoa();
+    if (data.campo !== "temporarias" && !(VALORES[data.campo] as readonly string[]).includes(data.valor)) throw new ErroParaTela("Escolha uma das opções.");
+    const ponte = getPonteDeAcoes();
+    if (!ponte) throw new ErroParaTela("A privacidade ainda não pode ser mudada por este Omni.");
+    await mudar(personId, "whatsapp.privacidade", (n) => ponte.mudarPrivacidade(n.telefone, data.campo, data.valor), [data.campo]);
     return { ok: true };
   });
 

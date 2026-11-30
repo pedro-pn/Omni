@@ -9,7 +9,24 @@ import { timingSafeEqual } from 'node:crypto';
 const PESSOA = /^\d{5,20}@(s\.whatsapp\.net|lid)$/;
 const GRUPO = /^[\d-]{6,40}@g\.us$/;
 const ID = /^[A-Za-z0-9_-]{4,128}$/;
-const MAX_CORPO = 64 * 1024;
+// Pedidos pequenos; o envio numa conversa temporária leva o arquivo (até 16 MB em base64).
+const MAX_CORPO = 23 * 1024 * 1024;
+// Mensagens temporárias: as durações que o WhatsApp oferece (24 h, 7 e 90 dias).
+const DURACOES = new Set([86400, 604800, 7776000]);
+const SEMPRE = -1;
+// Privacidade: os campos e os valores que o WhatsApp aceita (um por vez, sem reiniciar a conexão).
+const PRIVACIDADE = {
+  last: ['all', 'contacts', 'contact_blacklist', 'none'],
+  online: ['all', 'match_last_seen'],
+  profile: ['all', 'contacts', 'contact_blacklist', 'none'],
+  status: ['all', 'contacts', 'contact_blacklist', 'none'],
+  readreceipts: ['all', 'none'],
+  groupadd: ['all', 'contacts', 'contact_blacklist'],
+};
+const MUDAR_PRIVACIDADE = {
+  last: 'updateLastSeenPrivacy', online: 'updateOnlinePrivacy', profile: 'updateProfilePicturePrivacy',
+  status: 'updateStatusPrivacy', readreceipts: 'updateReadReceiptsPrivacy', groupadd: 'updateGroupsAddPrivacy',
+};
 const digitos = (s) => String(s ?? '').replace(/\D/g, '');
 const SETE_DIAS = 7 * 24 * 3600;
 // Presença: "online" vale 45 s depois da última renovação (a tela renova a cada 20 s enquanto a
@@ -360,6 +377,104 @@ export class PonteDeAcoes {
         if (!chaves.length) throw Object.assign(new Error('dados_invalidos'), { status: 400 });
         await l.sock.readMessages(chaves);
         return { ok: true, lidas: chaves.length };
+      }
+      case 'bloqueados': {
+        // A lista de bloqueados da conta (vale em todos os aparelhos).
+        const lista = await l.sock.fetchBlocklist();
+        return { bloqueados: (lista ?? []).map((j) => String(j ?? '').replace(/:\d+@/, '@')).filter((j) => PESSOA.test(j)).slice(0, 5000) };
+      }
+      case 'bloquear':
+        if (!PESSOA.test(jid)) throw Object.assign(new Error('dados_invalidos'), { status: 400 });
+        await l.sock.updateBlockStatus(jid, corpo.bloquear === true ? 'block' : 'unblock');
+        return { ok: true };
+      case 'silenciar': {
+        // Até quando (ms desde 1970), -1 = sempre, null = deixar de silenciar. Vale no celular também.
+        const ate = corpo.ate === null ? null : Number(corpo.ate);
+        if ((!PESSOA.test(jid) && !GRUPO.test(jid)) || (ate !== null && ate !== SEMPRE && !(ate > Date.now() && ate < Date.now() + 400 * 86400_000))) {
+          throw Object.assign(new Error('dados_invalidos'), { status: 400 });
+        }
+        await this.exigirSincronizada(l, 'regular_high');
+        await l.sock.chatModify({ mute: ate }, jid);
+        return { ok: true };
+      }
+      case 'silenciadas': {
+        // As conversas silenciadas no celular (coleção regular_high, só leitura).
+        const mapa = new Map();
+        const r = await this.lerColecao(l, 'regular_high', (op, indice, valor) => {
+          if (indice?.[0] !== 'mute' || typeof indice[1] !== 'string') return;
+          const alvo = indice[1].replace(/:\d+@/, '@');
+          if (!PESSOA.test(alvo) && !GRUPO.test(alvo)) return;
+          const m = valor?.muteAction;
+          const fim = Number(m?.muteEndTimestamp?.toString?.() ?? m?.muteEndTimestamp ?? 0);
+          if (op === OP_REMOVE || !m?.muted || (fim !== SEMPRE && fim > 0 && fim < Date.now())) mapa.delete(alvo);
+          else mapa.set(alvo, fim === SEMPRE || !fim ? SEMPRE : fim);
+        });
+        return { silenciadas: [...mapa].map(([j, ate]) => ({ jid: j, ate })), versao: r.versao };
+      }
+      case 'arquivar':
+      case 'marcar-lida': {
+        // Arquivar/desarquivar e lida/não lida também no celular (precisam da última mensagem).
+        const u = corpo.ultima;
+        if ((!PESSOA.test(jid) && !GRUPO.test(jid)) || !ID.test(String(u?.id ?? '')) || !Number.isFinite(Number(u?.em))) {
+          throw Object.assign(new Error('dados_invalidos'), { status: 400 });
+        }
+        const lastMessages = [{ key: { remoteJid: jid, id: u.id, fromMe: u.fromMe === true }, messageTimestamp: Math.floor(Number(u.em) / 1000) }];
+        await this.exigirSincronizada(l, 'regular_low');
+        await l.sock.chatModify(corpo.acao === 'arquivar' ? { archive: corpo.arquivar === true, lastMessages } : { markRead: corpo.lida === true, lastMessages }, jid);
+        return { ok: true };
+      }
+      case 'temporarias': {
+        // Mensagens temporárias: 24 h, 7 ou 90 dias (0 desliga). Grupo: só quem pode mudar os dados.
+        const s = Number(corpo.segundos);
+        if ((!PESSOA.test(jid) && !GRUPO.test(jid)) || (s !== 0 && !DURACOES.has(s))) throw Object.assign(new Error('dados_invalidos'), { status: 400 });
+        if (GRUPO.test(jid)) await l.sock.groupToggleEphemeral(jid, s);
+        else await l.sock.sendMessage(jid, { disappearingMessagesInChat: s || false });
+        return { ok: true };
+      }
+      case 'enviar': {
+        // Conversa com pessoa com mensagens temporárias: a Evolution não põe a expiração na mensagem
+        // (e ela não sumiria do outro lado); a ponte manda com ela. Texto, foto, vídeo ou documento.
+        const exp = Number(corpo.expiracao);
+        if (!PESSOA.test(jid) || !DURACOES.has(exp)) throw Object.assign(new Error('dados_invalidos'), { status: 400 });
+        const texto = typeof corpo.texto === 'string' ? corpo.texto.slice(0, 4096) : '';
+        const a = corpo.arquivo;
+        let conteudo;
+        if (a) {
+          const tipo = String(a.tipo ?? '');
+          const mimetype = String(a.mimetype ?? '').slice(0, 100);
+          const dados = Buffer.from(String(a.base64 ?? ''), 'base64');
+          if (!dados.length || dados.length > 16 * 1024 * 1024 || !/^[\w.+-]+\/[\w.+-]+$/.test(mimetype)) throw Object.assign(new Error('dados_invalidos'), { status: 400 });
+          const legenda = texto || undefined;
+          if (tipo === 'imagem') conteudo = { image: dados, mimetype, caption: legenda };
+          else if (tipo === 'video') conteudo = { video: dados, mimetype, caption: legenda };
+          else if (tipo === 'documento') conteudo = { document: dados, mimetype, fileName: String(a.nome ?? 'arquivo').slice(0, 255), caption: legenda };
+          else throw Object.assign(new Error('dados_invalidos'), { status: 400 });
+        } else if (texto.trim()) conteudo = { text: texto };
+        else throw Object.assign(new Error('dados_invalidos'), { status: 400 });
+        const c = corpo.citada;
+        const quoted = c && ID.test(String(c.id ?? ''))
+          ? { key: { remoteJid: typeof c.jid === 'string' && GRUPO.test(c.jid) ? c.jid : jid, fromMe: c.fromMe === true, id: c.id, ...(PESSOA.test(String(c.participante ?? '')) ? { participant: c.participante } : {}) }, message: { conversation: String(c.texto ?? '').slice(0, 300) } }
+          : undefined;
+        const r = await l.sock.sendMessage(jid, conteudo, { ephemeralExpiration: exp, ...(quoted ? { quoted } : {}) });
+        if (!r?.key?.id) throw Object.assign(new Error('falhou'), { status: 502 });
+        return { id: r.key.id, jid: r.key.remoteJid };
+      }
+      case 'privacidade': {
+        const p = await l.sock.fetchPrivacySettings(true);
+        return { privacidade: Object.fromEntries(Object.keys(PRIVACIDADE).map((k) => [k, PRIVACIDADE[k].includes(p?.[k]) ? p[k] : null])) };
+      }
+      case 'mudar-privacidade': {
+        const campo = String(corpo.campo ?? '');
+        if (campo === 'temporarias') {
+          // Duração padrão das mensagens temporárias nas conversas novas (0 desliga).
+          const s = Number(corpo.valor);
+          if (s !== 0 && !DURACOES.has(s)) throw Object.assign(new Error('dados_invalidos'), { status: 400 });
+          await l.sock.updateDefaultDisappearingMode(s);
+          return { ok: true };
+        }
+        if (!PRIVACIDADE[campo]?.includes(corpo.valor)) throw Object.assign(new Error('dados_invalidos'), { status: 400 });
+        await l.sock[MUDAR_PRIVACIDADE[campo]](corpo.valor);
+        return { ok: true };
       }
       case 'fixar-mensagem': {
         if ((!PESSOA.test(jid) && !GRUPO.test(jid)) || !ID.test(String(corpo.id ?? ''))) throw Object.assign(new Error('dados_invalidos'), { status: 400 });

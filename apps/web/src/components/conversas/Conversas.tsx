@@ -16,6 +16,8 @@ import {
   Heart,
   HeartOff,
   Keyboard,
+  Bell,
+  BellOff,
   UserPlus,
   Download,
   FileText,
@@ -66,6 +68,7 @@ import type { Mencao } from "../../lib/nomes-whatsapp.ts";
 import { PreviaDaConversa, usePresencaDoAlto, usePresencaNaConversa } from "./Presenca.tsx";
 import { avisarAtalho, irDepoisDeAbrir, irParaFeito, irParaPendente, ordemDaLista, ouvirAtalho, respostaPendente } from "../../lib/whatsapp-tela.ts";
 import { AudioComVelocidade, CartaoDeContato, Gif, Localizacao, VisualizacaoUnica } from "./MidiaEspecial.tsx";
+import { AvisoDeBloqueio, DialogoSilenciar, silenciadaAgora } from "./ControleDaConversa.tsx";
 import { CaixaDeEscrever, useSoltarNaConversa, type AnexarNaCaixa } from "./CaixaDeEscrever.tsx";
 import { EscolherFundo, estiloDoFundo, useFundoDaConversa } from "./FundoConversa.tsx";
 import {
@@ -851,8 +854,11 @@ const ItemConversa = memo(function ItemConversa({
   });
   const fixarOuDesafixar = { rotulo: c.fixadaEm ? "Desafixar conversa" : "Fixar conversa", icone: c.fixadaEm ? PinOff : Pin, acao: () => fixar.mutate() };
   const favoritar = useFavoritarConversa();
+  const silenciada = silenciadaAgora(c);
+  const [silenciar, setSilenciar] = useState(false);
+  const silencio = { rotulo: silenciada ? "Ativar notificações" : "Silenciar notificações", icone: silenciada ? Bell : BellOff, acao: () => setSilenciar(true) };
   const favorita = { rotulo: c.favorita ? "Tirar das favoritas" : "Adicionar às favoritas", icone: c.favorita ? HeartOff : Heart, acao: () => favoritar.mutate({ chatId: c.id, favorita: !c.favorita }) };
-  const menu = useMenuDeContexto([...(c.podeResponder ? [acaoLida(lida, alternarLida)] : []), fixarOuDesafixar, favorita, concluirOuReabrir]);
+  const menu = useMenuDeContexto([...(c.podeResponder ? [acaoLida(lida, alternarLida), silencio] : []), fixarOuDesafixar, favorita, concluirOuReabrir]);
   return (
     <li className="group relative border-b border-linha" onContextMenu={menu.abrir}>
       {fundo}
@@ -874,7 +880,8 @@ const ItemConversa = memo(function ItemConversa({
         <span className="min-w-0 flex-1">
           <span className="flex items-baseline justify-between gap-2">
             <span className={`truncate ${lida ? "font-medium" : "font-semibold"}`}>{c.nome}</span>
-            <span className={`flex shrink-0 items-center gap-1 text-xs ${lida ? "text-muted" : "font-semibold text-floresta-texto"}`}>
+            <span className={`flex shrink-0 items-center gap-1 text-xs ${lida || silenciada ? "text-muted" : "font-semibold text-floresta-texto"}`}>
+              {silenciada && <BellOff size={12} aria-label="Silenciada" className="text-muted" />}
               {c.fixadaEm && <Pin size={12} aria-label="Fixada" className="rotate-45 text-muted" />}
               {quandoCurto(c.ultimaEm)}
             </span>
@@ -887,7 +894,7 @@ const ItemConversa = memo(function ItemConversa({
             {!lida &&
               (c.naoLidas ? (
                 <span
-                  className="shrink-0 rounded-full bg-floresta px-1.5 text-center text-[11px] font-semibold leading-5 text-white"
+                  className={`shrink-0 rounded-full px-1.5 text-center text-[11px] font-semibold leading-5 text-white ${silenciada ? "bg-muted" : "bg-floresta"}`}
                   style={{ minWidth: "1.25rem" }}
                   aria-label={`${c.naoLidas} mensagens não lidas`}
                 >
@@ -910,6 +917,7 @@ const ItemConversa = memo(function ItemConversa({
         </div>
       )}
       {menu.menu}
+      {silenciar && <DialogoSilenciar conversa={c} fechar={() => setSilenciar(false)} />}
     </li>
   );
 });
@@ -1197,8 +1205,12 @@ export function PainelConversa({
   // Reações, favoritas, fixadas e as apagadas só para mim (0087).
   const detalhes = useDetalhesDaConversa(conversa.id);
   const ocultas = new Set(detalhes.data?.ocultas ?? []);
+  // Temporárias vencidas não aparecem (o histórico do aparelho pode ainda tê-las).
+  const agoraISO = new Date().toISOString();
   const mensagens = q.data
-    ? [...q.data, ...aparelho.mensagens.filter((m) => !doServidor.has(m.waId))].filter((m) => !m.waId || !ocultas.has(m.waId)).sort((a, b) => a.em.localeCompare(b.em))
+    ? [...q.data, ...aparelho.mensagens.filter((m) => !doServidor.has(m.waId))]
+        .filter((m) => (!m.waId || !ocultas.has(m.waId)) && (!m.expiraEm || m.expiraEm > agoraISO))
+        .sort((a, b) => a.em.localeCompare(b.em))
     : undefined;
   // Presença (online, digitando, visto por último) de quem está na conversa, como no WhatsApp Web.
   usePresencaNaConversa(conversa.id);
@@ -1270,6 +1282,7 @@ export function PainelConversa({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [conversa.id, q.data, totalCarregado]);
   // Atalhos do teclado na conversa aberta (como no WhatsApp Web).
+  const [silenciarAberto, setSilenciarAberto] = useState(false);
   const marcarPorAtalho = useMarcarConversaLida();
   const qcAtalhos = useQueryClient();
   const atalhoRef = useRef<(acao: string) => void>(() => undefined);
@@ -1280,6 +1293,8 @@ export function PainelConversa({
     } else if (acao === "nao-lida" && conversa.podeResponder) {
       marcarPorAtalho.mutate({ chatId: conversa.id, lida: false });
       onVoltar(); // fechada, para não voltar a lida na hora
+    } else if (acao === "silenciar" && conversa.podeResponder) {
+      setSilenciarAberto(true);
     } else if (acao === "fixar") {
       void fixarConversa({ data: { chatId: conversa.id, fixar: !conversa.fixadaEm } })
         .catch((e: unknown) => setAvisoAcao(e instanceof Error ? e.message : "Não foi possível fixar."))
@@ -1356,6 +1371,7 @@ export function PainelConversa({
         <DialogoEncaminhar mensagens={encaminhando} conversas={todasAsConversas.data} deChatId={conversa.id} fechar={() => (setEncaminhando(null), setSelecionadas(null))} />
       )}
       {editando && <DialogoEditar m={editando} chatId={conversa.id} fechar={() => setEditando(null)} />}
+      {silenciarAberto && <DialogoSilenciar conversa={conversa} fechar={() => setSilenciarAberto(false)} />}
       <header className="flex items-center gap-3 border-b border-linha bg-superficie px-5 py-3">
         <button
           type="button"
@@ -1528,6 +1544,9 @@ export function PainelConversa({
       <SetaParaBaixo visivel={!rolagem.noFim || rolagem.naoLidasAbaixo > 0} naoLidas={rolagem.naoLidasAbaixo} onClick={rolagem.descer} />
       </div>
       {conversa.podeResponder ? (
+        conversa.bloqueada ? (
+          <AvisoDeBloqueio conversa={conversa} />
+        ) : (
         <CaixaDeEscrever
           conversa={conversa}
           respondendo={respondendo}
@@ -1535,6 +1554,7 @@ export function PainelConversa({
           anexar={anexar}
           conhecidos={conversa.grupo ? [...autores].map(([jid, a]) => ({ jid, nome: a.nome, perfil: a.perfil, telefone: /^(\d{8,15})@s\.whatsapp\.net$/.exec(jid)?.[1] ?? null })) : []}
         />
+        )
       ) : (
         <footer className="border-t border-linha bg-superficie px-5 py-3 text-sm text-muted">
           Você acompanha esta conversa pela missão. Responde quem acompanha o

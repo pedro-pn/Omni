@@ -6,7 +6,7 @@ import { eq, sql } from "drizzle-orm";
 import { ErroParaTela } from "../lib/erros.ts";
 import { getPool } from "./db.ts";
 import { getEnv } from "./env.ts";
-import { getWhatsApp } from "./whatsapp.ts";
+import { getPonteDeAcoes, getWhatsApp } from "./whatsapp.ts";
 
 /**
  * Envio pelo WhatsApp (só servidor), o mesmo caminho para texto e arquivo:
@@ -56,6 +56,8 @@ export async function enviarPeloWhatsApp(
         grupo: schema.whatsappChats.isGroup,
         numberId: schema.whatsappChats.numberId,
         instancia: schema.whatsappNumbers.instanceName,
+        linha: schema.whatsappNumbers.phone,
+        temporarias: schema.whatsappChats.ephemeralSeconds,
       })
       .from(schema.whatsappChats)
       .innerJoin(schema.whatsappNumbers, eq(schema.whatsappNumbers.id, schema.whatsappChats.numberId))
@@ -92,7 +94,21 @@ export async function enviarPeloWhatsApp(
   const para = alvo.grupo ? alvo.jid : (alvo.telefone ?? alvo.jid);
   try {
     if (!w) throw new WhatsAppError("WhatsApp não configurado", 503, "indisponivel");
-    const enviada = arquivo?.figurinha
+    // Conversa com pessoa com mensagens temporárias: a Evolution não põe a expiração (a mensagem não
+    // sumiria do outro lado); texto, foto, vídeo e documento saem pela ponte, com ela. Voz e
+    // figurinha seguem pela Evolution.
+    const ponte = getPonteDeAcoes();
+    const tipoNaPonte = !arquivo ? null : arquivo.voz || arquivo.figurinha ? undefined : arquivo.mimetype.startsWith("image/") ? "imagem" : arquivo.mimetype.startsWith("video/") ? "video" : arquivo.mimetype.startsWith("audio/") ? undefined : "documento";
+    const pelaPonte = !alvo.grupo && alvo.temporarias && ponte && alvo.linha && tipoNaPonte !== undefined;
+    const enviada = pelaPonte
+      ? await ponte.enviar(alvo.linha!, alvo.telefone ? `${alvo.telefone}@s.whatsapp.net` : alvo.jid, alvo.temporarias!, {
+          texto,
+          ...(arquivo && tipoNaPonte ? { arquivo: { tipo: tipoNaPonte, mimetype: arquivo.mimetype, nome: arquivo.nome, conteudo: arquivo.conteudo } } : {}),
+          ...(opcoes.citada
+            ? { citada: { id: opcoes.citada.waId, fromMe: opcoes.citada.deMim, jid: opcoes.citada.jid ?? null, participante: opcoes.citada.jid && !opcoes.citada.deMim ? (opcoes.citada.autorId ?? null) : null, texto: opcoes.citada.texto ?? null } }
+            : {}),
+        })
+      : arquivo?.figurinha
       ? await w.whatsapp.enviarFigurinha(alvo.instancia, para, arquivo.conteudo)
       : arquivo?.voz
       ? await w.whatsapp.enviarAudio(alvo.instancia, para, arquivo.conteudo)

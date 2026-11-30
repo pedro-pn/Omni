@@ -447,6 +447,35 @@ describe.skipIf(!available)("RLS e sessões", () => {
     });
   });
 
+  describe("controle da conversa (0098)", () => {
+    it("só o dono do número silencia, bloqueia e muda as temporárias; as vencidas somem e o envio perde o texto", async () => {
+      const instancia = `omni-${randomUUID().replaceAll("-", "").slice(0, 10)}`;
+      const numero = (await owner.query<{ id: string }>("insert into whatsapp_numbers(instance_name,label,purpose,owner_person_id,status) values($1,'Linha controle','outro',$2,'conectado') returning id", [instancia, commonId])).rows[0]!.id;
+      const contato = `55479${Math.floor(Math.random() * 1e8).toString().padStart(8, "0")}@s.whatsapp.net`;
+      const chat = (await owner.query<{ id: string }>("insert into whatsapp_chats(number_id,jid,is_group) values($1,$2,false) returning id", [numero, contato])).rows[0]!.id;
+      const ajustar = (pessoa: string, campo: string, ate: string | null, segundos: number | null, bloqueada: boolean | null) =>
+        withPerson(app, pessoa, (db) => db.execute<{ ok: boolean }>(sql`select app.whatsapp_ajustar_conversa(${chat}::uuid, ${campo}, ${ate}::timestamptz, ${segundos}::int, ${bloqueada}::boolean) as ok`));
+      expect((await ajustar(adminId, "silenciar", "infinity", null, null)).rows[0]!.ok).toBe(false);
+      expect((await ajustar(commonId, "silenciar", "infinity", null, null)).rows[0]!.ok).toBe(true);
+      expect((await ajustar(commonId, "temporarias", null, 604800, null)).rows[0]!.ok).toBe(true);
+      expect((await ajustar(commonId, "bloqueio", null, null, true)).rows[0]!.ok).toBe(true);
+      const c = (await owner.query("select muted_until = 'infinity' as sempre, ephemeral_seconds, blocked_at is not null as bloqueada from whatsapp_chats where id = $1", [chat])).rows[0];
+      expect(c).toEqual({ sempre: true, ephemeral_seconds: 604800, bloqueada: true });
+      // Mensagem com expiração: guarda quando vence; vencida, some (e o registro do envio fica sem o texto).
+      const registrar = (id: string, em: string, expiracao: number | null) =>
+        app.query("select app.whatsapp_registrar_mensagem($1,$2,null,false,null,$3,true,null,null,'texto','segredo',null,$4::timestamptz,null,null,null,false,'{}',null,$5)", [instancia, contato, id, em, expiracao]);
+      await registrar("TEMP1", new Date(Date.now() - 2 * 86400_000).toISOString(), 86400);
+      await registrar("TEMP2", new Date().toISOString(), 86400);
+      await owner.query("insert into whatsapp_outbox(chat_id, person_id, body, mode, status, wa_id) values($1,$2,'segredo','real','enviada','TEMP1')", [chat, commonId]);
+      expect((await owner.query("select ephemeral_seconds from whatsapp_chats where id = $1", [chat])).rows[0].ephemeral_seconds).toBe(86400);
+      await expectDbError(app.query("select app.whatsapp_apagar_vencidas()"), /permission denied/);
+      const apagadas = (await worker.query<{ n: number }>("select app.whatsapp_apagar_vencidas() as n")).rows[0]!.n;
+      expect(apagadas).toBeGreaterThanOrEqual(1);
+      expect((await owner.query("select wa_id from whatsapp_messages where chat_id = $1 order by wa_id", [chat])).rows.map((r) => r.wa_id)).toEqual(["TEMP2"]);
+      expect((await owner.query("select body from whatsapp_outbox where chat_id = $1 and wa_id = 'TEMP1'", [chat])).rows[0].body).toBe("[mensagem temporária]");
+    });
+  });
+
   describe("figurinhas do WhatsApp (0095)", () => {
     it("cada pessoa vê, guarda e apaga só as dela", async () => {
       const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]);
