@@ -121,6 +121,17 @@ export class PonteDeAcoes {
     await this.chamar({ telefone, acao: "mudar-privacidade", campo, valor }, 20_000);
   }
 
+  /** GIF: vídeo MP4 que toca sozinho, sem som (a Evolution não manda com gifPlayback). */
+  async enviarGif(telefone: string, jid: string, video: Buffer, opcoes: { legenda?: string; expiracao?: number | null } = {}): Promise<{ id: string; jid: string }> {
+    const d = await this.chamar(
+      { telefone, acao: "gif", jid, base64: video.toString("base64"), ...(opcoes.legenda ? { legenda: opcoes.legenda } : {}), ...(opcoes.expiracao ? { expiracao: opcoes.expiracao } : {}) },
+      120_000,
+    );
+    const r = z.object({ id: z.string().min(1).max(128), jid: z.string().max(80) }).safeParse(d);
+    if (!r.success) throw new WhatsAppError("Resposta inesperada da ponte", 502);
+    return r.data;
+  }
+
   /** Postar no meu status, só para a lista de contatos (a agenda). Texto (com cor e fonte) ou foto/vídeo com legenda. */
   async postarStatus(
     telefone: string,

@@ -3,6 +3,7 @@ import { Plus, Sticker, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import { apagarFigurinha, enviarFigurinha, guardarFigurinha, minhasFigurinhas } from "../../lib/figurinhas-fns.ts";
+import { buscarGifs, enviarGif } from "../../lib/gifs-fns.ts";
 import { ouvirAtalho } from "../../lib/whatsapp-tela.ts";
 import { Carregando } from "../comum/Carregando.tsx";
 
@@ -48,8 +49,29 @@ async function paraFigurinha(arquivo: File): Promise<string> {
 export function BotaoFigurinhas({ chatId, comAtalho = false }: { chatId: string; /** Abre com Ctrl+Alt+S (a caixa da conversa). */ comAtalho?: boolean }) {
   const qc = useQueryClient();
   const [aberto, setAberto] = useState(false);
-  useEffect(() => (comAtalho ? ouvirAtalho((a) => a === "figurinhas" && setAberto((x) => !x)) : undefined), [comAtalho]);
-  const [aba, setAba] = useState<"minhas" | "recentes" | "celular">("minhas");
+  useEffect(
+    () =>
+      comAtalho
+        ? ouvirAtalho((a) => {
+            if (a === "figurinhas") setAberto((x) => !x);
+            if (a === "gifs") {
+              setAba("gifs");
+              setAberto(true);
+            }
+          })
+        : undefined,
+    [comAtalho],
+  );
+  const [aba, setAba] = useState<"minhas" | "recentes" | "celular" | "gifs">("minhas");
+  // GIFs (GIPHY): a busca espera a pessoa parar de digitar.
+  const [termo, setTermo] = useState("");
+  const [termoBuscado, setTermoBuscado] = useState("");
+  useEffect(() => {
+    const t = setTimeout(() => setTermoBuscado(termo.trim()), 400);
+    return () => clearTimeout(t);
+  }, [termo]);
+  const gifs = useQuery({ queryKey: ["whatsapp", "gifs", termoBuscado], queryFn: () => buscarGifs({ data: { termo: termoBuscado } }), enabled: aberto && aba === "gifs", staleTime: 5 * 60_000 });
+  const gifsLigados = useQuery({ queryKey: ["whatsapp", "gifs", ""], queryFn: () => buscarGifs({ data: { termo: "" } }), enabled: aberto, staleTime: 5 * 60_000, retry: false });
   const caixa = useRef<HTMLDivElement>(null);
   const arquivo = useRef<HTMLInputElement>(null);
   const q = useQuery({ queryKey: ["whatsapp", "figurinhas"], queryFn: () => minhasFigurinhas(), enabled: aberto, staleTime: 60_000 });
@@ -64,6 +86,14 @@ export function BotaoFigurinhas({ chatId, comAtalho = false }: { chatId: string;
       document.removeEventListener("keydown", esc);
     };
   }, [aberto]);
+  const enviarUmGif = useMutation({
+    mutationFn: (id: string) => enviarGif({ data: { chatId, id } }),
+    onSuccess: () => {
+      setAberto(false);
+      void qc.invalidateQueries({ queryKey: ["whatsapp", "mensagens", chatId] });
+      void qc.invalidateQueries({ queryKey: ["whatsapp", "conversas"] });
+    },
+  });
   const enviar = useMutation({
     mutationFn: (origem: { tipo: "minha" | "mensagem"; id: string } | { tipo: "celular"; id: string }) => enviarFigurinha({ data: { chatId, origem } }),
     onSuccess: () => {
@@ -83,7 +113,13 @@ export function BotaoFigurinhas({ chatId, comAtalho = false }: { chatId: string;
     mutationFn: (id: string) => apagarFigurinha({ data: { id } }),
     onSuccess: () => void qc.invalidateQueries({ queryKey: ["whatsapp", "figurinhas"] }),
   });
-  const erro = enviar.isError ? erroDe(enviar.error, "A figurinha não saiu.") : criar.isError ? erroDe(criar.error, "Não foi possível criar a figurinha.") : null;
+  const erro = enviar.isError
+    ? erroDe(enviar.error, "A figurinha não saiu.")
+    : criar.isError
+      ? erroDe(criar.error, "Não foi possível criar a figurinha.")
+      : enviarUmGif.isError
+        ? erroDe(enviarUmGif.error, "O GIF não saiu.")
+        : null;
   const item = "relative flex aspect-square items-center justify-center rounded-md p-1 hover:bg-superficie-2 disabled:opacity-50";
   return (
     <div ref={caixa} className="relative">
@@ -105,6 +141,7 @@ export function BotaoFigurinhas({ chatId, comAtalho = false }: { chatId: string;
                 ["minhas", "Minhas"],
                 ["recentes", "Recentes"],
                 ["celular", "Do celular"],
+                ...(gifsLigados.data?.disponivel ? ([["gifs", "GIFs"]] as const) : []),
               ] as const
             ).map(([id, rotulo]) => (
               <button key={id} type="button" role="tab" aria-selected={aba === id} onClick={() => setAba(id)} className={`flex-1 rounded py-1 font-medium ${aba === id ? "bg-superficie-2" : "text-muted"}`}>
@@ -117,6 +154,35 @@ export function BotaoFigurinhas({ chatId, comAtalho = false }: { chatId: string;
               {erro}
             </p>
           )}
+          {aba === "gifs" ? (
+            <div className="p-1.5">
+              <input
+                autoFocus
+                type="search"
+                value={termo}
+                onChange={(e) => setTermo(e.target.value)}
+                placeholder="Pesquisar GIFs"
+                aria-label="Pesquisar GIFs"
+                className="mb-1.5 w-full rounded-md border border-linha bg-superficie-2 px-2 py-1.5 text-sm"
+              />
+              <div className="grid max-h-56 grid-cols-3 gap-1 overflow-y-auto">
+                {gifs.isPending ? (
+                  <Carregando className="col-span-3 py-4" />
+                ) : gifs.isError ? (
+                  <p className="col-span-3 p-2 text-sm text-vermelho">{erroDe(gifs.error, "Não foi possível buscar os GIFs.")}</p>
+                ) : gifs.data.gifs.length ? (
+                  gifs.data.gifs.map((g) => (
+                    <button key={g.id} type="button" disabled={enviarUmGif.isPending} onClick={() => enviarUmGif.mutate(g.id)} aria-label={`Mandar o GIF ${g.titulo}`} className="aspect-square overflow-hidden rounded-md bg-superficie-2 disabled:opacity-50">
+                      <img src={g.previa} alt="" loading="lazy" className="size-full object-cover" />
+                    </button>
+                  ))
+                ) : (
+                  <p className="col-span-3 p-2 text-sm text-muted">Nenhum GIF encontrado.</p>
+                )}
+              </div>
+              <p className="mt-1 text-[11px] text-muted">Busca pelo GIPHY: não escreva dados pessoais.</p>
+            </div>
+          ) : (
           <div className="grid max-h-64 grid-cols-4 gap-1 overflow-y-auto p-1.5">
             {q.isPending ? (
               <Carregando className="col-span-4 py-4" />
@@ -166,6 +232,7 @@ export function BotaoFigurinhas({ chatId, comAtalho = false }: { chatId: string;
               <p className="col-span-4 p-2 text-sm text-muted">Nenhuma figurinha favorita no celular.</p>
             )}
           </div>
+          )}
           <input
             ref={arquivo}
             type="file"

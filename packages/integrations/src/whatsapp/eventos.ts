@@ -18,6 +18,8 @@ export type DetalheDaMensagemWhatsApp = {
   gif?: true;
   /** O WhatsApp só abre no celular (também no WhatsApp Web): o Omni mostra o aviso, sem o conteúdo. */
   visualizacaoUnica?: true;
+  /** Figurinha animada do próprio WhatsApp (Lottie, arquivo .was): a tela anima com o lottie. */
+  lottie?: true;
   /** Enquete: as opções, se aceita mais de uma resposta e o segredo dela (base64; para votar). */
   enquete?: { opcoes: string[]; multipla: boolean; segredo?: string };
 };
@@ -196,6 +198,8 @@ export function detalheDaMensagem(bruta: Record<string, unknown>): DetalheDaMens
   const midia = o(m.imageMessage ?? m.videoMessage ?? m.audioMessage);
   if ("viewOnceMessage" in externa || "viewOnceMessageV2" in externa || "viewOnceMessageV2Extension" in externa || midia.viewOnce === true) d.visualizacaoUnica = true;
   if (o(m.videoMessage).gifPlayback === true) d.gif = true;
+  const fig = o(m.stickerMessage);
+  if ("stickerMessage" in m && (fig.isLottie === true || /was|lottie/i.test(String(fig.mimetype ?? "")))) d.lottie = true;
   const loc = o(m.locationMessage ?? m.liveLocationMessage);
   const lat = Number(loc.degreesLatitude);
   const lng = Number(loc.degreesLongitude);

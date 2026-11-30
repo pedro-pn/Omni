@@ -112,6 +112,7 @@ As quatro primeiras vão juntas, ou nenhuma. App "Omni – Integrações"
 | `IA_ASSINATURAS` | K | `desligada` | Cargo, empresa e telefone pela assinatura dos e-mails. |
 | `IA_ALERTAS` | W K | `desligada` | Alertas pedidos à IA (`@IA`, `/alerta`). |
 | `IA_TRANSCRICAO_AUDIO` | W | `desligada` | Transcrever mensagem de voz do WhatsApp, só quando alguém que vê a conversa pede ("Transcrever"). |
+| `GIPHY_API_KEY` 🔒 | W | — | Busca de GIFs no WhatsApp (o termo buscado e o IP do servidor vão ao GIPHY; nada da pessoa). Vazio: sem a aba de GIFs. |
 | `IA_TETO_TOKENS_DIA` | W K | 2000000 | Teto diário de tokens (E11). 0 desliga o critério. |
 | `IA_TETO_CHAMADAS_DIA` | W K | 3000 | Teto diário de chamadas ao modelo. |
 

@@ -61,6 +61,8 @@ const schema = z
     // Transcrever mensagem de voz do WhatsApp, só quando alguém que vê a conversa pede.
     IA_TRANSCRICAO_AUDIO: z.enum(["desligada", "ligada"]).default("desligada"),
     OPENAI_TRANSCRICAO_MODEL: z.string().min(3).default("gpt-4o-transcribe"),
+    // Busca de GIFs no WhatsApp (GIPHY): sem a chave, a aba de GIFs não aparece.
+    GIPHY_API_KEY: opcional(z.string().min(16)),
     OPENAI_API_KEY: opcional(z.string().min(20)),
     OPENAI_MODEL: z.string().min(3).default("gpt-6-luna"),
     /** Teto diário da IA (E11), o mesmo do worker: passou, nenhuma chamada ao modelo sai até a meia-noite. */

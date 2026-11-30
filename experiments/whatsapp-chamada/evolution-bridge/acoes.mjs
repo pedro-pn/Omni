@@ -542,6 +542,19 @@ export class PonteDeAcoes {
         if (!r?.key?.id) throw Object.assign(new Error('falhou'), { status: 502 });
         return { id: r.key.id, jid: r.key.remoteJid };
       }
+      case 'gif': {
+        // GIF (vídeo MP4 que toca sozinho, sem som): a Evolution sempre manda o vídeo sem o
+        // gifPlayback. Na conversa temporária, com a expiração.
+        const dados = Buffer.from(String(corpo.base64 ?? ''), 'base64');
+        const exp = Number(corpo.expiracao ?? 0);
+        if ((!PESSOA.test(jid) && !GRUPO.test(jid)) || !dados.length || dados.length > 16 * 1024 * 1024 || (exp && !DURACOES.has(exp))) {
+          throw Object.assign(new Error('dados_invalidos'), { status: 400 });
+        }
+        const legenda = typeof corpo.legenda === 'string' && corpo.legenda.trim() ? corpo.legenda.trim().slice(0, 1024) : undefined;
+        const r = await l.sock.sendMessage(jid, { video: dados, gifPlayback: true, mimetype: 'video/mp4', caption: legenda }, exp ? { ephemeralExpiration: exp } : {});
+        if (!r?.key?.id) throw Object.assign(new Error('falhou'), { status: 502 });
+        return { id: r.key.id, jid: r.key.remoteJid };
+      }
       case 'status': {
         // Postar no meu status, só para os contatos da lista (a agenda: "Meus contatos"), em lotes
         // de 10 com o mesmo id, como a Evolution; a mídia sobe uma vez (os outros lotes reusam).

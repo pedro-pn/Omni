@@ -73,6 +73,7 @@ import { AudioComVelocidade, CartaoDeContato, Enquete, Gif, Localizacao, Visuali
 import { AvisoDeBloqueio, DialogoSilenciar, silenciadaAgora } from "./ControleDaConversa.tsx";
 import { DialogoEtiquetas, EtiquetasNaLinha, useContaComercial } from "./Comercial.tsx";
 import { ListaDeStatus } from "./Status.tsx";
+import { FiguraLottie } from "./FiguraLottie.tsx";
 import { corDaEtiqueta } from "../../lib/comercial.ts";
 import { CaixaDeEscrever, useSoltarNaConversa, type AnexarNaCaixa } from "./CaixaDeEscrever.tsx";
 import { EscolherFundo, estiloDoFundo, useFundoDaConversa } from "./FundoConversa.tsx";
@@ -989,6 +990,7 @@ function Midia({ m }: { m: MensagemWhatsApp }) {
   // Visualização única: o WhatsApp só abre no celular (nada é baixado aqui).
   if (m.detalhe?.visualizacaoUnica) return <VisualizacaoUnica tipo={m.tipo} deMim={deMim} />;
   if (m.tipo === "video" && m.detalhe?.gif) return <Gif src={url} />;
+  if (m.tipo === "figurinha" && m.detalhe?.lottie) return <FiguraLottie src={url} />;
   if (m.tipo === "imagem" || m.tipo === "figurinha") {
     return (
       <ImagemComPrevia

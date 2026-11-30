@@ -491,7 +491,9 @@ export class EvolutionClient implements WhatsApp {
   async enviarFigurinha(instancia: string, para: string, imagem: Buffer) {
     if (!DESTINO.test(para)) throw new WhatsAppError("Destino inválido", 400, "destino_invalido");
     if (!imagem.length || imagem.length > 1024 * 1024) throw new WhatsAppError("Figurinha inválida", 400, "arquivo_invalido");
-    const r = await this.chamar("POST", "message/sendSticker", instancia, { number: para, sticker: imagem.toString("base64") }, { timeoutMs: 60_000 });
+    // WebP (talvez animada) vai como está: a conversão da Evolution recomprimiria.
+    const webp = imagem.subarray(0, 4).toString("latin1") === "RIFF" && imagem.subarray(8, 12).toString("latin1") === "WEBP";
+    const r = await this.chamar("POST", "message/sendSticker", instancia, { number: para, sticker: imagem.toString("base64"), ...(webp ? { notConvertSticker: true } : {}) }, { timeoutMs: 60_000 });
     if (r.status !== 200 && r.status !== 201) this.falha("message/sendSticker", r.status);
     const k = z.object({ key: z.object({ id: z.string(), remoteJid: z.string() }) }).safeParse(r.dados);
     if (!k.success) throw new WhatsAppError("Resposta inesperada da Evolution", 502);

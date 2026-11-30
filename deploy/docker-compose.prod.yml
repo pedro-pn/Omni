@@ -140,6 +140,8 @@ services:
       # Transcrever mensagem de voz do WhatsApp quando alguém pede (termo de uso, seção 5)
       IA_TRANSCRICAO_AUDIO: ${IA_TRANSCRICAO_AUDIO:-desligada}
       OPENAI_TRANSCRICAO_MODEL: ${OPENAI_TRANSCRICAO_MODEL:-gpt-4o-transcribe}
+      # Busca de GIFs (GIPHY): sem a chave, a aba de GIFs não aparece
+      GIPHY_API_KEY: ${GIPHY_API_KEY:-}
       # Teto diário da IA (E11): tokens e chamadas por dia, somados no banco (web e worker)
       IA_TETO_TOKENS_DIA: ${IA_TETO_TOKENS_DIA:-2000000}
       IA_TETO_CHAMADAS_DIA: ${IA_TETO_CHAMADAS_DIA:-3000}
@@ -244,7 +246,7 @@ services:
       dockerfile: Dockerfile.chamadas
       additional_contexts:
         ponte: ../experiments/whatsapp-chamada/evolution-bridge
-    image: omni-evolution:2.3.7-chamadas.17
+    image: omni-evolution:2.3.7-chamadas.18
     restart: unless-stopped
     environment:
       # Ponte das chamadas (perfil "chamadas"): "producao" (qualquer contato) ou "omni"

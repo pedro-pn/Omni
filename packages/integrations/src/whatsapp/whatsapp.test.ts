@@ -231,6 +231,8 @@ describe("eventos do webhook", () => {
     expect(msg("V1", { viewOnceMessageV2: { message: { imageMessage: { caption: "segredo", viewOnce: true } } } })).toMatchObject({ conteudo: "imagem", texto: null, detalhe: { visualizacaoUnica: true } });
     expect(msg("V2", { viewOnceMessageV2Extension: { message: { audioMessage: { ptt: true } } } })).toMatchObject({ conteudo: "audio", detalhe: { visualizacaoUnica: true } });
     expect(msg("T1", { conversation: "oi" }).detalhe).toBeUndefined();
+    expect(msg("F1", { stickerMessage: { isLottie: true, mimetype: "application/was" } })).toMatchObject({ conteudo: "figurinha", detalhe: { lottie: true } });
+    expect(msg("F2", { stickerMessage: { mimetype: "image/webp", isAnimated: true } }).detalhe).toBeUndefined();
   });
 
   it("texto de pessoa, com nome e hora; o apikey do corpo não sai", () => {
