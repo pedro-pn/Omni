@@ -67,3 +67,7 @@ As figurinhas que a pessoa cria ou guarda no Omni (`whatsapp_figurinhas`, até 1
 ## Mensagens temporárias (0098)
 
 Não é prazo de retenção: é o combinado na própria conversa do WhatsApp. Mensagem com expiração (`whatsapp_messages.expires_at`, do `contextInfo.expiration`) some do Omni quando vence, como some do WhatsApp — job `whatsapp-temporarias` a cada 10 min (`app.whatsapp_apagar_vencidas`, apaga sempre, sem o modo de ensaio da retenção), com reações, fixadas e favoritas dela; o registro do envio (`whatsapp_outbox`) fica com "[mensagem temporária]" no lugar do texto e sem o nome do arquivo. O histórico do aparelho não traz as vencidas. A Evolution guarda as mensagens dela por conta própria.
+
+## Transcrição de mensagem de voz (0100)
+
+`whatsapp_transcriptions` guarda o texto que a OpenAI devolveu quando alguém pediu "Transcrever" (o áudio não fica no Omni). É parte da mensagem: mesmo acesso (quem vê a conversa) e mesmo prazo (5 anos); sai com a mensagem pela FK com CASCADE, também nas temporárias. Não entra em "Baixar meus dados" (é conteúdo da conversa, como as mensagens); quem pediu fica em `created_by`.

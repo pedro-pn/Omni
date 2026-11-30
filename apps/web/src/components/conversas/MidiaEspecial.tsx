@@ -1,9 +1,10 @@
 import { formatarTelefone } from "@omni/core";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, ChartBar, EyeOff, MapPin, MessageCircle, Radio, UserPlus, UserRound } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
-import type { MensagemWhatsApp } from "../../lib/conversas-fns.ts";
+import { modoEnvioWhatsApp, type MensagemWhatsApp } from "../../lib/conversas-fns.ts";
+import { transcreverAudio } from "../../lib/transcricao-fns.ts";
 import { salvarContatoWhatsApp } from "../../lib/whatsapp-acoes-fns.ts";
 import { abrirConversaNova } from "../../lib/whatsapp-aparelho-fns.ts";
 import { useAcoes } from "./AcoesDaMensagem.tsx";
@@ -178,8 +179,47 @@ export function Gif({ src }: { src: string }) {
 const VELOCIDADES = [1, 1.5, 2] as const;
 let velocidadeEscolhida: (typeof VELOCIDADES)[number] = 1;
 
-/** Mensagem de voz/áudio com o botão 1× → 1,5× → 2×. */
-export function AudioComVelocidade({ src, deMim }: { src: string; deMim: boolean }) {
+/**
+ * Transcrição da mensagem de voz, como no WhatsApp: "Transcrever" (quando a IA está ligada para
+ * isso) e o texto embaixo do áudio. Só para mensagens que o Omni guarda.
+ */
+function TranscricaoDoAudio({ m, deMim }: { m: MensagemWhatsApp; deMim: boolean }) {
+  const qc = useQueryClient();
+  const modo = useQuery({ queryKey: ["whatsapp", "modo"], queryFn: () => modoEnvioWhatsApp(), staleTime: Infinity });
+  const [texto, setTexto] = useState<string | null>(m.transcricao ?? null);
+  const [aberta, setAberta] = useState(true);
+  const transcrever = useMutation({
+    mutationFn: () => transcreverAudio({ data: { mensagemId: m.id } }),
+    onSuccess: (r) => {
+      setTexto(r.texto);
+      setAberta(true);
+      void qc.invalidateQueries({ queryKey: ["whatsapp", "mensagens"] });
+    },
+  });
+  const sub = deMim ? "text-white/80" : "text-muted";
+  const guardada = /^[0-9a-f-]{36}$/i.test(m.id) && !m.ensaio && !m.pendente;
+  if (texto ?? m.transcricao)
+    return (
+      <div className={`mb-1 max-w-80 border-l-2 pl-2 text-sm ${deMim ? "border-white/40" : "border-floresta/40"}`}>
+        <button type="button" onClick={() => setAberta((x) => !x)} aria-expanded={aberta} className={`text-xs font-medium ${sub}`}>
+          Transcrição {aberta ? "▾" : "▸"}
+        </button>
+        {aberta && <p className="whitespace-pre-wrap italic">{texto ?? m.transcricao}</p>}
+      </div>
+    );
+  if (!guardada || !modo.data?.transcricao) return null;
+  return (
+    <div className={`mb-1 text-xs ${sub}`}>
+      <button type="button" onClick={() => transcrever.mutate()} disabled={transcrever.isPending} className="font-medium hover:underline disabled:opacity-60">
+        {transcrever.isPending ? "Transcrevendo…" : "Transcrever"}
+      </button>
+      {transcrever.isError && <span className="ml-2 text-vermelho">{erroDe(transcrever.error)}</span>}
+    </div>
+  );
+}
+
+/** Mensagem de voz/áudio com o botão 1× → 1,5× → 2× e a transcrição. */
+export function AudioComVelocidade({ src, deMim, m }: { src: string; deMim: boolean; m?: MensagemWhatsApp }) {
   const audio = useRef<HTMLAudioElement>(null);
   const [vel, setVel] = useState(velocidadeEscolhida);
   useEffect(() => {
@@ -191,6 +231,7 @@ export function AudioComVelocidade({ src, deMim }: { src: string; deMim: boolean
     setVel(prox);
   };
   return (
+    <>
     <span className="mb-1 flex max-w-full items-center gap-1.5">
       <audio
         ref={audio}
@@ -211,5 +252,7 @@ export function AudioComVelocidade({ src, deMim }: { src: string; deMim: boolean
         {String(vel).replace(".", ",")}×
       </button>
     </span>
+    {m && <TranscricaoDoAudio m={m} deMim={deMim} />}
+    </>
   );
 }
