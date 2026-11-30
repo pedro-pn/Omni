@@ -20,7 +20,11 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { name: "apple-mobile-web-app-capable", content: "yes" },
       { name: "mobile-web-app-capable", content: "yes" },
       { name: "apple-mobile-web-app-title", content: "Omni" },
-      { name: "apple-mobile-web-app-status-bar-style", content: "black-translucent" },
+      // "default" (não "black-translucent"): no iOS 26, com a barra translúcida o app instalado desenha
+      // a barra de status por cima da página, informa 0 de área segura no alto e mede a tela mais curta
+      // (sobra uma faixa embaixo) — WebKit 301994/306465. Com "default", a página começa abaixo do relógio.
+      // Ícone instalado antes guarda o estilo antigo: apagar e adicionar de novo (WebKit 316008).
+      { name: "apple-mobile-web-app-status-bar-style", content: "default" },
     ],
     links: [
       { rel: "stylesheet", href: appCss },
