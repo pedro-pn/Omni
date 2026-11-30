@@ -121,6 +121,28 @@ export class PonteDeAcoes {
     await this.chamar({ telefone, acao: "mudar-privacidade", campo, valor }, 20_000);
   }
 
+  /** Postar no meu status, só para a lista de contatos (a agenda). Texto (com cor e fonte) ou foto/vídeo com legenda. */
+  async postarStatus(
+    telefone: string,
+    s: { contatos: string[]; texto?: string; fundo?: string; fonte?: number; arquivo?: { tipo: "imagem" | "video"; mimetype: string; conteudo: Buffer } },
+  ): Promise<{ id: string; contatos: number }> {
+    const d = await this.chamar(
+      {
+        telefone,
+        acao: "status",
+        contatos: s.contatos,
+        ...(s.texto ? { texto: s.texto } : {}),
+        ...(s.fundo ? { fundo: s.fundo } : {}),
+        ...(s.fonte !== undefined ? { fonte: s.fonte } : {}),
+        ...(s.arquivo ? { arquivo: { tipo: s.arquivo.tipo, mimetype: s.arquivo.mimetype, base64: s.arquivo.conteudo.toString("base64") } } : {}),
+      },
+      180_000,
+    );
+    const r = z.object({ id: z.string().max(128), contatos: z.number() }).safeParse(d);
+    if (!r.success) throw new WhatsAppError("Resposta inesperada da ponte", 502);
+    return r.data;
+  }
+
   /** Quem recebeu e quem leu (segundos) as minhas mensagens nos grupos; null = a ponte não sabe. */
   async recibos(telefone: string, ids: string[]): Promise<Record<string, Array<{ quem: string; entregue: number | null; lida: number | null }> | null>> {
     const d = await this.chamar({ telefone, acao: "recibos", ids: ids.slice(0, 50) }, 15_000);

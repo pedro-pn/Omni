@@ -64,6 +64,10 @@ export type EventoWhatsApp =
   /** Fixada ou desafixada na conversa. */
   | { tipo: "fixada"; instancia: string; chatJid: string; lid: string | null; id: string; fixar: boolean }
   | { tipo: "status"; instancia: string; chatJid: string; id: string; status: StatusMensagemWhatsApp }
+  /** Status (story) de um contato ou meu (status@broadcast). */
+  | { tipo: "status-contato"; instancia: string; id: string; deMim: boolean; autorJid: string | null; autorNome: string | null; conteudo: "texto" | "imagem" | "video" | "audio" | "outro"; texto: string | null; fundo: string | null; em: Date }
+  /** Status apagado por quem postou. */
+  | { tipo: "status-apagado"; instancia: string; id: string }
   /** Voto numa enquete (decifrado pela Evolution): a escolha atual de quem votou (vazia = tirou o voto). */
   | { tipo: "voto"; instancia: string; chatJid: string; lid: string | null; enqueteId: string; deMim: boolean; votante: string | null; opcoes: string[]; em: Date }
   /** Presença (não é guardada): quem, na conversa, está digitando/gravando/online; "visto" quando o WhatsApp manda. */
@@ -229,6 +233,39 @@ export function jidsDaPessoa(...candidatos: Array<string | null | undefined>): {
   return { jid: numero ?? lid, lid };
 }
 
+/** Status (story) de um contato ou meu: o que tem (texto, foto, vídeo, voz), a cor de fundo do texto e quem postou. */
+function statusDoContato(instancia: string, dados: unknown): EventoWhatsApp | null {
+  const p = mensagemSchema.safeParse(dados);
+  if (!p.success || !p.data.message) return null;
+  const k = p.data.key;
+  const m = desembrulhar(p.data.message);
+  if ("protocolMessage" in m) {
+    const pm = o(m.protocolMessage);
+    const id = s(o(pm.key).id, 128);
+    const tipo = String(pm.type ?? "");
+    return id && (tipo === "0" || tipo === "REVOKE") ? { tipo: "status-apagado", instancia, id } : null;
+  }
+  const c = conteudoDaMensagem(p.data.message);
+  if (!c || c.conteudo === "outro") return null;
+  const ts = Number(p.data.messageTimestamp);
+  const em = Number.isFinite(ts) && ts > 1_000_000_000 ? new Date(ts * 1000) : new Date();
+  const argb = Number(o(m.extendedTextMessage).backgroundArgb);
+  const autor = k.fromMe ? null : (pessoaValida(k.participantAlt) ?? pessoaValida(k.participant));
+  if (!k.fromMe && !autor) return null;
+  return {
+    tipo: "status-contato",
+    instancia,
+    id: k.id,
+    deMim: k.fromMe,
+    autorJid: autor ? semAparelho(autor) : null,
+    autorNome: k.fromMe ? null : s(p.data.pushName, 120),
+    conteudo: (["texto", "imagem", "video", "audio"] as const).find((t) => t === c.conteudo) ?? "outro",
+    texto: c.texto,
+    fundo: Number.isFinite(argb) && argb !== 0 ? `#${((argb >>> 0) & 0xffffff).toString(16).padStart(6, "0")}` : null,
+    em,
+  };
+}
+
 /** Uma mensagem no formato da Evolution (webhook ou chat/findMessages) → evento do Omni; null se não interessa. */
 export function lerMensagemEvolution(instancia: string, dados: unknown): Extract<EventoWhatsApp, { tipo: "mensagem" }> | null {
   return mensagem(instancia, dados);
@@ -384,7 +421,9 @@ export function lerEventoWebhook(corpo: unknown): EventoWhatsApp[] {
   const lista = Array.isArray(p.data.data) ? p.data.data : [p.data.data];
 
   if (evento === "messages.upsert" || evento === "send.message") {
-    return lista.map((d) => mensagem(instancia, d) ?? eventoEspecial(instancia, d)).filter((e): e is NonNullable<typeof e> => e !== null);
+    return lista
+      .map((d) => (o(o(d).key).remoteJid === "status@broadcast" ? statusDoContato(instancia, d) : (mensagem(instancia, d) ?? eventoEspecial(instancia, d))))
+      .filter((e): e is NonNullable<typeof e> => e !== null);
   }
   if (evento === "messages.delete") {
     return lista.flatMap((d) => {

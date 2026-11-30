@@ -19,6 +19,7 @@ import {
   Bell,
   BellOff,
   Tag,
+  CircleDashed,
   UserPlus,
   Download,
   FileText,
@@ -71,6 +72,7 @@ import { avisarAtalho, irDepoisDeAbrir, irParaFeito, irParaPendente, ordemDaList
 import { AudioComVelocidade, CartaoDeContato, Enquete, Gif, Localizacao, VisualizacaoUnica } from "./MidiaEspecial.tsx";
 import { AvisoDeBloqueio, DialogoSilenciar, silenciadaAgora } from "./ControleDaConversa.tsx";
 import { DialogoEtiquetas, EtiquetasNaLinha, useContaComercial } from "./Comercial.tsx";
+import { ListaDeStatus } from "./Status.tsx";
 import { corDaEtiqueta } from "../../lib/comercial.ts";
 import { CaixaDeEscrever, useSoltarNaConversa, type AnexarNaCaixa } from "./CaixaDeEscrever.tsx";
 import { EscolherFundo, estiloDoFundo, useFundoDaConversa } from "./FundoConversa.tsx";
@@ -281,7 +283,7 @@ export function AvisoConversas() {
 }
 
 /** Topo da lista: andamento da cópia do histórico para este aparelho e "Nova conversa". */
-function BarraDoWhatsApp({ numero, onSelecionar, onFavoritas }: { numero: MeuWhatsApp["numero"]; onSelecionar: (id: string) => void; onFavoritas?: () => void }) {
+function BarraDoWhatsApp({ numero, onSelecionar, onFavoritas, onStatus }: { numero: MeuWhatsApp["numero"]; onSelecionar: (id: string) => void; onFavoritas?: () => void; onStatus?: () => void }) {
   const [nova, setNova] = useState(false);
   const [novoGrupo, setNovoGrupo] = useState(false);
   // Ctrl+Alt+N e Ctrl+Alt+Shift+N (como no WhatsApp Web).
@@ -333,6 +335,17 @@ function BarraDoWhatsApp({ numero, onSelecionar, onFavoritas }: { numero: MeuWha
         >
           <Users size={16} aria-hidden />
         </button>
+        {onStatus && (
+          <button
+            type="button"
+            onClick={onStatus}
+            title="Status"
+            aria-label="Status"
+            className="flex shrink-0 items-center justify-center rounded-md border border-linha p-1.5 hover:bg-superficie-2"
+          >
+            <CircleDashed size={16} aria-hidden />
+          </button>
+        )}
         {onFavoritas && (
           <button
             type="button"
@@ -634,6 +647,7 @@ export function ListaConversas({
     ? conversas.filter((c) => !mantida(c) && (filtro.vale(c) || (filtro.id === "nao-lidas" && c.id === selecionada)))
     : filtrarPorAba(conversas, (c) => c.id, org.data, aba === "arquivadas" ? "todas" : aba);
   const [verFavoritas, setVerFavoritas] = useState(false);
+  const [verStatus, setVerStatus] = useState(false);
   // A busca acha tudo, inclusive as arquivadas; sem busca, vale a aba (ou a lista das arquivadas).
   const filtradas = termo
     ? conversas.filter((c) =>
@@ -663,6 +677,12 @@ export function ListaConversas({
       </div>
     );
   }
+  if (verStatus)
+    return (
+      <div className="flex min-h-0 flex-1 flex-col">
+        <ListaDeStatus onVoltar={() => setVerStatus(false)} />
+      </div>
+    );
   if (verFavoritas)
     return (
       <div className="flex min-h-0 flex-1 flex-col">
@@ -671,7 +691,7 @@ export function ListaConversas({
     );
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <BarraDoWhatsApp numero={meu.data?.numero ?? null} onSelecionar={onSelecionar} onFavoritas={() => setVerFavoritas(true)} />
+      <BarraDoWhatsApp numero={meu.data?.numero ?? null} onSelecionar={onSelecionar} onFavoritas={() => setVerFavoritas(true)} onStatus={() => setVerStatus(true)} />
       {!termo && !verArquivadas && <AbasOrganizacao tipo="conversa" aba={aba} onAba={setAba} semArquivadas filtros={filtros} />}
       <ul className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden">
         {precisaConectar && (

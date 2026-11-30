@@ -40,6 +40,11 @@ export const Route = createFileRoute("/api/whatsapp/webhook")({
                 e.detalhe ? JSON.stringify(e.detalhe) : null,
                 e.expiracao ?? null,
               ]);
+            } else if (e.tipo === "status-contato") {
+              // Status (story): só do dono do número, por 24 h (0101).
+              await pool.query("SELECT app.whatsapp_registrar_status_contato($1, $2, $3, $4, $5, $6, $7, $8, $9)", [e.instancia, e.id, e.deMim, e.autorJid, e.autorNome, e.conteudo, e.texto, e.fundo, e.em]);
+            } else if (e.tipo === "status-apagado") {
+              await pool.query("SELECT app.whatsapp_apagar_status_contato($1, $2)", [e.instancia, e.id]);
             } else if (e.tipo === "voto") {
               await pool.query("SELECT app.whatsapp_registrar_voto($1, $2, $3, $4, $5, $6, $7, $8)", [e.instancia, e.chatJid, e.lid, e.enqueteId, e.deMim, e.votante, e.opcoes, e.em]);
             } else if (e.tipo === "temporarias") {

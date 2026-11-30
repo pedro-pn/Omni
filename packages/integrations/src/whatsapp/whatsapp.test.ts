@@ -146,6 +146,18 @@ describe("Evolution", () => {
 const upsert = (data: unknown, extra: Record<string, unknown> = {}) => ({ event: "messages.upsert", instance: "omni-abc123", data, apikey: "segredo-da-instancia", server_url: "x", ...extra });
 
 describe("eventos do webhook", () => {
+  it("status dos contatos (status@broadcast): texto com a cor de fundo, foto com legenda, o meu e o apagado", () => {
+    const st = (key: Record<string, unknown>, message: unknown, pushName = "Ana") => lerEventoWebhook(upsert({ key: { remoteJid: "status@broadcast", ...key }, pushName, message, messageTimestamp: 1793800000 }))[0];
+    expect(st({ id: "ST01", fromMe: false, participant: "123456789012345@lid", participantAlt: "5547900000011@s.whatsapp.net" }, { extendedTextMessage: { text: "Obra concluída!", backgroundArgb: 0xff30503a } })).toEqual({
+      tipo: "status-contato", instancia: "omni-abc123", id: "ST01", deMim: false, autorJid: "5547900000011@s.whatsapp.net", autorNome: "Ana", conteudo: "texto", texto: "Obra concluída!", fundo: "#30503a", em: new Date(1793800000 * 1000),
+    });
+    expect(st({ id: "ST02", fromMe: false, participant: "5547900000012@s.whatsapp.net" }, { imageMessage: { caption: "Antes e depois" } })).toMatchObject({ conteudo: "imagem", texto: "Antes e depois", fundo: null });
+    expect(st({ id: "ST03", fromMe: true }, { conversation: "Meu status" })).toMatchObject({ deMim: true, autorJid: null, autorNome: null, conteudo: "texto" });
+    expect(st({ id: "ST04", fromMe: false, participant: "5547900000011@s.whatsapp.net" }, { protocolMessage: { type: "REVOKE", key: { id: "ST01" } } })).toEqual({ tipo: "status-apagado", instancia: "omni-abc123", id: "ST01" });
+    // Sem quem postou, ou o que o Omni não mostra: nada.
+    expect(st({ id: "ST05", fromMe: false }, { conversation: "?" })).toBeUndefined();
+  });
+
   it("mensagem temporária traz a expiração; ligar/desligar as temporárias vira evento", () => {
     const [m] = lerEventoWebhook(
       upsert({

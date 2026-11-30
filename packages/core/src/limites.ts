@@ -23,7 +23,7 @@ const ROTAS: Array<{ casa: (caminho: string) => boolean; regra: RegraDeLimite }>
 ];
 
 /** Envios de arquivo, por sessão. */
-const UPLOADS = ["/api/whatsapp/arquivo", "/api/canais/arquivo", "/api/tarefas/anexo"];
+const UPLOADS = ["/api/whatsapp/arquivo", "/api/whatsapp/postar-status", "/api/canais/arquivo", "/api/tarefas/anexo"];
 export const LIMITE_UPLOAD: RegraDeLimite = { nome: "upload", max: 30, janelaMs: MIN };
 
 export const LIMITE_GERAL_SESSAO: RegraDeLimite = { nome: "geral-sessao", max: 600, janelaMs: MIN };

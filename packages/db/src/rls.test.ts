@@ -18,6 +18,7 @@ import {
   syncRuns,
   whatsappChatFavorites,
   whatsappPollVotes,
+  whatsappStatuses,
   whatsappTranscriptions,
   whatsappFigurinhas,
 } from "./schema.ts";
@@ -529,6 +530,26 @@ describe.skipIf(!available)("RLS e sessões", () => {
       expect(await withPerson(app, commonId, (db) => db.select({ t: whatsappTranscriptions.text }).from(whatsappTranscriptions).where(eq(whatsappTranscriptions.chatId, chat)))).toEqual([{ t: "Bom dia, chego às 8." }]);
       await owner.query("delete from whatsapp_messages where id = $1", [audio]);
       expect((await owner.query("select count(*)::int as n from whatsapp_transcriptions where chat_id = $1", [chat])).rows[0].n).toBe(0);
+    });
+  });
+
+  describe("status do WhatsApp (0101)", () => {
+    it("só o dono do número vê e marca como visto; de mais de 24 h não entra; o worker apaga os vencidos", async () => {
+      const instancia = `omni-${randomUUID().replaceAll("-", "").slice(0, 10)}`;
+      const numero = (await owner.query<{ id: string }>("insert into whatsapp_numbers(instance_name,label,purpose,owner_person_id,status) values($1,'Linha status','outro',$2,'conectado') returning id", [instancia, commonId])).rows[0]!.id;
+      const registrar = (id: string, em: string) =>
+        app.query("select app.whatsapp_registrar_status_contato($1,$2,false,'5547900000011@s.whatsapp.net','Ana','imagem','Obra',null,$3::timestamptz)", [instancia, id, em]);
+      await registrar("ST01", new Date().toISOString());
+      await registrar("ST02", new Date(Date.now() - 25 * 3600_000).toISOString());
+      const meus = await withPerson(app, commonId, (db) => db.select({ wa: whatsappStatuses.waId }).from(whatsappStatuses).where(eq(whatsappStatuses.numberId, numero)));
+      expect(meus).toEqual([{ wa: "ST01" }]);
+      expect(await withPerson(app, adminId, (db) => db.select().from(whatsappStatuses).where(eq(whatsappStatuses.numberId, numero)))).toHaveLength(0);
+      const visto = await withPerson(app, adminId, (db) => db.update(whatsappStatuses).set({ seenAt: new Date() }).where(eq(whatsappStatuses.numberId, numero)).returning({ id: whatsappStatuses.id }));
+      expect(visto).toHaveLength(0);
+      await withPerson(app, commonId, (db) => db.update(whatsappStatuses).set({ seenAt: new Date() }).where(eq(whatsappStatuses.numberId, numero)));
+      await owner.query("update whatsapp_statuses set expires_at = now() - interval '1 minute' where number_id = $1", [numero]);
+      expect((await worker.query<{ n: number }>("select app.whatsapp_apagar_status_vencidos() as n")).rows[0]!.n).toBeGreaterThanOrEqual(1);
+      expect((await owner.query("select count(*)::int as n from whatsapp_statuses where number_id = $1", [numero])).rows[0].n).toBe(0);
     });
   });
 
