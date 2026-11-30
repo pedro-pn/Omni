@@ -105,12 +105,13 @@ As quatro primeiras vão juntas, ou nenhuma. App "Omni – Integrações"
 |---|---|---|---|
 | `OPENAI_API_KEY` 🔒 | W K | — | Chave da organização com retenção zero. |
 | `OPENAI_MODEL` | W K | `gpt-6-luna` | Modelo de texto, escolhido pela avaliação (`npm run ia:avaliar`). |
-| `OPENAI_TRANSCRICAO_MODEL` | K | `gpt-4o-transcribe` | Transcrição das ligações gravadas. |
+| `OPENAI_TRANSCRICAO_MODEL` | W K | `gpt-4o-transcribe` | Transcrição das ligações gravadas e das mensagens de voz do WhatsApp. |
 | `IA_LEITURA_RDO` | K | `desligada` | Leitura diária dos RDOs pelo modelo. |
 | `IA_RESUMO_REUNIAO` | K | `desligada` | Resumo das reuniões do Teams da missão. |
 | `IA_RESUMO_CHAMADA` | K | `desligada` | Resumo das ligações gravadas, só quando o dono pede. |
 | `IA_ASSINATURAS` | K | `desligada` | Cargo, empresa e telefone pela assinatura dos e-mails. |
 | `IA_ALERTAS` | W K | `desligada` | Alertas pedidos à IA (`@IA`, `/alerta`). |
+| `IA_TRANSCRICAO_AUDIO` | W | `desligada` | Transcrever mensagem de voz do WhatsApp, só quando alguém que vê a conversa pede ("Transcrever"). |
 | `IA_TETO_TOKENS_DIA` | W K | 2000000 | Teto diário de tokens (E11). 0 desliga o critério. |
 | `IA_TETO_CHAMADAS_DIA` | W K | 3000 | Teto diário de chamadas ao modelo. |
 

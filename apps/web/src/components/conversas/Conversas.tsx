@@ -957,7 +957,7 @@ function Midia({ m }: { m: MensagemWhatsApp }) {
       />
     );
   }
-  if (m.tipo === "audio") return <AudioComVelocidade src={url} deMim={deMim} />;
+  if (m.tipo === "audio") return <AudioComVelocidade src={url} deMim={deMim} m={m} />;
   if (m.tipo === "video")
     return (
       <video

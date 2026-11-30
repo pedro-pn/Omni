@@ -9,7 +9,7 @@
 export type SecaoTermos = { titulo: string; itens: string[] };
 
 export const TERMOS = {
-  versao: "2026-11-24",
+  versao: "2026-11-30",
   titulo: "Termo de uso e privacidade do Omni",
   introducao:
     "O Omni é a ferramenta de trabalho da Filtrovali para a comunicação das missões e dos clientes. Leia com atenção: para usar o Omni, você precisa confirmar que leu e está de acordo.",
@@ -60,6 +60,7 @@ export const TERMOS = {
       itens: [
         "O Omni usa a API da OpenAI para ler RDOs e as mensagens enviadas ao assistente, sugerir perguntas e alertas, resumir reuniões do Teams que citam uma missão e ler nome, cargo, empresa e telefone na assinatura dos e-mails de quem escreve de fora da empresa (só o final do e-mail mais recente de cada remetente; o texto não fica guardado). Telefones citados no corpo dos e-mails são encontrados pelo próprio Omni, sem IA, e aparecem só como sugestão para vincular ao contato.",
         "Uma ligação gravada só é resumida quando quem gravou pede (\"Resumir com IA\"). O Omni guarda a transcrição e o resumo junto da gravação, visíveis só para quem pode ouvi-la; excluir a gravação apaga os dois.",
+        "Uma mensagem de voz do WhatsApp só é transcrita quando alguém que vê a conversa pede (\"Transcrever\"). O áudio vai à OpenAI e não fica no Omni; a transcrição fica com a mensagem, visível a quem vê a conversa, e sai junto com ela.",
         "O provedor não guarda nem usa esses dados para treinar modelos (retenção zero contratada).",
         "A IA sugere; quem decide é sempre uma pessoa.",
       ],

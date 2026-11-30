@@ -1,5 +1,5 @@
 import { avaliarGastoIa } from "@omni/core";
-import { comTeto, OpenAiClient, TetoDiarioAtingido, type Llm } from "@omni/integrations/openai";
+import { comTeto, OpenAiClient, TetoDiarioAtingido, type Llm, type Transcritor } from "@omni/integrations/openai";
 
 import { getPool } from "./db.ts";
 import { getEnv } from "./env.ts";
@@ -23,6 +23,27 @@ export function getLlmAlertas(): { llm: Llm; modelo: string } | null {
         : null;
   }
   return cliente ? { llm: cliente, modelo: env.OPENAI_MODEL } : null;
+}
+
+let transcritor: Transcritor | null | undefined;
+
+/**
+ * Transcrição das mensagens de voz do WhatsApp (só quando alguém pede); `null` com
+ * IA_TRANSCRICAO_AUDIO desligada ou sem chave. Passa pelo mesmo teto diário da IA.
+ */
+export function getTranscritor(): { transcritor: Transcritor; modelo: string } | null {
+  const env = getEnv();
+  if (transcritor === undefined) {
+    transcritor =
+      env.IA_TRANSCRICAO_AUDIO === "ligada" && env.OPENAI_API_KEY
+        ? comTeto(new OpenAiClient({ apiKey: env.OPENAI_API_KEY }), async () => {
+            const { rows } = await getPool().query<{ tokens: string; chamadas: string }>("SELECT tokens, chamadas FROM app.gasto_ia_hoje()");
+            const r = avaliarGastoIa({ tokens: Number(rows[0]?.tokens ?? 0), chamadas: Number(rows[0]?.chamadas ?? 0) }, { tokens: env.IA_TETO_TOKENS_DIA, chamadas: env.IA_TETO_CHAMADAS_DIA });
+            if (r.situacao === "teto") throw new TetoDiarioAtingido(r.mensagem);
+          })
+        : null;
+  }
+  return transcritor ? { transcritor, modelo: env.OPENAI_TRANSCRICAO_MODEL } : null;
 }
 
 /** Registra a chamada em llm_calls (só metadados, nunca o texto), para entrar no gasto do dia. */

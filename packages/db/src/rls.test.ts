@@ -18,6 +18,7 @@ import {
   syncRuns,
   whatsappChatFavorites,
   whatsappPollVotes,
+  whatsappTranscriptions,
   whatsappFigurinhas,
 } from "./schema.ts";
 import { login, logout, resolveSession } from "./sessions.ts";
@@ -507,6 +508,27 @@ describe.skipIf(!available)("RLS e sessões", () => {
       expect((await owner.query("select count(*)::int as n from whatsapp_poll_votes where chat_id = $1", [chat])).rows[0].n).toBe(1);
       await owner.query("delete from whatsapp_messages where chat_id = $1 and wa_id = 'POLL1'", [chat]);
       expect((await owner.query("select count(*)::int as n from whatsapp_poll_votes where chat_id = $1", [chat])).rows[0].n).toBe(0);
+    });
+  });
+
+  describe("transcrição de mensagem de voz (0100)", () => {
+    it("quem vê a conversa pede e vê; quem não vê, não; só de áudio; sai com a mensagem", async () => {
+      const instancia = `omni-${randomUUID().replaceAll("-", "").slice(0, 10)}`;
+      const numero = (await owner.query<{ id: string }>("insert into whatsapp_numbers(instance_name,label,purpose,owner_person_id,status) values($1,'Linha voz','outro',$2,'conectado') returning id", [instancia, commonId])).rows[0]!.id;
+      const chat = (await owner.query<{ id: string }>("insert into whatsapp_chats(number_id,jid,is_group) values($1,$2,false) returning id", [numero, `55479${String(Date.now()).slice(-8)}@s.whatsapp.net`])).rows[0]!.id;
+      const msg = async (tipo: string) => (await owner.query<{ id: string }>("insert into whatsapp_messages(chat_id,wa_id,from_me,kind,sent_at) values($1,$2,false,$3,now()) returning id", [chat, `T${randomUUID().slice(0, 8)}`, tipo])).rows[0]!.id;
+      const audio = await msg("audio");
+      const texto = await msg("texto");
+      const pedir = (pessoa: string, mensagem: string) =>
+        withPerson(app, pessoa, (db) => db.insert(whatsappTranscriptions).values({ messageId: mensagem, chatId: chat, text: "Bom dia, chego às 8.", model: "teste", createdBy: pessoa }));
+      await pedir(commonId, audio);
+      await expectDbError(pedir(commonId, texto), /row-level security/);
+      // O admin não vê o WhatsApp dos outros (0054): nem pede, nem vê.
+      await expectDbError(pedir(adminId, await msg("audio")), /row-level security/);
+      expect(await withPerson(app, adminId, (db) => db.select().from(whatsappTranscriptions).where(eq(whatsappTranscriptions.chatId, chat)))).toHaveLength(0);
+      expect(await withPerson(app, commonId, (db) => db.select({ t: whatsappTranscriptions.text }).from(whatsappTranscriptions).where(eq(whatsappTranscriptions.chatId, chat)))).toEqual([{ t: "Bom dia, chego às 8." }]);
+      await owner.query("delete from whatsapp_messages where id = $1", [audio]);
+      expect((await owner.query("select count(*)::int as n from whatsapp_transcriptions where chat_id = $1", [chat])).rows[0].n).toBe(0);
     });
   });
 

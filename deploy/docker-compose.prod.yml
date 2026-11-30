@@ -137,6 +137,9 @@ services:
       IA_ALERTAS: ${IA_ALERTAS:-desligada}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       OPENAI_MODEL: ${OPENAI_MODEL:-gpt-6-luna}
+      # Transcrever mensagem de voz do WhatsApp quando alguém pede (termo de uso, seção 5)
+      IA_TRANSCRICAO_AUDIO: ${IA_TRANSCRICAO_AUDIO:-desligada}
+      OPENAI_TRANSCRICAO_MODEL: ${OPENAI_TRANSCRICAO_MODEL:-gpt-4o-transcribe}
       # Teto diário da IA (E11): tokens e chamadas por dia, somados no banco (web e worker)
       IA_TETO_TOKENS_DIA: ${IA_TETO_TOKENS_DIA:-2000000}
       IA_TETO_CHAMADAS_DIA: ${IA_TETO_CHAMADAS_DIA:-3000}

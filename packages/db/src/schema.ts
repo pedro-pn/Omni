@@ -1687,6 +1687,16 @@ export const whatsappMessageFlags = pgTable(
 );
 
 /** Conversas fixadas no topo da lista de cada pessoa (até 3). */
+/** Transcrição de mensagem de voz, quando alguém pede (0100). */
+export const whatsappTranscriptions = pgTable("whatsapp_transcriptions", {
+  messageId: uuid("message_id").primaryKey().references(() => whatsappMessages.id, { onDelete: "cascade" }),
+  chatId: uuid("chat_id").notNull().references(() => whatsappChats.id, { onDelete: "cascade" }),
+  text: text("text").notNull(),
+  model: text("model").notNull(),
+  createdBy: uuid("created_by").references(() => people.id, { onDelete: "set null" }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
 /** Votos das enquetes (0099): a escolha atual de cada pessoa ('eu' = o dono do número). */
 export const whatsappPollVotes = pgTable(
   "whatsapp_poll_votes",

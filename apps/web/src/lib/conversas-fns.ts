@@ -80,6 +80,8 @@ export type MensagemWhatsApp = {
   /** Grupo, quem não está salvo na agenda: o nome de perfil ("~ Nome"), ao lado do número. */
   autorPerfil?: string | null;
   tipo: "texto" | "imagem" | "video" | "audio" | "documento" | "figurinha" | "localizacao" | "contato" | "enquete" | "outro";
+  /** Mensagem de voz transcrita (0100), quando alguém pediu. */
+  transcricao?: string | null;
   /** Enquete (0099): quem votou e a escolha atual (só as enquetes que o Omni guarda). */
   votos?: Array<{ quem: string; deMim: boolean; opcoes: string[]; em: string }>;
   texto: string | null;
@@ -386,6 +388,16 @@ export const mensagensDaConversa = createServerFn({ method: "GET" })
           }
         }
       }
+      // Mensagens de voz já transcritas (0100).
+      const audios = linhas.filter((x) => x.kind === "audio").map((x) => x.id);
+      if (audios.length) {
+        const ts = await db
+          .select({ id: schema.whatsappTranscriptions.messageId, texto: schema.whatsappTranscriptions.text })
+          .from(schema.whatsappTranscriptions)
+          .where(inArray(schema.whatsappTranscriptions.messageId, audios));
+        const porId = new Map(ts.map((t) => [t.id, t.texto]));
+        for (const msg of todas) if (msg.tipo === "audio" && porId.has(msg.id)) msg.transcricao = porId.get(msg.id)!;
+      }
       // Enquetes (0099): os votos de cada uma, com o nome de quem votou (agenda, perfil ou número).
       if (enquetes.length) {
         const votos = await db
@@ -537,7 +549,9 @@ export const enviarLocalizacaoWhatsApp = createServerFn({ method: "POST" })
 /** Modo de envio deste ambiente (para a tela avisar quando é ensaio). */
 export const modoEnvioWhatsApp = createServerFn({ method: "GET" }).handler(async () => {
   await pessoa();
-  return { modo: getEnv().WHATSAPP_ENVIO };
+  const env = getEnv();
+  // Transcrever mensagem de voz (0100): só com a IA ligada para isso e a chave.
+  return { modo: env.WHATSAPP_ENVIO, transcricao: env.IA_TRANSCRICAO_AUDIO === "ligada" && Boolean(env.OPENAI_API_KEY) };
 });
 
 /** "Não é desta missão": a sugestão pelo nome do grupo não volta. */
