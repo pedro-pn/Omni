@@ -28,6 +28,7 @@ import { ContatoEPrisma } from "../unica/Sugestoes.tsx";
 import { acharContato, FiltrosDaCaixa, juntarContatos, ListaUnica, PainelContatoEmail, useAgenda, useCorrespondentes, type FiltroCaixa, type MissaoNaCaixa } from "../unica/CaixaUnica.tsx";
 import { eConversaPrivada, grupoDeCadaMissao } from "../../lib/missoes-whatsapp.ts";
 import { AbrirDadosContexto, PainelDeDados } from "../conversas/DadosDaConversa.tsx";
+import { iconeComBarraAntiga } from "../../lib/tela-iphone.ts";
 import { etapaResumo, tituloMissao, type Modulo } from "@omni/core";
 import { Carregando } from "../comum/Carregando.tsx";
 
@@ -380,6 +381,7 @@ export function AppShell({ me }: { me: Me }) {
         tarefasCtx || revisaoDados || temDados ? "xl:grid-cols-[64px_340px_minmax(0,1fr)_370px]" : "xl:grid-cols-[64px_340px_minmax(0,1fr)]"
       }`}
     >
+      <AvisoIconeAntigo />
       {/* Trilho */}
       <nav
         aria-label="Navegação principal"
@@ -837,6 +839,47 @@ function AbasDoWhatsApp({ atual, onAba, conversas, missoes }: { atual: View; onA
           )}
         </button>
       ))}
+    </div>
+  );
+}
+
+/**
+ * Ícone do iPhone instalado com a barra de status translúcida antiga: a tela fica por baixo do relógio
+ * e cortada embaixo, e só reinstalar o ícone resolve (ele guarda o estilo de quando foi instalado).
+ */
+function AvisoIconeAntigo() {
+  const [mostrar, setMostrar] = useState(false);
+  useEffect(() => {
+    let fechado = false;
+    try {
+      fechado = sessionStorage.getItem("omni-aviso-icone") === "fechado";
+    } catch {
+      // sem armazenamento: o aviso volta a cada abertura
+    }
+    if (!fechado && iconeComBarraAntiga()) setMostrar(true);
+  }, []);
+  if (!mostrar) return null;
+  return (
+    <div role="alert" className="absolute inset-x-2 top-[calc(env(safe-area-inset-top)+0.5rem)] z-50 rounded-lg bg-amber-100 p-3 text-sm text-amber-950 shadow-lg">
+      <p className="font-semibold">Reinstale o Omni na Tela de Início</p>
+      <p className="mt-1">
+        Este ícone foi instalado com uma configuração antiga, e a tela fica cortada. Apague o ícone do Omni e, no Safari, toque em <b>Compartilhar</b> →{" "}
+        <b>Adicionar à Tela de Início</b>. Depois, reative as notificações.
+      </p>
+      <button
+        type="button"
+        onClick={() => {
+          setMostrar(false);
+          try {
+            sessionStorage.setItem("omni-aviso-icone", "fechado");
+          } catch {
+            // sem armazenamento: só nesta tela
+          }
+        }}
+        className="mt-2 font-medium underline"
+      >
+        Fechar
+      </button>
     </div>
   );
 }
