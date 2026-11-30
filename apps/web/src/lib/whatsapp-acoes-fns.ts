@@ -2,7 +2,7 @@ import { schema, withPerson, type Db } from "@omni/db";
 import { WhatsAppError } from "@omni/integrations/whatsapp";
 import { createServerFn } from "@tanstack/react-start";
 import { getRequest } from "@tanstack/react-start/server";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 
 import { getPool } from "../server/db.ts";
@@ -12,6 +12,7 @@ import { personIdFromRequest } from "../server/session.ts";
 import { getPonteDeAcoes, getWhatsApp } from "../server/whatsapp.ts";
 import { enviarPeloWhatsApp, MAX_ARQUIVO, TIPOS_ARQUIVO } from "../server/whatsapp-envio.ts";
 import { ErroParaTela } from "./erros.ts";
+import { montarAgenda, nomeDoAutor } from "./nomes-whatsapp.ts";
 
 /**
  * Ações nas mensagens do WhatsApp, como no WhatsApp Web (0087): reagir, apagar (para mim e para
@@ -313,6 +314,103 @@ export const mudarTemporarias = createServerFn({ method: "POST" })
       db.insert(schema.auditLog).values({ actorPersonId: personId, action: "whatsapp.temporarias", entityType: "whatsapp_chat", entityId: data.chatId, metadata: { segundos: data.segundos } }),
     );
     return { ok: true };
+  });
+
+// ---------------------------------------------------------------- enquete e dados da mensagem
+
+/** A mensagem (RLS) com a conversa e o número. */
+async function mensagemDaConversa(personId: string, chatId: string, mensagemId: string) {
+  const m = schema.whatsappMessages;
+  const [x] = await withPerson(getPool(), personId, (db) =>
+    db
+      .select({ waId: m.waId, tipo: m.kind, deMim: m.fromMe, autor: m.authorJid, detalhe: m.detail, status: m.status, em: m.sentAt })
+      .from(m)
+      .where(and(eq(m.id, mensagemId), eq(m.chatId, chatId))),
+  );
+  if (!x) throw new ErroParaTela("Mensagem não encontrada.");
+  return x;
+}
+
+/** Votar numa enquete pelo Omni (a escolha inteira; vazia tira o voto). Só o dono do número, envio real. */
+export const votarEnquete = createServerFn({ method: "POST" })
+  .validator(z.object({ chatId: z.uuid(), mensagemId: z.uuid(), opcoes: z.array(z.string().max(100)).max(12) }))
+  .handler(async ({ data }): Promise<{ ok: true }> => {
+    const personId = await pessoa();
+    const msg = await mensagemDaConversa(personId, data.chatId, data.mensagemId);
+    const e = msg.detalhe?.enquete;
+    if (msg.tipo !== "enquete" || !e) throw new ErroParaTela("Enquete não encontrada.");
+    if (!e.segredo) throw new ErroParaTela("Nesta enquete, vote pelo celular (ela chegou antes de o Omni saber votar).");
+    const opcoes = [...new Set(data.opcoes)];
+    if (opcoes.some((o) => !e.opcoes.includes(o))) throw new ErroParaTela("Escolha uma das opções da enquete.");
+    if (!e.multipla && opcoes.length > 1) throw new ErroParaTela("Esta enquete aceita uma resposta só.");
+    if (getEnv().WHATSAPP_ENVIO !== "real") throw new ErroParaTela("Neste ambiente o voto não vai ao WhatsApp (modo de ensaio).");
+    const ponte = getPonteDeAcoes();
+    const c = await withPerson(getPool(), personId, (db) => conversa(db, personId, data.chatId));
+    if (!ponte || !c.responde || !c.conectado || !c.linha) throw new ErroParaTela("Só quem responde por este número vota pelo Omni.");
+    try {
+      await ponte.votar(c.linha, { jid: c.jid, enqueteId: msg.waId, deMim: msg.deMim, autor: msg.deMim ? null : msg.autor, segredo: e.segredo, opcoes });
+    } catch (error) {
+      if (error instanceof WhatsAppError) throw new ErroParaTela("O WhatsApp não aceitou o voto agora. Tente de novo.");
+      throw error;
+    }
+    // O meu voto já na tela (o eco do WhatsApp confirma depois).
+    await getPool().query("SELECT app.whatsapp_registrar_voto($1, $2, $3, $4, true, NULL, $5, now())", [c.instancia, c.jid, c.lid, msg.waId, opcoes]);
+    return { ok: true };
+  });
+
+export type DadosDaMensagem = {
+  grupo: boolean;
+  /** Conversa com pessoa: o status que o WhatsApp mandou. */
+  status: string | null;
+  lidaPor: Array<{ nome: string; em: string }>;
+  entregueA: Array<{ nome: string; em: string | null }>;
+  /** A ponte não tem os recibos (mensagem de antes de a Evolution reiniciar). */
+  semRecibos: boolean;
+};
+
+/** "Dados da mensagem", como no WhatsApp: quem recebeu e quem leu uma mensagem minha (no grupo, cada um). */
+export const dadosDaMensagem = createServerFn({ method: "GET" })
+  .validator(z.object({ chatId: z.uuid(), mensagemId: z.uuid() }))
+  .handler(async ({ data }): Promise<DadosDaMensagem> => {
+    const personId = await pessoa();
+    const msg = await mensagemDaConversa(personId, data.chatId, data.mensagemId);
+    if (!msg.deMim) throw new ErroParaTela("Os dados de leitura são das suas mensagens.");
+    const c = await withPerson(getPool(), personId, (db) => conversa(db, personId, data.chatId));
+    if (!c.responde) throw new ErroParaTela("Só quem responde por este número vê quem leu.");
+    if (!c.grupo) return { grupo: false, status: msg.status, lidaPor: [], entregueA: [], semRecibos: false };
+    const ponte = getPonteDeAcoes();
+    let recibos: Array<{ quem: string; entregue: number | null; lida: number | null }> | null = null;
+    if (ponte && c.conectado && c.linha) {
+      try {
+        recibos = (await ponte.recibos(c.linha, [msg.waId]))[msg.waId] ?? null;
+      } catch (error) {
+        if (!(error instanceof WhatsAppError)) throw error;
+      }
+    }
+    if (!recibos) return { grupo: true, status: msg.status, lidaPor: [], entregueA: [], semRecibos: true };
+    // Nomes pela agenda do número, senão o nome de perfil que veio nas mensagens, senão o número.
+    const { agenda, perfis } = await withPerson(getPool(), personId, async (db) => {
+      const [n] = await db.select({ id: schema.whatsappNumbers.id, lida: schema.whatsappNumbers.contactsSyncedAt }).from(schema.whatsappNumbers).innerJoin(schema.whatsappChats, eq(schema.whatsappChats.numberId, schema.whatsappNumbers.id)).where(eq(schema.whatsappChats.id, data.chatId));
+      const agenda = n?.lida ? montarAgenda(await db.select().from(schema.whatsappContacts).where(eq(schema.whatsappContacts.numberId, n.id))) : null;
+      const autores = await db
+        .select({ jid: schema.whatsappMessages.authorJid, nome: sql<string | null>`max(${schema.whatsappMessages.authorName})` })
+        .from(schema.whatsappMessages)
+        .where(and(eq(schema.whatsappMessages.chatId, data.chatId), inArray(schema.whatsappMessages.authorJid, recibos!.map((r) => r.quem))))
+        .groupBy(schema.whatsappMessages.authorJid);
+      return { agenda, perfis: new Map(autores.flatMap((a) => (a.jid ? [[a.jid, a.nome] as const] : []))) };
+    });
+    const nome = (jid: string) => {
+      const n = nomeDoAutor(jid, perfis.get(jid) ?? null, agenda);
+      return n.perfil ?? n.autor ?? jid.split("@")[0]!;
+    };
+    const iso = (s: number | null) => (s ? new Date(s * 1000).toISOString() : null);
+    return {
+      grupo: true,
+      status: msg.status,
+      lidaPor: recibos.filter((r) => r.lida).sort((a, b) => b.lida! - a.lida!).map((r) => ({ nome: nome(r.quem), em: iso(r.lida)! })),
+      entregueA: recibos.filter((r) => !r.lida).sort((a, b) => (b.entregue ?? 0) - (a.entregue ?? 0)).map((r) => ({ nome: nome(r.quem), em: iso(r.entregue) })),
+      semRecibos: false,
+    };
   });
 
 /** Conversa favorita desta pessoa (filtro "Favoritas" da lista, como no WhatsApp Web; 0097). Fica no Omni. */

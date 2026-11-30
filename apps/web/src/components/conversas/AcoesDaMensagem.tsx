@@ -1,6 +1,6 @@
 import { formatarTelefone } from "@omni/core";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Sticker,
+import { Info, CheckCheck, Sticker,
   Ban,
   CheckSquare,
   ChevronDown,
@@ -29,6 +29,7 @@ import { guardarFigurinha } from "../../lib/figurinhas-fns.ts";
 import { abrirConversaNova } from "../../lib/whatsapp-aparelho-fns.ts";
 import {
   apagarMensagem,
+  dadosDaMensagem,
   editarMensagem,
   encaminharMensagens,
   favoritarMensagem,
@@ -145,6 +146,7 @@ export function MenuDaMensagem({ m, children }: { m: MensagemWhatsApp; children:
   const [pos, setPos] = useState<{ x: number; y: number } | null>(null);
   const [emojis, setEmojis] = useState(false);
   const [contato, setContato] = useState(false);
+  const [dadosAbertos, setDadosAbertos] = useState(false);
   const reagir = useReagir();
   const invalidar = useInvalidar(a?.conversa.id ?? "");
   const acao = useMutation({
@@ -186,6 +188,8 @@ export function MenuDaMensagem({ m, children }: { m: MensagemWhatsApp; children:
       : null,
     { rotulo: favorita ? "Desfavoritar" : "Favoritar", icone: favorita ? StarOff : Star, fazer: () => acao.mutate(() => favoritarMensagem({ data: { chatId: c.id, waId, favorita: !favorita, deMim: m.deMim } })) },
     { rotulo: "Selecionar", icone: CheckSquare, fazer: () => a.alternarSelecao(m) },
+    // "Dados da mensagem" (como no WhatsApp): quem recebeu e quem leu uma mensagem minha.
+    m.deMim && responde && !m.apagada && /^[0-9a-f-]{36}$/i.test(m.id) ? { rotulo: "Dados da mensagem", icone: Info, fazer: () => setDadosAbertos(true) } : null,
     // Figurinha recebida (guardada no Omni): vira uma das minhas, para mandar de novo.
     m.tipo === "figurinha" && !m.apagada && /^[0-9a-f-]{36}$/i.test(m.id)
       ? {
@@ -244,6 +248,7 @@ export function MenuDaMensagem({ m, children }: { m: MensagemWhatsApp; children:
       }}
     >
       {children}
+      {dadosAbertos && <DialogoDadosDaMensagem chatId={c.id} m={m} fechar={() => setDadosAbertos(false)} />}
       {contato && telefoneDoAutor && (
         <DialogoContato numberId={c.numero.id} telefone={telefoneDoAutor} sugestao={m.autorPerfil ?? ""} fechar={() => setContato(false)} aoSalvar={(texto) => (a.aviso(texto), invalidar())} />
       )}
@@ -558,3 +563,78 @@ function DialogoContato({ numberId, telefone, sugestao, fechar, aoSalvar }: { nu
   );
 }
 
+/** "Dados da mensagem": no grupo, quem leu e a quem foi entregue (com a hora); com pessoa, o status. */
+function DialogoDadosDaMensagem({ chatId, m, fechar }: { chatId: string; m: MensagemWhatsApp; fechar: () => void }) {
+  const q = useQuery({ queryKey: ["whatsapp", "dados-da-mensagem", m.id], queryFn: () => dadosDaMensagem({ data: { chatId, mensagemId: m.id } }), staleTime: 10_000 });
+  useEffect(() => {
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && fechar();
+    window.addEventListener("keydown", esc);
+    return () => window.removeEventListener("keydown", esc);
+  }, [fechar]);
+  const quando = (iso: string | null) =>
+    iso ? new Date(iso).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", timeZone: "America/Sao_Paulo" }) : "—";
+  const STATUS: Record<string, string> = { enviada: "Enviada", entregue: "Entregue", lida: "Lida", erro: "Não enviada" };
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={fechar}>
+      <div role="dialog" aria-modal="true" aria-labelledby="titulo-dados-msg" onClick={(e) => e.stopPropagation()} className="max-h-[85dvh] w-full max-w-sm overflow-y-auto rounded-lg bg-superficie p-5 shadow-xl">
+        <div className="mb-3 flex items-center gap-2">
+          <h2 id="titulo-dados-msg" className="flex-1 text-lg font-semibold">
+            Dados da mensagem
+          </h2>
+          <button type="button" onClick={fechar} aria-label="Fechar" className="rounded p-1 text-muted hover:text-ink">
+            <X size={18} />
+          </button>
+        </div>
+        <p className="mb-3 line-clamp-3 rounded-md bg-superficie-2 px-3 py-2 text-sm">{m.texto ?? m.arquivo ?? "Mensagem"}</p>
+        {q.isPending ? (
+          <p className="text-sm text-muted">Carregando…</p>
+        ) : q.isError ? (
+          <p className="text-sm text-vermelho">{erroDe(q.error)}</p>
+        ) : !q.data.grupo ? (
+          <p className="flex items-center gap-2 text-sm">
+            <CheckCheck size={16} aria-hidden className={q.data.status === "lida" ? "text-sky-500" : "text-muted"} /> {STATUS[q.data.status ?? "enviada"] ?? "Enviada"}
+          </p>
+        ) : q.data.semRecibos ? (
+          <p className="text-sm text-muted">Quem leu esta mensagem não está disponível: o Omni guarda isso das mensagens enviadas desde que o WhatsApp do número foi conectado pela última vez.</p>
+        ) : (
+          <div className="space-y-4 text-sm">
+            <section>
+              <h3 className="mb-1 flex items-center gap-1.5 font-medium">
+                <CheckCheck size={16} aria-hidden className="text-sky-500" /> Lida por
+              </h3>
+              {q.data.lidaPor.length ? (
+                <ul className="space-y-1">
+                  {q.data.lidaPor.map((x, i) => (
+                    <li key={`${x.nome}-${i}`} className="flex justify-between gap-2">
+                      <span className="truncate">{x.nome}</span>
+                      <span className="shrink-0 text-xs text-muted">{quando(x.em)}</span>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="text-muted">Ninguém ainda.</p>
+              )}
+            </section>
+            <section>
+              <h3 className="mb-1 flex items-center gap-1.5 font-medium">
+                <CheckCheck size={16} aria-hidden className="text-muted" /> Entregue a
+              </h3>
+              {q.data.entregueA.length ? (
+                <ul className="space-y-1">
+                  {q.data.entregueA.map((x, i) => (
+                    <li key={`${x.nome}-${i}`} className="flex justify-between gap-2">
+                      <span className="truncate">{x.nome}</span>
+                      <span className="shrink-0 text-xs text-muted">{quando(x.em)}</span>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="text-muted">{q.data.lidaPor.length ? "Todos que receberam já leram." : "Ninguém ainda."}</p>
+              )}
+            </section>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

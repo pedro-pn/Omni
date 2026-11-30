@@ -87,6 +87,7 @@ export const LIMITES_FUNCOES: Record<string, RegraDeLimite[]> = {
   salvarRespostaRapida: [{ nome: "whatsapp-conversa", max: 20, janelaMs: MIN }],
   apagarRespostaRapida: [{ nome: "whatsapp-conversa", max: 20, janelaMs: MIN }],
   catalogoDoWhatsApp: [{ nome: "whatsapp-catalogo", max: 10, janelaMs: MIN }],
+  votarEnquete: [{ nome: "whatsapp-envio", max: 30, janelaMs: MIN }],
   enviarEnqueteWhatsApp: [{ nome: "whatsapp-envio", max: 30, janelaMs: MIN }],
   enviarContatoNaConversa: [{ nome: "whatsapp-envio", max: 30, janelaMs: MIN }],
   enviarLocalizacaoWhatsApp: [{ nome: "whatsapp-envio", max: 30, janelaMs: MIN }],

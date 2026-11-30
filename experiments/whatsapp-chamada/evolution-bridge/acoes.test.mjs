@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { test } from 'node:test';
 
-import { PonteDeAcoes } from './acoes.mjs';
+import { createDecipheriv, createHash, createHmac } from 'node:crypto';
+
+import { cifrarVoto, PonteDeAcoes } from './acoes.mjs';
 
 const TOKEN = 'x'.repeat(40);
 
@@ -395,4 +397,59 @@ test('conta comercial: etiquetas, as conversas de cada uma e as respostas rápid
   await assert.rejects(p.executar({ telefone: t, acao: 'resposta-rapida', atalho: 'com espaço', mensagem: 'x' }), /dados_invalidos/);
   await assert.rejects(p.executar({ telefone: t, acao: 'criar-etiqueta', nome: 'X', cor: 20 }), /dados_invalidos/);
   await assert.rejects(p.executar({ telefone: t, acao: 'etiquetar', jid: '120363000000000001@g.us', etiqueta: 'abc', marcar: true }), /dados_invalidos/);
+});
+
+test('recibos: quem recebeu e quem leu as minhas mensagens nos grupos (memória por número)', async () => {
+  const p = new PonteDeAcoes({ token: TOKEN, escutar: false });
+  const s = sessao('5547900000001');
+  p.attach(s.sock);
+  const chave = (id) => ({ remoteJid: '120363000000000001@g.us', id, fromMe: true });
+  s.ev.emit('message-receipt.update', [
+    { key: chave('ABC123'), receipt: { userJid: '5547900000011:2@s.whatsapp.net', receiptTimestamp: 1764500000 } },
+    { key: chave('ABC123'), receipt: { userJid: '123456789012345@lid', readTimestamp: 1764500100 } },
+  ]);
+  s.ev.emit('message-receipt.update', [{ key: chave('ABC123'), receipt: { userJid: '5547900000011@s.whatsapp.net', readTimestamp: 1764500200 } }]);
+  const r = await p.executar({ telefone: '5547900000001', acao: 'recibos', ids: ['ABC123', 'NAOTEM1'] });
+  assert.deepEqual(r.recibos, {
+    ABC123: [
+      { quem: '5547900000011@s.whatsapp.net', entregue: 1764500000, lida: 1764500200 },
+      { quem: '123456789012345@lid', entregue: 1764500100, lida: 1764500100 },
+    ],
+    NAOTEM1: null,
+  });
+});
+
+test('votar: o voto cifrado decifra pelo caminho do Baileys; @lid no grupo endereçado por @lid', async () => {
+  const enviadas = [];
+  const p = new PonteDeAcoes({
+    token: TOKEN,
+    escutar: false,
+    baileys: {
+      proto: { Message: { PollVoteMessage: { encode: (m) => ({ finish: () => Buffer.from(JSON.stringify(m.selectedOptions.map((b) => b.toString('hex')))) }) } } },
+      generateWAMessageFromContent: (jid, message) => ({ key: { id: 'VOTO1', remoteJid: jid }, message }),
+    },
+  });
+  const s = sessao('5547900000001');
+  s.sock.authState.creds.me.lid = '999999999999999:7@lid';
+  s.sock.user = { id: '5547900000001:12@s.whatsapp.net' };
+  s.sock.groupMetadata = async () => ({ addressingMode: 'lid' });
+  s.sock.signalRepository = { lidMapping: { getLIDForPN: async () => '123456789012345@lid' } };
+  s.sock.relayMessage = async (jid, message, o) => enviadas.push({ jid, message, o });
+  p.attach(s.sock);
+  const segredo = Buffer.alloc(32, 9);
+  const r = await p.executar({ telefone: '5547900000001', acao: 'votar', jid: '120363000000000001@g.us', enqueteId: 'POLL1', deMim: false, autor: '5547900000011@s.whatsapp.net', segredo: segredo.toString('base64'), opcoes: ['Sim'] });
+  assert.deepEqual(r, { ok: true, votante: '999999999999999@lid', criador: '123456789012345@lid' });
+  const u = enviadas[0].message.pollUpdateMessage;
+  assert.deepEqual(u.pollCreationMessageKey, { remoteJid: '120363000000000001@g.us', fromMe: false, id: 'POLL1', participant: '123456789012345@lid' });
+  // Decifra como o decryptPollVote do Baileys.
+  const sign = Buffer.concat([Buffer.from('POLL1'), Buffer.from(r.criador), Buffer.from(r.votante), Buffer.from('Poll Vote'), Buffer.from([1])]);
+  const key0 = createHmac('sha256', Buffer.alloc(32)).update(segredo).digest();
+  const chave = createHmac('sha256', key0).update(sign).digest();
+  const d = createDecipheriv('aes-256-gcm', chave, u.vote.encIv);
+  d.setAAD(Buffer.from(`POLL1\u0000${r.votante}`));
+  d.setAuthTag(u.vote.encPayload.subarray(-16));
+  const claro = Buffer.concat([d.update(u.vote.encPayload.subarray(0, -16)), d.final()]).toString();
+  assert.deepEqual(JSON.parse(claro), [createHash('sha256').update('Sim').digest('hex')]);
+  await assert.rejects(p.executar({ telefone: '5547900000001', acao: 'votar', jid: '120363000000000001@g.us', enqueteId: 'POLL1', segredo: 'curto', opcoes: [] }), /dados_invalidos/);
+  assert.equal(typeof cifrarVoto, 'function');
 });
