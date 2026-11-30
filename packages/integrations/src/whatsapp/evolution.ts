@@ -42,6 +42,7 @@ export const telefoneDoJid = (jid: string | null | undefined) => (jid ? (jid.mat
 
 /** Destino aceito: número com DDI (só dígitos) ou JID de pessoa/grupo. */
 const DESTINO = /^(\d{10,15}|\d{8,15}@s\.whatsapp\.net|[\d-]{6,40}@g\.us)$/;
+const GRUPO = /^[\d-]{6,40}@g\.us$/;
 
 const chaveEvolution = (c: ChaveDaMensagem) => ({ remoteJid: c.remoteJid, fromMe: c.fromMe, id: c.id, ...(c.participant ? { participant: c.participant } : {}) });
 
@@ -348,4 +349,154 @@ export class EvolutionClient implements WhatsApp {
     if (!k.success) throw new WhatsAppError("Resposta inesperada da Evolution", 502);
     return { id: k.data.key.id, jid: k.data.key.remoteJid };
   }
+
+  /** Perfil de um número no WhatsApp: nome de perfil, recado, foto e, se for conta comercial, os dados dela. */
+  async perfil(instancia: string, numero: string): Promise<PerfilWhatsApp | null> {
+    if (!/^\d{8,15}$/.test(numero)) throw new WhatsAppError("Número inválido", 400, "destino_invalido");
+    const r = await this.chamar("POST", "chat/fetchProfile", instancia, { number: numero }, { timeoutMs: 12_000 });
+    if (r.status >= 400) return null;
+    const p = z
+      .object({
+        name: z.string().nullish(),
+        picture: z.string().nullish(),
+        status: z.union([z.string(), z.object({ status: z.string().nullish() }).loose()]).nullish(),
+        isBusiness: z.boolean().nullish(),
+        email: z.string().nullish(),
+        description: z.string().nullish(),
+        website: z.string().nullish(),
+      })
+      .loose()
+      .safeParse(r.dados);
+    if (!p.success) return null;
+    const recado = typeof p.data.status === "string" ? p.data.status : (p.data.status?.status ?? null);
+    return {
+      nome: p.data.name?.trim() || null,
+      foto: p.data.picture || null,
+      recado: recado?.trim() || null,
+      comercial: p.data.isBusiness ? { descricao: p.data.description?.trim() || null, email: p.data.email || null, site: p.data.website || null } : null,
+    };
+  }
+
+  // ------------------------------------------------------------ grupos (como no WhatsApp Web)
+
+  private grupoValido(jid: string) {
+    if (!GRUPO.test(jid)) throw new WhatsAppError("Grupo inválido", 400, "destino_invalido");
+  }
+
+  /** Dados do grupo com os participantes (nome, descrição, foto, quem administra, configurações). */
+  async dadosDoGrupo(instancia: string, jid: string): Promise<DadosDoGrupo | null> {
+    this.grupoValido(jid);
+    const r = await this.chamar("GET", "group/findGroupInfos", instancia, undefined, { consulta: { groupJid: jid }, timeoutMs: 12_000 });
+    if (r.status === 404) return null;
+    if (r.status !== 200) this.falha("group/findGroupInfos", r.status);
+    const g = z
+      .object({
+        subject: z.string().nullish(),
+        desc: z.string().nullish(),
+        pictureUrl: z.string().nullish(),
+        owner: z.string().nullish(),
+        creation: z.number().nullish(),
+        restrict: z.boolean().nullish(),
+        announce: z.boolean().nullish(),
+        participants: z.array(z.object({ id: z.string(), phoneNumber: z.string().nullish(), admin: z.string().nullish() }).loose()).nullish(),
+      })
+      .loose()
+      .safeParse(r.dados);
+    if (!g.success) throw new WhatsAppError("Resposta inesperada da Evolution", 502);
+    return {
+      nome: g.data.subject?.trim() || null,
+      descricao: g.data.desc?.trim() || null,
+      foto: g.data.pictureUrl || null,
+      dono: g.data.owner ?? null,
+      criadoEm: g.data.creation ? new Date(g.data.creation * 1000) : null,
+      // restrict: só admins editam os dados do grupo; announce: só admins mandam mensagem.
+      soAdminsEditam: Boolean(g.data.restrict),
+      soAdminsEnviam: Boolean(g.data.announce),
+      participantes: (g.data.participants ?? []).map((p) => ({
+        jid: p.id,
+        telefone: telefoneDoJid(p.phoneNumber ?? p.id),
+        admin: p.admin === "superadmin" ? "dono" : p.admin === "admin" ? "admin" : null,
+      })),
+    };
+  }
+
+  private async noGrupo(rota: string, metodo: "POST" | "DELETE" | "GET", instancia: string, jid: string, corpo?: unknown) {
+    this.grupoValido(jid);
+    const r = await this.chamar(metodo, rota, instancia, corpo, { consulta: { groupJid: jid }, timeoutMs: 20_000 });
+    if (r.status >= 400) this.falha(rota, r.status);
+    return r.dados;
+  }
+
+  async mudarNomeDoGrupo(instancia: string, jid: string, nome: string) {
+    if (!nome.trim() || nome.length > 100) throw new WhatsAppError("Nome inválido", 400, "texto_invalido");
+    await this.noGrupo("group/updateGroupSubject", "POST", instancia, jid, { subject: nome.trim() });
+  }
+
+  async mudarDescricaoDoGrupo(instancia: string, jid: string, descricao: string) {
+    if (descricao.length > 2048) throw new WhatsAppError("Descrição longa demais", 400, "texto_invalido");
+    await this.noGrupo("group/updateGroupDescription", "POST", instancia, jid, { description: descricao });
+  }
+
+  /** Foto do grupo (JPEG/PNG em base64; o WhatsApp recorta quadrada). */
+  async mudarFotoDoGrupo(instancia: string, jid: string, imagem: Buffer) {
+    if (!imagem.length || imagem.length > 5 * 1024 * 1024) throw new WhatsAppError("Imagem inválida", 400, "arquivo_invalido");
+    await this.noGrupo("group/updateGroupPicture", "POST", instancia, jid, { image: imagem.toString("base64") });
+  }
+
+  /** Adicionar, remover, tornar admin ou tirar de admin (números com DDI ou JIDs). */
+  async participantesDoGrupo(instancia: string, jid: string, acao: "add" | "remove" | "promote" | "demote", participantes: string[]) {
+    const validos = participantes.filter((p) => /^(\d{10,15}|\d{5,20}@(s\.whatsapp\.net|lid))$/.test(p));
+    if (!validos.length || validos.length > 50) throw new WhatsAppError("Participantes inválidos", 400, "destino_invalido");
+    await this.noGrupo("group/updateParticipant", "POST", instancia, jid, { action: acao, participants: validos });
+  }
+
+  /** Configurações: só admins editam os dados / só admins enviam mensagens. */
+  async configurarGrupo(instancia: string, jid: string, acao: "announcement" | "not_announcement" | "locked" | "unlocked") {
+    await this.noGrupo("group/updateSetting", "POST", instancia, jid, { action: acao });
+  }
+
+  async linkDoGrupo(instancia: string, jid: string, novo = false): Promise<string> {
+    const d = await this.noGrupo(novo ? "group/revokeInviteCode" : "group/inviteCode", novo ? "POST" : "GET", instancia, jid);
+    const codigo = z.object({ inviteCode: z.string().optional(), revokedInviteCode: z.string().optional() }).loose().safeParse(d);
+    const c = codigo.success ? (codigo.data.inviteCode ?? codigo.data.revokedInviteCode) : undefined;
+    if (!c || !/^[A-Za-z0-9]{10,40}$/.test(c)) throw new WhatsAppError("Resposta inesperada da Evolution", 502);
+    return `https://chat.whatsapp.com/${c}`;
+  }
+
+  async sairDoGrupo(instancia: string, jid: string) {
+    await this.noGrupo("group/leaveGroup", "DELETE", instancia, jid);
+  }
+
+  /** Cria o grupo com estes números (DDI + número); devolve o JID do grupo. */
+  async criarGrupo(instancia: string, nome: string, participantes: string[], descricao?: string): Promise<string> {
+    if (!nome.trim() || nome.length > 100) throw new WhatsAppError("Nome inválido", 400, "texto_invalido");
+    const validos = participantes.filter((p) => /^\d{10,15}$/.test(p));
+    if (!validos.length || validos.length > 256) throw new WhatsAppError("Participantes inválidos", 400, "destino_invalido");
+    const r = await this.chamar("POST", "group/create", instancia, { subject: nome.trim(), participants: validos, ...(descricao ? { description: descricao } : {}) }, { timeoutMs: 30_000 });
+    if (r.status !== 200 && r.status !== 201) this.falha("group/create", r.status);
+    const g = z.object({ id: z.string().regex(GRUPO) }).loose().safeParse(r.dados);
+    if (!g.success) throw new WhatsAppError("Resposta inesperada da Evolution", 502);
+    return g.data.id;
+  }
 }
+
+/** Dados de um grupo, como o WhatsApp Web mostra. */
+export type DadosDoGrupo = {
+  nome: string | null;
+  descricao: string | null;
+  foto: string | null;
+  dono: string | null;
+  criadoEm: Date | null;
+  soAdminsEditam: boolean;
+  soAdminsEnviam: boolean;
+  participantes: Array<{ jid: string; telefone: string | null; admin: "dono" | "admin" | null }>;
+};
+
+/** Perfil de um número no WhatsApp (o que o WhatsApp Web mostra nos dados do contato). */
+export type PerfilWhatsApp = {
+  nome: string | null;
+  foto: string | null;
+  recado: string | null;
+  comercial: { descricao: string | null; email: string | null; site: string | null } | null;
+};
+

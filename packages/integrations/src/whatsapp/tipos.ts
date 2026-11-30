@@ -1,3 +1,5 @@
+import type { DadosDoGrupo, PerfilWhatsApp } from "./evolution.ts";
+
 /**
  * WhatsApp do Omni (ADR 0004): o que as telas e o worker usam, sem saber qual
  * provedor está por trás. Hoje a Evolution (pareamento por QR code); um número
@@ -68,4 +70,16 @@ export interface WhatsApp {
   mensagens(instancia: string, filtro: { jid?: string; desde?: Date }, pagina: number, porPagina?: number): Promise<{ registros: unknown[]; paginas: number; total: number }>;
   /** Arquivo de uma mensagem com mídia (imagem, áudio, vídeo, documento). */
   midia(instancia: string, waId: string): Promise<{ conteudo: Buffer; mimetype: string; nome: string | null }>;
+  /** Perfil de um número (nome de perfil, recado, foto e dados da conta comercial). */
+  perfil(instancia: string, numero: string): Promise<PerfilWhatsApp | null>;
+  /** Grupos, como no WhatsApp Web: dados, editar, participantes, configurações, link, sair e criar. */
+  dadosDoGrupo(instancia: string, jid: string): Promise<DadosDoGrupo | null>;
+  mudarNomeDoGrupo(instancia: string, jid: string, nome: string): Promise<void>;
+  mudarDescricaoDoGrupo(instancia: string, jid: string, descricao: string): Promise<void>;
+  mudarFotoDoGrupo(instancia: string, jid: string, imagem: Buffer): Promise<void>;
+  participantesDoGrupo(instancia: string, jid: string, acao: "add" | "remove" | "promote" | "demote", participantes: string[]): Promise<void>;
+  configurarGrupo(instancia: string, jid: string, acao: "announcement" | "not_announcement" | "locked" | "unlocked"): Promise<void>;
+  linkDoGrupo(instancia: string, jid: string, novo?: boolean): Promise<string>;
+  sairDoGrupo(instancia: string, jid: string): Promise<void>;
+  criarGrupo(instancia: string, nome: string, participantes: string[], descricao?: string): Promise<string>;
 }

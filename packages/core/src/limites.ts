@@ -65,6 +65,14 @@ export const LIMITES_FUNCOES: Record<string, RegraDeLimite[]> = {
   enviarDaMinhaCaixa: [{ nome: "email-envio", max: 10, janelaMs: MIN }],
   // A tela renova o QR code a cada 5 s (12/min) enquanto o celular não lê: o limite cobre isso com folga.
   conectarMeuWhatsApp: [{ nome: "whatsapp-conectar", max: 20, janelaMs: MIN }, { nome: "whatsapp-conectar-hora", max: 300, janelaMs: HORA }],
+  // Grupos do WhatsApp (mudam o WhatsApp de verdade): editar, foto, participantes, configurar, link, sair, criar.
+  editarGrupo: [{ nome: "whatsapp-grupo", max: 20, janelaMs: MIN }],
+  fotoDoGrupo: [{ nome: "whatsapp-grupo", max: 20, janelaMs: MIN }],
+  participantesDoGrupo: [{ nome: "whatsapp-grupo", max: 20, janelaMs: MIN }, { nome: "whatsapp-grupo-participantes-hora", max: 200, janelaMs: HORA }],
+  configurarGrupo: [{ nome: "whatsapp-grupo", max: 20, janelaMs: MIN }],
+  linkDoGrupo: [{ nome: "whatsapp-grupo-link", max: 20, janelaMs: MIN }],
+  sairDoGrupo: [{ nome: "whatsapp-grupo", max: 20, janelaMs: MIN }],
+  criarGrupo: [{ nome: "whatsapp-grupo-criar", max: 5, janelaMs: MIN }, { nome: "whatsapp-grupo-criar-hora", max: 30, janelaMs: HORA }],
   // Prisma (escreve no CRM em nome de quem clicou)
   registrarNoPrisma: [{ nome: "prisma-escrita", max: 30, janelaMs: MIN }],
   registrarNoPrismaEmLote: [{ nome: "prisma-lote", max: 5, janelaMs: MIN }],

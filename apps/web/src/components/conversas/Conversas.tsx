@@ -92,6 +92,7 @@ import { acaoLida, BotaoLida, useDeslizarLados, useMenuDeContexto } from "../com
 import { AvisoNaoLidas, SetaParaBaixo, useRolagemDoChat } from "../comum/RolagemDoChat.tsx";
 import { VincularContato } from "../unica/Vincular.tsx";
 import { ImagemComPrevia } from "../comum/ImagemComPrevia.tsx";
+import { NovoGrupo, useAbrirDados } from "./DadosDaConversa.tsx";
 import { PreviaDoLink, primeiroLink, TextoComLinks } from "./Links.tsx";
 import { horaSP, quandoCurto, separadorDoDia } from "../../lib/datas-sp.ts";
 import { fixarConversa, salvarContatoWhatsApp } from "../../lib/whatsapp-acoes-fns.ts";
@@ -272,6 +273,7 @@ export function AvisoConversas() {
 /** Topo da lista: andamento da cópia do histórico para este aparelho e "Nova conversa". */
 function BarraDoWhatsApp({ numero, onSelecionar }: { numero: MeuWhatsApp["numero"]; onSelecionar: (id: string) => void }) {
   const [nova, setNova] = useState(false);
+  const [novoGrupo, setNovoGrupo] = useState(false);
   const p = useProgressoDoHistorico();
   if (!numero || numero.status === "removido" || numero.status === "criado") return null;
   const deste = p.numberId === numero.id;
@@ -300,11 +302,31 @@ function BarraDoWhatsApp({ numero, onSelecionar }: { numero: MeuWhatsApp["numero
         >
           <MessageSquarePlus size={16} aria-hidden /> Nova conversa
         </button>
+        <button
+          type="button"
+          onClick={() => setNovoGrupo(true)}
+          disabled={numero.status !== "conectado"}
+          title={numero.status === "conectado" ? "Criar um grupo pelo meu WhatsApp" : "Conecte o seu WhatsApp primeiro"}
+          aria-label="Novo grupo"
+          className="flex shrink-0 items-center justify-center rounded-md border border-linha p-1.5 hover:bg-superficie-2 disabled:opacity-50"
+        >
+          <Users size={16} aria-hidden />
+        </button>
       </div>
       {pct !== null && p.fase === "baixando" && (
         <div className="h-0.5 bg-superficie-2" aria-hidden>
           <div className="h-full bg-floresta transition-[width]" style={{ width: `${pct}%` }} />
         </div>
+      )}
+      {novoGrupo && (
+        <NovoGrupo
+          numberId={numero.id}
+          fechar={() => setNovoGrupo(false)}
+          onCriado={(id) => {
+            setNovoGrupo(false);
+            onSelecionar(id);
+          }}
+        />
       )}
       {nova && (
         <NovaConversa
@@ -1003,6 +1025,7 @@ export function PainelConversa({
   contato?: { id: string | null; enderecos: string[]; onAbrirEmail: (graphId: string) => void; onEscreverEmail: (para: string) => void };
 }) {
   const concluir = useConcluirConversa();
+  const abrirDados = useAbrirDados();
   const fundo = useFundoDaConversa(conversa.id);
   // Ligações com o contato (conversa com pessoa, com número): aba à parte.
   const temLigacoes = !conversa.grupo && Boolean(conversa.telefone);
@@ -1129,15 +1152,29 @@ export function PainelConversa({
         >
           <ArrowLeft size={20} />
         </button>
-        <FotoConversa c={conversa} tamanho="size-10" />
+        {/* Como no WhatsApp Web: tocar na foto ou no nome abre os dados da conversa ao lado. */}
+        <button
+          type="button"
+          onClick={abrirDados ?? undefined}
+          disabled={!abrirDados}
+          aria-label={conversa.grupo ? "Dados do grupo" : "Dados do contato"}
+          className="shrink-0 rounded-full disabled:cursor-default"
+        >
+          <FotoConversa c={conversa} tamanho="size-10" />
+        </button>
         <div className="min-w-0">
-          <NomeDaConversa conversa={conversa} />
-          <p className="truncate text-sm text-muted">
+          <NomeDaConversa conversa={conversa} onAbrir={abrirDados ?? undefined} />
+          <button
+            type="button"
+            onClick={abrirDados ?? undefined}
+            disabled={!abrirDados}
+            className="block max-w-full truncate text-left text-sm text-muted disabled:cursor-default"
+          >
             {conversa.grupo
               ? "Grupo"
               : (formatarTelefone(conversa.telefone) ?? "Contato")}{" "}
             · WhatsApp · {conversa.numero.rotulo}
-          </p>
+          </button>
         </div>
         <div className="ml-auto">
           <EscolherFundo chatId={conversa.id} />
@@ -1875,7 +1912,7 @@ export function ConectarWhatsApp({ onFechar, automatico = false }: { onFechar?: 
 }
 
 /** Nome no cabeçalho; em conversa com pessoa, o dono do número pode dar ou trocar o nome (0057). */
-function NomeDaConversa({ conversa }: { conversa: ConversaResumo }) {
+function NomeDaConversa({ conversa, onAbrir }: { conversa: ConversaResumo; /** Tocar no nome abre os dados da conversa. */ onAbrir?: () => void }) {
   const qc = useQueryClient();
   const [editando, setEditando] = useState(false);
   const [aviso, setAviso] = useState<string | null>(null);
@@ -1895,7 +1932,13 @@ function NomeDaConversa({ conversa }: { conversa: ConversaResumo }) {
     return (
       <div className="min-w-0">
         <h2 className="flex min-w-0 items-center gap-1.5 font-semibold">
-          <span className="truncate">{conversa.nome}</span>
+          {onAbrir ? (
+            <button type="button" onClick={onAbrir} title={conversa.grupo ? "Dados do grupo" : "Dados do contato"} className="truncate text-left">
+              {conversa.nome}
+            </button>
+          ) : (
+            <span className="truncate">{conversa.nome}</span>
+          )}
           {!conversa.salvo && conversa.perfil && <span className="truncate text-xs font-normal text-muted">~ {conversa.perfil}</span>}
           {!conversa.grupo && conversa.podeResponder && (conversa.salvo || !conversa.telefone) && (
             <button
