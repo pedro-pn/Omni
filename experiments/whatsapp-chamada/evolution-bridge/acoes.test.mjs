@@ -453,3 +453,23 @@ test('votar: o voto cifrado decifra pelo caminho do Baileys; @lid no grupo ender
   await assert.rejects(p.executar({ telefone: '5547900000001', acao: 'votar', jid: '120363000000000001@g.us', enqueteId: 'POLL1', segredo: 'curto', opcoes: [] }), /dados_invalidos/);
   assert.equal(typeof cifrarVoto, 'function');
 });
+
+test('status: posta em lotes de 10 com o mesmo id (a mídia sobe uma vez); "visto" no status de um contato', async () => {
+  const p = new PonteDeAcoes({ token: TOKEN, escutar: false });
+  const s = sessao('5547900000001');
+  const relays = [];
+  s.sock.relayMessage = async (jid, message, o) => relays.push({ jid, message, o });
+  p.attach(s.sock);
+  const t = '5547900000001';
+  const contatos = Array.from({ length: 23 }, (_, i) => `55479000${String(i).padStart(5, '0')}@s.whatsapp.net`);
+  const r = await p.executar({ telefone: t, acao: 'status', texto: 'Obra concluída!', fundo: '#30503a', fonte: 2, contatos: [...contatos, 'x@broadcast', contatos[0]] });
+  assert.deepEqual(r, { id: 'NOVA1', contatos: 23 });
+  const [envio] = s.chamadas.filter((c) => c[0] === 'send');
+  assert.deepEqual(envio.slice(0, 3), ['send', 'status@broadcast', { text: 'Obra concluída!' }]);
+  assert.deepEqual(envio[3], { backgroundColor: '#30503a', font: 2, statusJidList: contatos.slice(0, 10) });
+  assert.deepEqual(relays.map((x) => [x.jid, x.o.messageId, x.o.statusJidList.length]), [['status@broadcast', 'NOVA1', 10], ['status@broadcast', 'NOVA1', 3]]);
+  await assert.rejects(p.executar({ telefone: t, acao: 'status', texto: 'oi', contatos: [] }), /sem_contatos/);
+  // Visto: a chave do status leva quem postou.
+  await p.executar({ telefone: t, acao: 'ler', jid: 'status@broadcast', mensagens: [{ id: 'STA1', participante: '5547900000077@s.whatsapp.net' }, { id: 'STA2' }] });
+  assert.deepEqual(s.chamadas.at(-1), ['ler', [{ remoteJid: 'status@broadcast', id: 'STA1', fromMe: false, participant: '5547900000077@s.whatsapp.net' }]]);
+});

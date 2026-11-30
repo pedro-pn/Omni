@@ -1687,6 +1687,26 @@ export const whatsappMessageFlags = pgTable(
 );
 
 /** Conversas fixadas no topo da lista de cada pessoa (até 3). */
+/** Status do WhatsApp (dos contatos e os meus), por 24 h, só do dono do número (0101). */
+export const whatsappStatuses = pgTable(
+  "whatsapp_statuses",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    numberId: uuid("number_id").notNull().references(() => whatsappNumbers.id, { onDelete: "cascade" }),
+    waId: text("wa_id").notNull(),
+    fromMe: boolean("from_me").notNull(),
+    authorJid: text("author_jid"),
+    authorName: text("author_name"),
+    kind: text("kind", { enum: ["texto", "imagem", "video", "audio", "outro"] }).notNull(),
+    body: text("body"),
+    background: text("background"),
+    postedAt: timestamp("posted_at", { withTimezone: true }).notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    seenAt: timestamp("seen_at", { withTimezone: true }),
+  },
+  (t) => [unique().on(t.numberId, t.waId)],
+);
+
 /** Transcrição de mensagem de voz, quando alguém pede (0100). */
 export const whatsappTranscriptions = pgTable("whatsapp_transcriptions", {
   messageId: uuid("message_id").primaryKey().references(() => whatsappMessages.id, { onDelete: "cascade" }),

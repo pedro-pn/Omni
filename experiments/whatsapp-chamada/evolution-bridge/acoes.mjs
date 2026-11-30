@@ -448,13 +448,15 @@ export class PonteDeAcoes {
         return { ok: true };
       }
       case 'ler': {
-        // Confirmação de leitura (✓✓ azul), como o WhatsApp Web ao abrir a conversa. O Baileys lê a
-        // privacidade da conta: sem confirmação de leitura, só os meus aparelhos ficam sabendo.
-        if (!PESSOA.test(jid) && !GRUPO.test(jid)) throw Object.assign(new Error('dados_invalidos'), { status: 400 });
+        // Confirmação de leitura (✓✓ azul), como o WhatsApp Web ao abrir a conversa (e "visto" no
+        // status de um contato). O Baileys lê a privacidade da conta: sem confirmação de leitura,
+        // só os meus aparelhos ficam sabendo.
+        const status = jid === 'status@broadcast';
+        if (!PESSOA.test(jid) && !GRUPO.test(jid) && !status) throw Object.assign(new Error('dados_invalidos'), { status: 400 });
         const lista = Array.isArray(corpo.mensagens) ? corpo.mensagens.slice(0, 100) : [];
         const chaves = lista
-          .filter((m) => ID.test(String(m?.id ?? '')))
-          .map((m) => ({ remoteJid: jid, id: m.id, fromMe: false, ...(GRUPO.test(jid) && PESSOA.test(String(m.participante ?? '')) ? { participant: m.participante } : {}) }));
+          .filter((m) => ID.test(String(m?.id ?? '')) && (!status || PESSOA.test(String(m.participante ?? ''))))
+          .map((m) => ({ remoteJid: jid, id: m.id, fromMe: false, ...((GRUPO.test(jid) || status) && PESSOA.test(String(m.participante ?? '')) ? { participant: m.participante } : {}) }));
         if (!chaves.length) throw Object.assign(new Error('dados_invalidos'), { status: 400 });
         await l.sock.readMessages(chaves);
         return { ok: true, lidas: chaves.length };
@@ -539,6 +541,33 @@ export class PonteDeAcoes {
         const r = await l.sock.sendMessage(jid, conteudo, { ephemeralExpiration: exp, ...(quoted ? { quoted } : {}) });
         if (!r?.key?.id) throw Object.assign(new Error('falhou'), { status: 502 });
         return { id: r.key.id, jid: r.key.remoteJid };
+      }
+      case 'status': {
+        // Postar no meu status, só para os contatos da lista (a agenda: "Meus contatos"), em lotes
+        // de 10 com o mesmo id, como a Evolution; a mídia sobe uma vez (os outros lotes reusam).
+        const contatos = Array.isArray(corpo.contatos) ? [...new Set(corpo.contatos.filter((j) => typeof j === 'string' && PESSOA.test(j)))].slice(0, 5000) : [];
+        if (!contatos.length) throw Object.assign(new Error('sem_contatos'), { status: 400 });
+        const texto = typeof corpo.texto === 'string' ? corpo.texto.trim().slice(0, 700) : '';
+        const a = corpo.arquivo;
+        let conteudo;
+        const opcoes = {};
+        if (a) {
+          const dados = Buffer.from(String(a.base64 ?? ''), 'base64');
+          const mimetype = String(a.mimetype ?? '').slice(0, 100);
+          if (!dados.length || dados.length > 16 * 1024 * 1024 || !['imagem', 'video'].includes(a.tipo)) throw Object.assign(new Error('dados_invalidos'), { status: 400 });
+          conteudo = a.tipo === 'imagem' ? { image: dados, mimetype, caption: texto || undefined } : { video: dados, mimetype, caption: texto || undefined };
+        } else if (texto) {
+          conteudo = { text: texto };
+          if (/^#[0-9a-f]{6}$/i.test(String(corpo.fundo ?? ''))) opcoes.backgroundColor = corpo.fundo;
+          if (Number.isInteger(corpo.fonte) && corpo.fonte >= 0 && corpo.fonte <= 9) opcoes.font = corpo.fonte;
+        } else throw Object.assign(new Error('dados_invalidos'), { status: 400 });
+        const lotes = [];
+        for (let i = 0; i < contatos.length; i += 10) lotes.push(contatos.slice(i, i + 10));
+        const primeira = await l.sock.sendMessage('status@broadcast', conteudo, { ...opcoes, statusJidList: lotes[0] });
+        const id = primeira?.key?.id;
+        if (!id) throw Object.assign(new Error('falhou'), { status: 502 });
+        await Promise.allSettled(lotes.slice(1).map((lote) => l.sock.relayMessage('status@broadcast', primeira.message, { messageId: id, statusJidList: lote })));
+        return { id, contatos: contatos.length };
       }
       case 'recibos': {
         // Quem recebeu e quem leu (segundos desde 1970) cada uma das minhas mensagens pedidas.

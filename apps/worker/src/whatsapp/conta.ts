@@ -73,8 +73,8 @@ export async function lerContas(db: Db, ponte: PonteDaConta): Promise<ResultadoC
   return r;
 }
 
-/** Apaga as mensagens temporárias vencidas (job whatsapp-temporarias, 10 min). */
-export async function apagarTemporariasVencidas(db: Db): Promise<{ apagadas: number }> {
+/** Apaga as mensagens temporárias vencidas e os status de mais de 24 h (job whatsapp-temporarias, 10 min). */
+export async function apagarTemporariasVencidas(db: Db): Promise<{ apagadas: number; status: number }> {
   let apagadas = 0;
   // Em lotes de até 5.000 (a função limita), até acabar.
   for (let i = 0; i < 20; i += 1) {
@@ -83,5 +83,6 @@ export async function apagarTemporariasVencidas(db: Db): Promise<{ apagadas: num
     apagadas += n;
     if (n < 5000) break;
   }
-  return { apagadas };
+  const [st] = (await db.execute<{ n: number }>(sql`SELECT app.whatsapp_apagar_status_vencidos() AS n`)).rows;
+  return { apagadas, status: Number(st?.n ?? 0) };
 }
