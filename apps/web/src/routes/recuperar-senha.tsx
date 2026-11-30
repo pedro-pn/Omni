@@ -24,7 +24,7 @@ function RecuperarSenha() {
   const [pronta, setPronta] = useState(false);
   useEffect(() => setPronta(true), []);
   return (
-    <main className="flex min-h-screen items-center justify-center bg-floresta px-4 py-10">
+    <main className="flex min-h-full items-center justify-center bg-floresta px-4 py-10">
       <div className="w-full max-w-sm">
         <img src="/marca/filtrovali-logo-horizontal-white.png" alt="Filtrovali" className="mx-auto mb-8 h-12 w-auto" />
         <div className="rounded-lg bg-superficie p-6 shadow-sm">

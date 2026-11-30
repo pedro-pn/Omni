@@ -147,6 +147,19 @@ body {
   }
 }
 
+/* App instalado (tela inicial do iPhone, barra de status translúcida): o conteúdo começa abaixo do
+   relógio e o que fica atrás dele (e o que aparece ao esticar a página) é o verde da marca, não o
+   cinza do fundo. A tela principal (AppShell) é fixa e cuida das próprias margens. */
+@media (display-mode: standalone) {
+  html {
+    background: var(--floresta);
+  }
+  body {
+    padding-top: env(safe-area-inset-top);
+    background-clip: content-box;
+  }
+}
+
 /* Tela principal (AppShell): a página não rola, só as colunas. */
 html.tela-unica,
 html.tela-unica body {

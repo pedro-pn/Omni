@@ -31,7 +31,7 @@ function MinhaSenha() {
   useEffect(() => setPronta(true), []);
   const conta = useQuery({ queryKey: ["conta-interna"], queryFn: () => minhaContaInterna() });
   return (
-    <main className="min-h-screen bg-fundo px-4 py-8">
+    <main className="min-h-full bg-fundo px-4 py-8">
       <div className="mx-auto max-w-lg space-y-6">
         <a href={caminhoDeVolta(volta)} className="text-sm font-medium text-floresta-texto hover:underline">
           ← Voltar ao Omni

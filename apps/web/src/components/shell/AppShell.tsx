@@ -365,7 +365,9 @@ export function AppShell({ me }: { me: Me }) {
   // relative + overflow-hidden: nada posicionado lá dentro (ex.: rótulo sr-only no fim de um
   // painel comprido) pode aumentar a página e criar uma rolagem da página inteira.
   return (
-    <div className="relative grid h-dvh overflow-hidden grid-cols-[minmax(0,1fr)] grid-rows-[1fr_auto] md:grid-cols-[64px_340px_minmax(0,1fr)] md:grid-rows-1 xl:grid-cols-[64px_340px_minmax(0,1fr)_370px]">
+    // Fixa na janela inteira (no app instalado do iPhone, 100dvh vinha mais curto que a tela e sobrava
+    // uma faixa embaixo), com as áreas seguras: o relógio em cima (faixa verde) e as laterais deitado.
+    <div className="fixed inset-0 grid overflow-hidden bg-floresta pt-[env(safe-area-inset-top)] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] grid-cols-[minmax(0,1fr)] grid-rows-[1fr_auto] md:grid-cols-[64px_340px_minmax(0,1fr)] md:grid-rows-1 xl:grid-cols-[64px_340px_minmax(0,1fr)_370px]">
       {/* Trilho */}
       <nav
         aria-label="Navegação principal"
