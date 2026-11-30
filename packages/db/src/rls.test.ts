@@ -16,6 +16,7 @@ import {
   personProfiles,
   prismaCredentials,
   syncRuns,
+  whatsappChatFavorites,
   whatsappFigurinhas,
 } from "./schema.ts";
 import { login, logout, resolveSession } from "./sessions.ts";
@@ -414,6 +415,35 @@ describe.skipIf(!available)("RLS e sessões", () => {
       } finally {
         await ouvinte.end();
       }
+    });
+  });
+
+  describe("conversas favoritas e detalhe da mensagem (0097)", () => {
+    it("favorita só a própria pessoa e só conversa que ela vê; o detalhe entra com a mensagem", async () => {
+      const instancia = `omni-${randomUUID().replaceAll("-", "").slice(0, 10)}`;
+      const numero = (await owner.query<{ id: string }>("insert into whatsapp_numbers(instance_name,label,purpose,owner_person_id,status) values($1,'Linha favoritas','outro',$2,'conectado') returning id", [instancia, commonId])).rows[0]!.id;
+      const grupo = `120363${Date.now()}@g.us`;
+      const chat = (await owner.query<{ id: string }>("insert into whatsapp_chats(number_id,jid,is_group,name) values($1,$2,true,'Grupo de teste') returning id", [numero, grupo])).rows[0]!.id;
+      await withPerson(app, commonId, (db) => db.insert(whatsappChatFavorites).values({ personId: commonId, chatId: chat }));
+      // O admin não vê o WhatsApp dos outros (0054): nem favorita a conversa, nem vê a favorita.
+      await expectDbError(withPerson(app, adminId, (db) => db.insert(whatsappChatFavorites).values({ personId: adminId, chatId: chat })), /row-level security/);
+      expect(await withPerson(app, adminId, (db) => db.select().from(whatsappChatFavorites).where(eq(whatsappChatFavorites.chatId, chat)))).toHaveLength(0);
+      const dados = await withPerson(app, commonId, (db) => db.execute<{ d: { whatsapp_conversas_favoritas: Array<{ conversa: string }> } }>(sql`select app.meus_dados() as d`));
+      expect(dados.rows[0]!.d.whatsapp_conversas_favoritas.map((f) => f.conversa)).toContain(chat);
+      // Mensagem com detalhe: guarda e a prévia diz o que é (visualização única não mostra o conteúdo).
+      const registrar = (id: string, tipo: string, detalhe: unknown) =>
+        app.query("select app.whatsapp_registrar_mensagem($1,$2,null,true,null,$3,false,'5547900000011@s.whatsapp.net','Ana',$4,null,null,now(),null,null,null,false,'{}',$5)", [instancia, grupo, id, tipo, JSON.stringify(detalhe)]);
+      await registrar("LOC1", "localizacao", { localizacao: { lat: -26.9, lng: -48.66, nome: null, endereco: null } });
+      await registrar("VU1", "imagem", { visualizacaoUnica: true });
+      const linhas = await owner.query<{ wa_id: string; detail: unknown }>("select wa_id, detail from whatsapp_messages where chat_id = $1 order by wa_id", [chat]);
+      expect(linhas.rows).toEqual([
+        { wa_id: "LOC1", detail: { localizacao: { lat: -26.9, lng: -48.66, nome: null, endereco: null } } },
+        { wa_id: "VU1", detail: { visualizacaoUnica: true } },
+      ]);
+      expect((await owner.query("select last_preview from whatsapp_chats where id = $1", [chat])).rows[0].last_preview).toBe("[visualização única]");
+      // Detalhe que não é objeto (ou grande demais) não entra.
+      await registrar("X1", "texto", ["lista"]);
+      expect((await owner.query("select detail from whatsapp_messages where chat_id = $1 and wa_id = 'X1'", [chat])).rows[0].detail).toBeNull();
     });
   });
 

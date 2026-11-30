@@ -3,6 +3,7 @@ import { Plus, Sticker, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import { apagarFigurinha, enviarFigurinha, guardarFigurinha, minhasFigurinhas } from "../../lib/figurinhas-fns.ts";
+import { ouvirAtalho } from "../../lib/whatsapp-tela.ts";
 import { Carregando } from "../comum/Carregando.tsx";
 
 /**
@@ -44,9 +45,10 @@ async function paraFigurinha(arquivo: File): Promise<string> {
   }
 }
 
-export function BotaoFigurinhas({ chatId }: { chatId: string }) {
+export function BotaoFigurinhas({ chatId, comAtalho = false }: { chatId: string; /** Abre com Ctrl+Alt+S (a caixa da conversa). */ comAtalho?: boolean }) {
   const qc = useQueryClient();
   const [aberto, setAberto] = useState(false);
+  useEffect(() => (comAtalho ? ouvirAtalho((a) => a === "figurinhas" && setAberto((x) => !x)) : undefined), [comAtalho]);
   const [aba, setAba] = useState<"minhas" | "recentes" | "celular">("minhas");
   const caixa = useRef<HTMLDivElement>(null);
   const arquivo = useRef<HTMLInputElement>(null);

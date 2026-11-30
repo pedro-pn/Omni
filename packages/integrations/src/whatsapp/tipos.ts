@@ -40,7 +40,7 @@ export interface WhatsApp {
   /** Apaga o número do provedor. */
   remover(instancia: string): Promise<void>;
   /** Envia texto para uma pessoa (número com DDI) ou grupo (JID); com `citada`, como resposta a ela. */
-  enviarTexto(instancia: string, para: string, texto: string, opcoes?: { citada?: ChaveDaMensagem & { texto?: string | null }; /** JIDs marcados com @ (grupo). */ mencoes?: string[] }): Promise<{ id: string; jid: string }>;
+  enviarTexto(instancia: string, para: string, texto: string, opcoes?: { citada?: ChaveDaMensagem & { texto?: string | null }; /** JIDs marcados com @ (grupo). */ mencoes?: string[]; /** "@todos": marca todo o grupo. */ mencionarTodos?: boolean }): Promise<{ id: string; jid: string }>;
   /** Reage a uma mensagem (emoji vazio tira a reação). */
   reagir(instancia: string, chave: ChaveDaMensagem, emoji: string): Promise<void>;
   /** Apaga para todos (só mensagem minha). */

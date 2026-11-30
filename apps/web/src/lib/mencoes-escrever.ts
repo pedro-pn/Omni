@@ -5,6 +5,9 @@
  */
 
 export type ParaMarcar = { jid: string; nome: string; perfil?: string | null; telefone?: string | null };
+
+/** "@todos": marca todo o grupo (o WhatsApp avisa cada participante). */
+export const TODOS: ParaMarcar = { jid: "todos", nome: "todos", perfil: "marcar todo o grupo" };
 export type MencaoEscrita = { rotulo: string; jid: string };
 
 const semAcento = (t: string) => t.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
@@ -44,15 +47,16 @@ export function inserirMencao(texto: string, cursor: number, nome: string): { te
   return { texto: novo, cursor: inicio + rotulo.length + 1, rotulo };
 }
 
-/** O texto que vai ao WhatsApp ("@Nome" → "@<número>") e os JIDs de quem continua marcado. */
-export function textoParaEnviar(texto: string, mencoes: MencaoEscrita[]): { texto: string; jids: string[] } {
+/** O texto que vai ao WhatsApp ("@Nome" → "@<número>"), os JIDs de quem continua marcado e se marca todos. */
+export function textoParaEnviar(texto: string, mencoes: MencaoEscrita[]): { texto: string; jids: string[]; todos: boolean } {
   let final = texto;
   const jids: string[] = [];
+  const todos = mencoes.some((m) => m.jid === TODOS.jid && /(^|\s)@todos(?![\p{L}\d])/u.test(texto));
   // Os rótulos mais longos antes ("@Ana Paula" antes de "@Ana").
   for (const m of [...mencoes].sort((a, b) => b.rotulo.length - a.rotulo.length)) {
-    if (!final.includes(m.rotulo)) continue;
+    if (m.jid === TODOS.jid || !final.includes(m.rotulo)) continue;
     final = final.split(m.rotulo).join(`@${m.jid.split("@")[0]}`);
     if (!jids.includes(m.jid)) jids.push(m.jid);
   }
-  return { texto: final, jids };
+  return { texto: final, jids, todos };
 }

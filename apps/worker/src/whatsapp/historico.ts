@@ -58,6 +58,7 @@ export async function guardarMensagens(db: Db, numberId: string, mensagens: Mens
             fileName: m.arquivo?.slice(0, 255) ?? null,
             sentAt: m.em,
             status: m.deMim ? ("enviada" as const) : null,
+            detail: m.detalhe ?? null,
           })),
         )
         .onConflictDoNothing({ target: [schema.whatsappMessages.chatId, schema.whatsappMessages.waId] })

@@ -59,3 +59,7 @@ vencido em `arquivos_para_apagar`, na mesma transação, e o job `retencao` apag
 ## Figurinhas (0095)
 
 As figurinhas que a pessoa cria ou guarda no Omni (`whatsapp_figurinhas`, até 1 MB cada, só ela vê) saem 2 anos depois da desativação da pessoa, como as tarefas pessoais (`app.aplicar_retencao`, chave `figurinhas`). Em "Baixar meus dados" entram só os dados de cada uma (id, tipo, tamanho, data), sem a imagem.
+
+## Detalhe das mensagens e conversas favoritas (0097)
+
+`whatsapp_messages.detail` (localização, cartão de contato, GIF, visualização única) é parte da mensagem: mesmo acesso e mesmo prazo dela (5 anos), sai junto com a linha. `whatsapp_chat_favorites` (conversas favoritas de cada pessoa) sai com a conversa ou com a pessoa (cascata) e entra em "Baixar meus dados".

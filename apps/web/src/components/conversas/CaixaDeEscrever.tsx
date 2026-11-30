@@ -3,7 +3,7 @@ import { FileText, Mic, Paperclip, Send, Trash2, X } from "lucide-react";
 import { useEffect, useRef, useState, type DragEvent, type FormEvent, type MutableRefObject } from "react";
 
 import { enviarMensagemWhatsApp, modoEnvioWhatsApp, type ConversaResumo, type MensagemWhatsApp } from "../../lib/conversas-fns.ts";
-import { consultaDeMencao, filtrarParaMarcar, inserirMencao, textoParaEnviar, type MencaoEscrita, type ParaMarcar } from "../../lib/mencoes-escrever.ts";
+import { consultaDeMencao, filtrarParaMarcar, inserirMencao, textoParaEnviar, TODOS, type MencaoEscrita, type ParaMarcar } from "../../lib/mencoes-escrever.ts";
 import { guardarRascunho, lerRascunho } from "../../lib/rascunhos.ts";
 import { dadosDaConversa } from "../../lib/whatsapp-grupos-fns.ts";
 import { RespondendoA } from "./AcoesDaMensagem.tsx";
@@ -134,7 +134,8 @@ export function CaixaDeEscrever({
   const paraMarcar: ParaMarcar[] = aoVivo.length
     ? aoVivo.filter((p) => !p.eu).map((p) => ({ jid: p.jid, nome: p.nome, perfil: p.perfil, telefone: p.telefone }))
     : conhecidos;
-  const sugestoes = consulta !== null ? filtrarParaMarcar(paraMarcar, consulta) : [];
+  const sugestoes =
+    consulta !== null ? [...(TODOS.nome.startsWith(consulta.toLowerCase()) ? [TODOS] : []), ...filtrarParaMarcar(paraMarcar, consulta)].slice(0, 8) : [];
   const conferirMencao = (t: string, cursor: number) => {
     if (!conversa.grupo) return;
     const c = consultaDeMencao(t.slice(0, cursor));
@@ -230,7 +231,19 @@ export function CaixaDeEscrever({
             chatId: conversa.id,
             texto: final.texto,
             ...(final.jids.length ? { mencoes: final.jids } : {}),
-            ...(citada?.waId ? { citada: { waId: citada.waId, deMim: citada.deMim, autorId: citada.autorId ?? null, texto: citada.texto } } : {}),
+            ...(final.todos ? { mencionarTodos: true } : {}),
+            ...(citada?.waId
+              ? {
+                  citada: {
+                    waId: citada.waId,
+                    deMim: citada.deMim,
+                    autorId: citada.autorId ?? null,
+                    texto: citada.texto,
+                    // Responder em particular: a citada é do grupo.
+                    ...(citada.deOutraConversa ? { jid: citada.deOutraConversa.jid } : {}),
+                  },
+                }
+              : {}),
           },
         });
       }
@@ -332,8 +345,8 @@ export function CaixaDeEscrever({
               )}
             </ul>
           )}
-          <BotaoEmojis aoEscolher={inserirEmoji} />
-          <BotaoFigurinhas chatId={conversa.id} />
+          <BotaoEmojis aoEscolher={inserirEmoji} comAtalho />
+          <BotaoFigurinhas chatId={conversa.id} comAtalho />
           <input
             ref={seletor}
             type="file"

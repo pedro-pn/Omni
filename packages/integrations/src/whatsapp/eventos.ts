@@ -11,6 +11,14 @@ import { INSTANCIA_VALIDA, telefoneDoJid } from "./evolution.ts";
 
 export type TipoMensagemWhatsApp = "texto" | "imagem" | "video" | "audio" | "documento" | "figurinha" | "localizacao" | "contato" | "outro";
 export type StatusMensagemWhatsApp = "enviada" | "entregue" | "lida" | "erro";
+/** O que a mensagem traz além do texto, para mostrar como o WhatsApp (0097). */
+export type DetalheDaMensagemWhatsApp = {
+  localizacao?: { lat: number; lng: number; nome: string | null; endereco: string | null; aoVivo?: boolean };
+  contatos?: Array<{ nome: string; telefones: string[] }>;
+  gif?: true;
+  /** O WhatsApp só abre no celular (também no WhatsApp Web): o Omni mostra o aviso, sem o conteúdo. */
+  visualizacaoUnica?: true;
+};
 /** Presença de alguém na conversa, como o WhatsApp mostra (digitando, gravando áudio, online, visto por último). */
 export type PresencaWhatsApp = "digitando" | "gravando" | "online" | "offline" | "pausado";
 
@@ -38,6 +46,8 @@ export type EventoWhatsApp =
       encaminhada?: boolean;
       /** Quem foi marcado (contextInfo.mentionedJid): o texto traz "@<número>" desses JIDs. */
       mencoes?: string[];
+      /** Localização, contato, GIF, visualização única. */
+      detalhe?: DetalheDaMensagemWhatsApp | null;
     }
   /** Reação a uma mensagem (emoji vazio = tirou). */
   | { tipo: "reacao"; instancia: string; chatJid: string; lid: string | null; alvoId: string; deMim: boolean; autorJid: string | null; autorNome: string | null; emoji: string; em: Date }
@@ -87,6 +97,7 @@ function desembrulhar(m: Record<string, unknown>): Record<string, unknown> {
       o(m.ephemeralMessage).message ??
       o(m.viewOnceMessage).message ??
       o(m.viewOnceMessageV2).message ??
+      o(m.viewOnceMessageV2Extension).message ??
       o(m.documentWithCaptionMessage).message ??
       // Foto/vídeo de um álbum: chega embrulhada na mensagem "filha" do álbum.
       o(m.associatedChildMessage).message;
@@ -133,6 +144,49 @@ export function conteudoDaMensagem(bruta: Record<string, unknown>): { conteudo: 
   return { conteudo: "outro", texto: null, arquivo: null };
 }
 
+/** Telefones de um vCard (o "waid" do WhatsApp quando vem; senão os dígitos do número). */
+export function telefonesDoVcard(vcard: string | null): string[] {
+  if (!vcard) return [];
+  const tels = vcard
+    .split(/\r?\n/)
+    .filter((l) => /^(item\d+\.)?TEL[;:]/i.test(l))
+    .map((l) => /waid=(\d{8,15})/i.exec(l)?.[1] ?? l.slice(l.lastIndexOf(":") + 1).replace(/\D/g, ""))
+    .filter((t) => t.length >= 8 && t.length <= 15);
+  return [...new Set(tels)].slice(0, 5);
+}
+
+function nomeDoVcard(vcard: string | null): string | null {
+  const fn = vcard?.split(/\r?\n/).find((l) => /^FN[;:]/i.test(l));
+  return fn ? s(fn.slice(fn.indexOf(":") + 1).trim(), 120) : null;
+}
+
+/** Localização, contato, GIF e visualização única (null para mensagem sem nada disso). */
+export function detalheDaMensagem(bruta: Record<string, unknown>): DetalheDaMensagemWhatsApp | null {
+  const d: DetalheDaMensagemWhatsApp = {};
+  // Visualização única: o invólucro (foto, vídeo ou voz) ou a marca na própria mídia.
+  let externa: Record<string, unknown> = bruta;
+  for (let i = 0; i < 3 && o(externa.ephemeralMessage).message; i += 1) externa = o(o(externa.ephemeralMessage).message);
+  const m = desembrulhar(bruta);
+  const midia = o(m.imageMessage ?? m.videoMessage ?? m.audioMessage);
+  if ("viewOnceMessage" in externa || "viewOnceMessageV2" in externa || "viewOnceMessageV2Extension" in externa || midia.viewOnce === true) d.visualizacaoUnica = true;
+  if (o(m.videoMessage).gifPlayback === true) d.gif = true;
+  const loc = o(m.locationMessage ?? m.liveLocationMessage);
+  const lat = Number(loc.degreesLatitude);
+  const lng = Number(loc.degreesLongitude);
+  if (("locationMessage" in m || "liveLocationMessage" in m) && Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180) {
+    d.localizacao = { lat, lng, nome: s(loc.name, 200), endereco: s(loc.address, 300), ...("liveLocationMessage" in m ? { aoVivo: true } : {}) };
+  }
+  const brutos = "contactsArrayMessage" in m ? (Array.isArray(o(m.contactsArrayMessage).contacts) ? (o(m.contactsArrayMessage).contacts as unknown[]) : []) : "contactMessage" in m ? [m.contactMessage] : [];
+  const contatos = brutos.slice(0, 10).flatMap((x) => {
+    const vcard = s(o(x).vcard, 8000);
+    const nome = s(o(x).displayName, 120) ?? nomeDoVcard(vcard);
+    const telefones = telefonesDoVcard(vcard);
+    return nome || telefones.length ? [{ nome: nome ?? telefones[0]!, telefones }] : [];
+  });
+  if (contatos.length) d.contatos = contatos;
+  return Object.keys(d).length ? d : null;
+}
+
 const pessoaValida = (jid: string | null | undefined) => (jid && JID_PESSOA.test(jid) ? jid : null);
 /** JID sem o sufixo do aparelho (…:12@…). */
 const semAparelho = (jid: string) => jid.replace(/:\d+@/, "@");
@@ -164,8 +218,12 @@ function mensagem(instancia: string, dados: unknown): Extract<EventoWhatsApp, { 
   const pessoa = grupo ? null : jidsDaPessoa(k.remoteJid, k.remoteJidAlt, k.senderPn);
   const autorJid = k.fromMe ? null : grupo ? (pessoaValida(k.participantAlt) ?? pessoaValida(k.participant)) : (pessoa?.jid ?? k.remoteJid);
   const ctx = contextoDaMensagem(p.data.message);
+  const detalhe = detalheDaMensagem(p.data.message);
+  // Visualização única: nem a legenda aparece fora do celular (como no WhatsApp Web).
+  if (detalhe?.visualizacaoUnica) c.texto = null;
   return {
     tipo: "mensagem",
+    ...(detalhe ? { detalhe } : {}),
     citada: ctx.citada,
     encaminhada: ctx.encaminhada,
     mencoes: ctx.mencoes,

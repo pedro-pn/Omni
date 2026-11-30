@@ -75,6 +75,10 @@ describe("Evolution", () => {
       mencoes: ["5547900000011@s.whatsapp.net", "123456789012345@lid", "120363000000000001@g.us", "todos"],
     });
     expect(chamadas[0]!.body).toMatchObject({ text: "Bom dia @5547900000011 e @123456789012345", mentioned: ["5547900000011@s.whatsapp.net", "123456789012345@lid"] });
+    const todos = evolution({ "POST message/sendText/omni-abc123": [{ status: 201, body: { key: { id: "3EB0ABE", remoteJid: "120363000000000001@g.us", fromMe: true } } }] });
+    await todos.c.enviarTexto("omni-abc123", "120363000000000001@g.us", "Reunião @todos", { mencionarTodos: true });
+    expect(todos.chamadas[0]!.body).toMatchObject({ text: "Reunião @todos", mentionsEveryOne: true });
+    expect(todos.chamadas[0]!.body).not.toHaveProperty("mentioned");
   });
 
   it("eventos do webhook: lê o que está gravado e só grava de novo se faltar evento", async () => {
@@ -96,6 +100,24 @@ describe("Evolution", () => {
 const upsert = (data: unknown, extra: Record<string, unknown> = {}) => ({ event: "messages.upsert", instance: "omni-abc123", data, apikey: "segredo-da-instancia", server_url: "x", ...extra });
 
 describe("eventos do webhook", () => {
+  it("localização, cartão de contato (vCard), GIF e visualização única viram detalhe", () => {
+    const msg = (id: string, message: unknown) => lerEventoWebhook(upsert({ key: { remoteJid: "5547999990000@s.whatsapp.net", fromMe: false, id }, message, messageTimestamp: 1793800000 }))[0] as Record<string, unknown>;
+    const loc = msg("L1", { locationMessage: { degreesLatitude: -26.9078, degreesLongitude: -48.6619, name: "Porto", address: "Rua Exemplo, 10" } });
+    expect(loc).toMatchObject({ conteudo: "localizacao", texto: "Porto", detalhe: { localizacao: { lat: -26.9078, lng: -48.6619, nome: "Porto", endereco: "Rua Exemplo, 10" } } });
+    expect(msg("L2", { liveLocationMessage: { degreesLatitude: -26.9, degreesLongitude: -48.6 } }).detalhe).toEqual({ localizacao: { lat: -26.9, lng: -48.6, nome: null, endereco: null, aoVivo: true } });
+    expect(msg("L3", { locationMessage: { degreesLatitude: 200, degreesLongitude: 0 } }).detalhe).toBeUndefined();
+    const vcard = "BEGIN:VCARD\nVERSION:3.0\nFN:Bruno Fornecedor\nitem1.TEL;waid=5547900000078:+55 47 90000-0078\nTEL;type=WORK:(47) 3000-0000\nEND:VCARD";
+    expect(msg("C1", { contactMessage: { displayName: "Bruno", vcard } }).detalhe).toEqual({ contatos: [{ nome: "Bruno", telefones: ["5547900000078", "4730000000"] }] });
+    expect(msg("C2", { contactsArrayMessage: { contacts: [{ vcard }, { displayName: "Sem número", vcard: "BEGIN:VCARD\nEND:VCARD" }] } }).detalhe).toEqual({
+      contatos: [{ nome: "Bruno Fornecedor", telefones: ["5547900000078", "4730000000"] }, { nome: "Sem número", telefones: [] }],
+    });
+    expect(msg("G1", { videoMessage: { gifPlayback: true, caption: "kkk" } })).toMatchObject({ conteudo: "video", texto: "kkk", detalhe: { gif: true } });
+    // Visualização única: o aviso, sem a legenda.
+    expect(msg("V1", { viewOnceMessageV2: { message: { imageMessage: { caption: "segredo", viewOnce: true } } } })).toMatchObject({ conteudo: "imagem", texto: null, detalhe: { visualizacaoUnica: true } });
+    expect(msg("V2", { viewOnceMessageV2Extension: { message: { audioMessage: { ptt: true } } } })).toMatchObject({ conteudo: "audio", detalhe: { visualizacaoUnica: true } });
+    expect(msg("T1", { conversation: "oi" }).detalhe).toBeUndefined();
+  });
+
   it("texto de pessoa, com nome e hora; o apikey do corpo não sai", () => {
     const [e] = lerEventoWebhook(
       upsert({ key: { remoteJid: "5547999990000@s.whatsapp.net", fromMe: false, id: "M1" }, pushName: "João", message: { conversation: "Bom dia, a equipe chega que horas?" }, messageTimestamp: 1793800000 }),

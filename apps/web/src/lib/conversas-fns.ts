@@ -1,5 +1,5 @@
 import { formatarTelefone, missoesNoNomeDoGrupo, tituloMissao } from "@omni/core";
-import { schema, withPerson, type Db } from "@omni/db";
+import { schema, withPerson, type Db, type DetalheDaMensagem } from "@omni/db";
 import { createServerFn } from "@tanstack/react-start";
 import { getRequest } from "@tanstack/react-start/server";
 import { and, desc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
@@ -51,6 +51,8 @@ export type ConversaResumo = {
   concluida: boolean;
   /** Fixada no topo da lista desta pessoa (0087): quando fixou; null se não. */
   fixadaEm: string | null;
+  /** Nas favoritas desta pessoa (filtro "Favoritas" da lista; 0097). */
+  favorita?: boolean;
   /** Mensagens do contato depois da última leitura desta pessoa (até 99; 0075). */
   naoLidas: number;
   /** A última mensagem é minha: o status dela (✓ enviada, ✓✓ entregue, ✓✓ azul lida), como no WhatsApp Web. */
@@ -83,6 +85,10 @@ export type MensagemWhatsApp = {
   encaminhada?: boolean;
   /** Marcações: o "@<chave>" do texto vira o nome (clicável para abrir a conversa com a pessoa). */
   mencoes?: Mencao[];
+  /** Localização, contato, GIF e visualização única (0097). */
+  detalhe?: DetalheDaMensagem | null;
+  /** Só na tela: a mensagem é de outra conversa (responder em particular a uma do grupo). */
+  deOutraConversa?: { jid: string; nome: string } | null;
   editada?: boolean;
   /** Apagada para todos (o conteúdo já saiu do Omni). */
   apagada?: boolean;
@@ -155,6 +161,7 @@ async function resumir(db: Db, filtro: ReturnType<typeof and> | undefined, limit
     : new Set<string>();
   // Fixadas no topo da lista (0087, RLS: só as desta pessoa).
   const fixadas = new Map((await db.select().from(schema.whatsappChatPins)).map((f) => [f.chatId, f.pinnedAt.toISOString()]));
+  const favoritas = new Set((await db.select({ chatId: schema.whatsappChatFavorites.chatId }).from(schema.whatsappChatFavorites)).map((f) => f.chatId));
   // Inbox zero: concluídas por esta pessoa (RLS: só as dela) que não receberam mensagem do contato depois.
   const concluidas = ids.length
     ? new Set(
@@ -221,6 +228,7 @@ async function resumir(db: Db, filtro: ReturnType<typeof and> | undefined, limit
         : [],
     concluida: concluidas.has(x.id),
     fixadaEm: fixadas.get(x.id) ?? null,
+    favorita: favoritas.has(x.id),
     naoLidas: contagens.get(x.id) ?? 0,
     minhaUltima: statusDaUltima(ultimas.get(x.id), x.lastMessageAt),
     marcadaNaoLida: leituras.get(x.id)?.markedUnread ?? false,
@@ -309,6 +317,7 @@ export const mensagensDaConversa = createServerFn({ method: "GET" })
           autorId: x.fromMe ? null : x.authorJid,
           citada: x.quotedWaId ? { waId: x.quotedWaId, texto: x.quotedBody, autorId: x.quotedAuthor } : null,
           encaminhada: x.forwarded,
+          detalhe: x.detail ?? null,
           editada: Boolean(x.editedAt),
           apagada: Boolean(x.deletedAt),
           tipo: x.kind,
@@ -421,13 +430,24 @@ export const enviarMensagemWhatsApp = createServerFn({ method: "POST" })
       chatId: z.uuid(),
       texto: z.string().trim().min(1, "Escreva a mensagem.").max(4096, "Mensagem longa demais."),
       // Resposta: a mensagem citada.
-      citada: z.object({ waId: z.string().min(1).max(128), deMim: z.boolean(), autorId: z.string().max(200).nullable().optional(), texto: z.string().max(300).nullable().optional() }).optional(),
+      citada: z
+        .object({
+          waId: z.string().min(1).max(128),
+          deMim: z.boolean(),
+          autorId: z.string().max(200).nullable().optional(),
+          texto: z.string().max(300).nullable().optional(),
+          // Responder em particular: a citada é do grupo (outra conversa).
+          jid: z.string().regex(/^[\d-]{6,40}@g\.us$/).optional(),
+        })
+        .optional(),
       // Marcações com @ no grupo: o texto traz "@<número>" de cada JID.
       mencoes: z.array(z.string().regex(/^\d{5,20}@(s\.whatsapp\.net|lid)$/)).max(50).optional(),
+      // "@todos" no grupo: marca todos os participantes.
+      mencionarTodos: z.boolean().optional(),
     }),
   )
   .handler(async ({ data }): Promise<{ modo: "ensaio" | "real" }> =>
-    enviarPeloWhatsApp(await pessoa(), data.chatId, data.texto, undefined, { citada: data.citada, mencoes: data.mencoes }),
+    enviarPeloWhatsApp(await pessoa(), data.chatId, data.texto, undefined, { citada: data.citada, mencoes: data.mencoes, mencionarTodos: data.mencionarTodos }),
   );
 
 /** Modo de envio deste ambiente (para a tela avisar quando é ensaio). */

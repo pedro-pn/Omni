@@ -166,7 +166,8 @@ export const midiaDaConversa = createServerFn({ method: "GET" })
     return withPerson(getPool(), personId, async (db) => {
       const m = schema.whatsappMessages;
       const filtro =
-        data.tipo === "midia" ? inArray(m.kind, ["imagem", "video"]) : data.tipo === "docs" ? eq(m.kind, "documento") : and(eq(m.kind, "texto"), sql`${m.body} ~* ${LINK_SQL}`);
+        // Visualização única não entra (o WhatsApp só abre no celular).
+        data.tipo === "midia" ? and(inArray(m.kind, ["imagem", "video"]), sql`NOT coalesce(${m.detail} ? 'visualizacaoUnica', false)`) : data.tipo === "docs" ? eq(m.kind, "documento") : and(eq(m.kind, "texto"), sql`${m.body} ~* ${LINK_SQL}`);
       const linhas = await db
         .select({ id: m.id, tipo: m.kind, texto: m.body, arquivo: m.fileName, em: m.sentAt, autor: m.authorName, deMim: m.fromMe })
         .from(m)

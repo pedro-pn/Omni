@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import type { MetaFiltroApp } from "@omni/core";
+
 import {
   bigint,
   bigserial,
@@ -18,6 +19,14 @@ import {
   uuid,
   unique,
 } from "drizzle-orm/pg-core";
+
+/** Detalhe de uma mensagem do WhatsApp (0097). */
+export type DetalheDaMensagem = {
+  localizacao?: { lat: number; lng: number; nome: string | null; endereco: string | null; aoVivo?: boolean };
+  contatos?: Array<{ nome: string; telefones: string[] }>;
+  gif?: true;
+  visualizacaoUnica?: true;
+};
 
 /**
  * Espelho tipado das tabelas criadas em `migrations/*.sql`.
@@ -1090,6 +1099,8 @@ export const whatsappMessages = pgTable("whatsapp_messages", {
   deletedAt: timestamp("deleted_at", { withTimezone: true }),
   /** 0089: quem foi marcado (JIDs de contextInfo.mentionedJid). */
   mentions: text("mentions").array().notNull().default(sql`'{}'::text[]`),
+  /** O que a mensagem traz além do texto (0097): localização, contato, GIF, visualização única. */
+  detail: jsonb("detail").$type<DetalheDaMensagem>(),
 });
 
 /** Conversas concluídas por pessoa (0035): voltam quando chega mensagem nova do contato. */
@@ -1666,6 +1677,17 @@ export const whatsappMessageFlags = pgTable(
 );
 
 /** Conversas fixadas no topo da lista de cada pessoa (até 3). */
+/** Conversas favoritas de cada pessoa (filtro "Favoritas" da lista; 0097). */
+export const whatsappChatFavorites = pgTable(
+  "whatsapp_chat_favorites",
+  {
+    personId: uuid("person_id").notNull().references(() => people.id, { onDelete: "cascade" }),
+    chatId: uuid("chat_id").notNull().references(() => whatsappChats.id, { onDelete: "cascade" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.personId, t.chatId] })],
+);
+
 export const whatsappChatPins = pgTable(
   "whatsapp_chat_pins",
   {
