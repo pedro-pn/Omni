@@ -21,7 +21,7 @@ const versaoNum = (v) => Number(v?.toString?.() ?? v ?? 0) || 0;
 /** Peças do Baileys da imagem (lib/omni-chamada/acoes.mjs → lib/Utils, WAProto). Nos testes, injetadas. */
 async function baileysDaImagem() {
   const [u, w] = await Promise.all([import('../Utils/index.js'), import('../../WAProto/index.js')]);
-  return { extractSyncdPatches: u.extractSyncdPatches, downloadExternalPatch: u.downloadExternalPatch, aesDecrypt: u.aesDecrypt, hkdf: u.hkdf, proto: w.proto };
+  return { extractSyncdPatches: u.extractSyncdPatches, downloadExternalPatch: u.downloadExternalPatch, aesDecrypt: u.aesDecrypt, hkdf: u.hkdf, downloadContentFromMessage: u.downloadContentFromMessage, proto: w.proto };
 }
 
 export class PonteDeAcoes {
@@ -84,7 +84,12 @@ export class PonteDeAcoes {
    * registro que não decifra ("bad decrypt" — registros estragados ficam no servidor e voltam a
    * cada pareamento; corrigido só no Baileys rc10, #2456) e, ao falhar, zera o estado local.
    */
-  async lerAgendaDoServidor(linha) {
+  /**
+   * Uma coleção do app state, lida do servidor SEM mexer no estado do Baileys (snapshot e as
+   * alterações depois dele), registro por registro, pulando o que não abre. `aoRegistro` recebe a
+   * operação (SET/REMOVE), o índice e o valor da ação de cada registro.
+   */
+  async lerColecao(linha, colecao, aoRegistro) {
     const B = await this.baileys();
     const chaves = new Map();
     const chaveDe = async (idBytes) => {
@@ -100,7 +105,6 @@ export class PonteDeAcoes {
       }
       return chaves.get(id);
     };
-    const contatos = new Map();
     const d = { registros: 0, ignorados: 0, semChave: 0 };
     const aplicar = async (operacao, record) => {
       d.registros += 1;
@@ -112,14 +116,7 @@ export class PonteDeAcoes {
         }
         const blob = Buffer.from(record.value.blob);
         const acao = B.proto.SyncActionData.decode(B.aesDecrypt(blob.subarray(0, -32), k.valueEncryptionKey));
-        const indice = JSON.parse(Buffer.from(acao.index).toString());
-        if (indice[0] !== 'contact' || typeof indice[1] !== 'string') return;
-        const jid = indice[1];
-        const c = acao.value?.contactAction;
-        const nome = String(c?.fullName || c?.firstName || '').trim().slice(0, 120);
-        if (operacao !== OP_REMOVE && nome && PESSOA.test(jid) && digitos(nome) !== digitos(jid.split('@')[0])) {
-          contatos.set(jid, { jid, lid: c.lidJid || (jid.endsWith('@lid') ? jid : null), telefone: c.pnJid || (jid.endsWith('@s.whatsapp.net') ? jid : null), nome });
-        } else contatos.delete(jid);
+        aoRegistro(operacao, JSON.parse(Buffer.from(acao.index).toString()), acao.value ?? {});
       } catch {
         d.ignorados += 1; // registro que não abre: pula, os outros valem
       }
@@ -129,9 +126,9 @@ export class PonteDeAcoes {
       const resposta = await linha.sock.query({
         tag: 'iq',
         attrs: { to: 's.whatsapp.net', xmlns: 'w:sync:app:state', type: 'set' },
-        content: [{ tag: 'sync', attrs: {}, content: [{ tag: 'collection', attrs: { name: COLECAO_CONTATOS, version: String(versao), return_snapshot: String(versao === 0) } }] }],
+        content: [{ tag: 'sync', attrs: {}, content: [{ tag: 'collection', attrs: { name: colecao, version: String(versao), return_snapshot: String(versao === 0) } }] }],
       });
-      const col = (await B.extractSyncdPatches(resposta, {}))[COLECAO_CONTATOS];
+      const col = (await B.extractSyncdPatches(resposta, {}))[colecao];
       if (!col) break;
       if (col.snapshot) {
         for (const rec of col.snapshot.records ?? []) await aplicar(0, rec);
@@ -145,7 +142,48 @@ export class PonteDeAcoes {
       }
       if (!col.hasMorePatches) break;
     }
-    return { contatos, diagnostico: { ...d, versao } };
+    return { ...d, versao };
+  }
+
+  /** A agenda do servidor (coleção dos contatos). */
+  async lerAgendaDoServidor(linha) {
+    const contatos = new Map();
+    const diagnostico = await this.lerColecao(linha, COLECAO_CONTATOS, (operacao, indice, valor) => {
+      if (indice[0] !== 'contact' || typeof indice[1] !== 'string') return;
+      const jid = indice[1];
+      const c = valor.contactAction;
+      const nome = String(c?.fullName || c?.firstName || '').trim().slice(0, 120);
+      if (operacao !== OP_REMOVE && nome && PESSOA.test(jid) && digitos(nome) !== digitos(jid.split('@')[0])) {
+        contatos.set(jid, { jid, lid: c.lidJid || (jid.endsWith('@lid') ? jid : null), telefone: c.pnJid || (jid.endsWith('@s.whatsapp.net') ? jid : null), nome });
+      } else contatos.delete(jid);
+    });
+    return { contatos, diagnostico };
+  }
+
+  /**
+   * Figurinhas favoritas do celular (stickerAction com isFavorite). Não se sabe em qual coleção o
+   * WhatsApp guarda: lê as cinco, só de leitura, e guarda por 10 min (com o necessário para baixar).
+   */
+  async favoritas(linha, recarregar = false) {
+    if (!recarregar && linha.figurinhas && Date.now() - linha.figurinhas.em < 10 * 60_000) return linha.figurinhas.mapa;
+    const mapa = new Map();
+    for (const colecao of ['regular_high', 'regular_low', 'regular', 'critical_block', 'critical_unblock_low']) {
+      try {
+        await this.lerColecao(linha, colecao, (operacao, indice, valor) => {
+          const f = valor.stickerAction;
+          const chave = indice[0] === 'favoriteSticker' || indice[0] === 'sticker' || f ? String(indice[1] ?? '') : '';
+          if (!f && !chave) return;
+          const id = (f?.imageHash || chave || (f?.fileEncSha256 ? Buffer.from(f.fileEncSha256).toString('base64') : '')).replace(/[^A-Za-z0-9+/=_-]/g, '').slice(0, 120);
+          if (!id) return;
+          if (operacao === OP_REMOVE || !f || f.isFavorite === false || !f.directPath || !f.mediaKey) mapa.delete(id);
+          else mapa.set(id, { id, url: f.url, directPath: f.directPath, mediaKey: f.mediaKey, mimetype: f.mimetype || 'image/webp', largura: f.width ?? null, altura: f.height ?? null, animada: Boolean(f.isLottie) });
+        });
+      } catch {
+        // coleção que o servidor não devolveu: segue com as outras
+      }
+    }
+    linha.figurinhas = { em: Date.now(), mapa };
+    return mapa;
   }
 
   /** A agenda: a do servidor e, por cima do que ela não tem, o que o histórico do pareamento trouxe. */
@@ -228,6 +266,26 @@ export class PonteDeAcoes {
         if (typeof l.sock.updateBussinesProfile !== 'function') throw Object.assign(new Error('indisponivel'), { status: 501 });
         await l.sock.updateBussinesProfile(dados);
         return { ok: true };
+      }
+      case 'figurinhas': {
+        const mapa = await this.favoritas(l, corpo.recarregar === true);
+        return { figurinhas: [...mapa.values()].map(({ id, mimetype, largura, altura, animada }) => ({ id, mimetype, largura, altura, animada })) };
+      }
+      case 'figurinha': {
+        const id = String(corpo.id ?? '');
+        if (!/^[A-Za-z0-9+/=_-]{4,120}$/.test(id)) throw Object.assign(new Error('dados_invalidos'), { status: 400 });
+        let f = (await this.favoritas(l)).get(id);
+        if (!f) f = (await this.favoritas(l, true)).get(id);
+        if (!f) throw Object.assign(new Error('inexistente'), { status: 404 });
+        const B = await this.baileys();
+        const partes = [];
+        let total = 0;
+        for await (const parte of await B.downloadContentFromMessage({ url: f.url, directPath: f.directPath, mediaKey: f.mediaKey }, 'sticker')) {
+          total += parte.length;
+          if (total > 1024 * 1024) throw Object.assign(new Error('grande_demais'), { status: 413 });
+          partes.push(parte);
+        }
+        return { mimetype: f.animada ? 'application/x-lottie' : f.mimetype, base64: Buffer.concat(partes).toString('base64') };
       }
       case 'lids': {
         // Marcações nos grupos: o telefone por trás de cada @lid, pelo mapeamento que o Baileys

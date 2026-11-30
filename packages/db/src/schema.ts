@@ -1692,3 +1692,19 @@ export const whatsappContacts = pgTable(
   (t) => [primaryKey({ columns: [t.numberId, t.jid] })],
 );
 
+
+/** 0095: figurinhas que a pessoa cria ou guarda para mandar de novo (só ela vê; até 1 MB). */
+export const whatsappFigurinhas = pgTable(
+  "whatsapp_figurinhas",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    personId: uuid("person_id")
+      .notNull()
+      .references(() => people.id, { onDelete: "cascade" }),
+    imagem: bytea("imagem").notNull(),
+    mimetype: text("mimetype").notNull(),
+    sha256: bytea("sha256").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [unique().on(t.personId, t.sha256)],
+);

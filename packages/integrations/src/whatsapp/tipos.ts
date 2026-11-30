@@ -72,6 +72,8 @@ export interface WhatsApp {
   midia(instancia: string, waId: string): Promise<{ conteudo: Buffer; mimetype: string; nome: string | null }>;
   /** Perfil de um número (nome de perfil, recado, foto e dados da conta comercial). */
   perfil(instancia: string, numero: string): Promise<PerfilWhatsApp | null>;
+  /** Figurinha (imagem até 1 MB; o provedor converte). */
+  enviarFigurinha(instancia: string, para: string, imagem: Buffer): Promise<{ id: string; jid: string }>;
   /** Meu perfil: nome (até 25), recado (até 139), foto; e o perfil da conta comercial. */
   mudarMeuNome(instancia: string, nome: string): Promise<void>;
   mudarMeuRecado(instancia: string, recado: string): Promise<void>;

@@ -1,0 +1,182 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Plus, Sticker, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+
+import { apagarFigurinha, enviarFigurinha, guardarFigurinha, minhasFigurinhas } from "../../lib/figurinhas-fns.ts";
+import { Carregando } from "../comum/Carregando.tsx";
+
+/**
+ * Figurinhas na caixa de escrever, como no WhatsApp Web (30/11/2026): as minhas (criadas de uma
+ * imagem ou guardadas de uma recebida), as recentes das minhas conversas e as favoritas do celular.
+ * Tocar manda; "+" cria uma figurinha de uma imagem (512×512, no próprio navegador).
+ */
+
+const erroDe = (e: unknown, padrao: string) => (e instanceof Error && e.message ? e.message : padrao);
+
+/** Imagem → figurinha 512×512 (WebP onde o navegador gera; senão PNG), centralizada, sem cortar. */
+async function paraFigurinha(arquivo: File): Promise<string> {
+  const url = URL.createObjectURL(arquivo);
+  try {
+    const img = await new Promise<HTMLImageElement>((ok, falhou) => {
+      const i = new Image();
+      i.onload = () => ok(i);
+      i.onerror = () => falhou(new Error("Não foi possível abrir a imagem."));
+      i.src = url;
+    });
+    const tela = document.createElement("canvas");
+    tela.width = 512;
+    tela.height = 512;
+    const ctx = tela.getContext("2d")!;
+    const escala = Math.min(512 / img.width, 512 / img.height);
+    const l = Math.round(img.width * escala);
+    const a = Math.round(img.height * escala);
+    ctx.drawImage(img, Math.round((512 - l) / 2), Math.round((512 - a) / 2), l, a);
+    const blob = await new Promise<Blob | null>((ok) => tela.toBlob(ok, "image/webp", 0.85));
+    if (!blob) throw new Error("Não foi possível criar a figurinha.");
+    if (blob.size > 1024 * 1024) throw new Error("A figurinha ficou grande demais. Use uma imagem mais simples.");
+    const dados = await blob.arrayBuffer();
+    let binario = "";
+    const bytes = new Uint8Array(dados);
+    for (let i = 0; i < bytes.length; i += 0x8000) binario += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+    return btoa(binario);
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+export function BotaoFigurinhas({ chatId }: { chatId: string }) {
+  const qc = useQueryClient();
+  const [aberto, setAberto] = useState(false);
+  const [aba, setAba] = useState<"minhas" | "recentes" | "celular">("minhas");
+  const caixa = useRef<HTMLDivElement>(null);
+  const arquivo = useRef<HTMLInputElement>(null);
+  const q = useQuery({ queryKey: ["whatsapp", "figurinhas"], queryFn: () => minhasFigurinhas(), enabled: aberto, staleTime: 60_000 });
+  useEffect(() => {
+    if (!aberto) return;
+    const fora = (e: PointerEvent) => !caixa.current?.contains(e.target as Node) && setAberto(false);
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && setAberto(false);
+    document.addEventListener("pointerdown", fora);
+    document.addEventListener("keydown", esc);
+    return () => {
+      document.removeEventListener("pointerdown", fora);
+      document.removeEventListener("keydown", esc);
+    };
+  }, [aberto]);
+  const enviar = useMutation({
+    mutationFn: (origem: { tipo: "minha" | "mensagem"; id: string } | { tipo: "celular"; id: string }) => enviarFigurinha({ data: { chatId, origem } }),
+    onSuccess: () => {
+      setAberto(false);
+      void qc.invalidateQueries({ queryKey: ["whatsapp", "mensagens", chatId] });
+      void qc.invalidateQueries({ queryKey: ["whatsapp", "conversas"] });
+    },
+  });
+  const criar = useMutation({
+    mutationFn: async (f: File) => guardarFigurinha({ data: { imagem: await paraFigurinha(f) } }),
+    onSuccess: () => {
+      setAba("minhas");
+      void qc.invalidateQueries({ queryKey: ["whatsapp", "figurinhas"] });
+    },
+  });
+  const apagar = useMutation({
+    mutationFn: (id: string) => apagarFigurinha({ data: { id } }),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ["whatsapp", "figurinhas"] }),
+  });
+  const erro = enviar.isError ? erroDe(enviar.error, "A figurinha não saiu.") : criar.isError ? erroDe(criar.error, "Não foi possível criar a figurinha.") : null;
+  const item = "relative flex aspect-square items-center justify-center rounded-md p-1 hover:bg-superficie-2 disabled:opacity-50";
+  return (
+    <div ref={caixa} className="relative">
+      <button
+        type="button"
+        onClick={() => setAberto((a) => !a)}
+        aria-expanded={aberto}
+        aria-label="Figurinhas"
+        title="Figurinhas"
+        className="flex size-10 items-center justify-center rounded-md border border-linha hover:bg-superficie-2"
+      >
+        <Sticker size={18} aria-hidden />
+      </button>
+      {aberto && (
+        <div role="dialog" aria-label="Figurinhas" className="absolute bottom-12 left-0 z-30 w-[min(22rem,calc(100vw-2rem))] rounded-lg border border-linha bg-superficie shadow-xl">
+          <div role="tablist" aria-label="Figurinhas" className="flex gap-0.5 border-b border-linha p-1 text-sm">
+            {(
+              [
+                ["minhas", "Minhas"],
+                ["recentes", "Recentes"],
+                ["celular", "Do celular"],
+              ] as const
+            ).map(([id, rotulo]) => (
+              <button key={id} type="button" role="tab" aria-selected={aba === id} onClick={() => setAba(id)} className={`flex-1 rounded py-1 font-medium ${aba === id ? "bg-superficie-2" : "text-muted"}`}>
+                {rotulo}
+              </button>
+            ))}
+          </div>
+          {erro && (
+            <p role="alert" className="px-2 pt-2 text-xs text-vermelho">
+              {erro}
+            </p>
+          )}
+          <div className="grid max-h-64 grid-cols-4 gap-1 overflow-y-auto p-1.5">
+            {q.isPending ? (
+              <Carregando className="col-span-4 py-4" />
+            ) : q.isError ? (
+              <p className="col-span-4 p-2 text-sm text-vermelho">{erroDe(q.error, "Não foi possível carregar as figurinhas.")}</p>
+            ) : aba === "minhas" ? (
+              <>
+                <button type="button" onClick={() => arquivo.current?.click()} disabled={criar.isPending} title="Criar figurinha de uma imagem" className={`${item} border border-dashed border-linha text-muted`}>
+                  {criar.isPending ? <Carregando tamanho="sm" /> : <Plus size={24} aria-label="Criar figurinha" />}
+                </button>
+                {q.data.minhas.map((f) => (
+                  <div key={f.id} className="group relative">
+                    <button type="button" disabled={enviar.isPending} onClick={() => enviar.mutate({ tipo: "minha", id: f.id })} className={`${item} w-full`} aria-label="Mandar esta figurinha">
+                      <img src={`/api/whatsapp/figurinha/minha/${f.id}`} alt="" loading="lazy" className="max-h-full max-w-full object-contain" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => window.confirm("Apagar esta figurinha das suas?") && apagar.mutate(f.id)}
+                      aria-label="Apagar esta figurinha"
+                      className="absolute right-0 top-0 hidden rounded-full bg-superficie p-0.5 shadow group-hover:block"
+                    >
+                      <X size={12} />
+                    </button>
+                  </div>
+                ))}
+                {!q.data.minhas.length && <p className="col-span-3 self-center px-1 text-xs text-muted">Crie de uma imagem (+) ou guarde uma figurinha recebida pelo menu dela.</p>}
+              </>
+            ) : aba === "recentes" ? (
+              q.data.recentes.length ? (
+                q.data.recentes.map((f) => (
+                  <button key={f.mensagemId} type="button" disabled={enviar.isPending} onClick={() => enviar.mutate({ tipo: "mensagem", id: f.mensagemId })} className={item} aria-label="Mandar esta figurinha">
+                    <img src={`/api/whatsapp/midia/${f.mensagemId}`} alt="" loading="lazy" className="max-h-full max-w-full object-contain" />
+                  </button>
+                ))
+              ) : (
+                <p className="col-span-4 p-2 text-sm text-muted">Nenhuma figurinha nas suas conversas ainda.</p>
+              )
+            ) : !q.data.celular.disponivel ? (
+              <p className="col-span-4 p-2 text-sm text-muted">Não foi possível ler as figurinhas do celular agora (o WhatsApp precisa estar conectado).</p>
+            ) : q.data.celular.figurinhas.length ? (
+              q.data.celular.figurinhas.map((f) => (
+                <button key={f.id} type="button" disabled={enviar.isPending} onClick={() => enviar.mutate({ tipo: "celular", id: f.id })} className={item} aria-label="Mandar esta figurinha">
+                  <img src={`/api/whatsapp/figurinha/celular/${encodeURIComponent(f.id)}`} alt="" loading="lazy" className="max-h-full max-w-full object-contain" />
+                </button>
+              ))
+            ) : (
+              <p className="col-span-4 p-2 text-sm text-muted">Nenhuma figurinha favorita no celular.</p>
+            )}
+          </div>
+          <input
+            ref={arquivo}
+            type="file"
+            accept="image/png,image/jpeg,image/webp"
+            hidden
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              if (f) criar.mutate(f);
+              e.target.value = "";
+            }}
+          />
+        </div>
+      )}
+    </div>
+  );
+}

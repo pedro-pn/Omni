@@ -55,3 +55,7 @@ vencido em `arquivos_para_apagar`, na mesma transação, e o job `retencao` apag
    (ensaio não muda nada). O log do worker também mostra o resultado das 03:40 (`"job":"retencao"`).
 2. Backup no B2 funcionando (em vigor desde 25/11/2026, `docs/producao/backup.md`).
 3. Trocar `RETENCAO=real` no `deploy/.env.production` e publicar (`deploy/publicar.sh producao`).
+
+## Figurinhas (0095)
+
+As figurinhas que a pessoa cria ou guarda no Omni (`whatsapp_figurinhas`, até 1 MB cada, só ela vê) saem 2 anos depois da desativação da pessoa, como as tarefas pessoais (`app.aplicar_retencao`, chave `figurinhas`). Em "Baixar meus dados" entram só os dados de cada uma (id, tipo, tamanho, data), sem a imagem.

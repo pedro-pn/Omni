@@ -31,5 +31,5 @@ assert.equal((await p3.executar({ telefone: '5547900000001', acao: 'contatos' })
 // E o carregamento padrão (sem injeção) acha as peças do Baileys da imagem.
 const p2 = new PonteDeAcoes({ token: 'x'.repeat(40), escutar: false });
 const pecas = await p2.baileys();
-assert.equal(typeof pecas.extractSyncdPatches, 'function'); assert.equal(typeof pecas.hkdf, 'function'); assert.equal(typeof pecas.proto.SyncActionData.decode, 'function');
+assert.equal(typeof pecas.extractSyncdPatches, 'function'); assert.equal(typeof pecas.downloadContentFromMessage, 'function'); assert.equal(typeof pecas.hkdf, 'function'); assert.equal(typeof pecas.proto.SyncActionData.decode, 'function');
 console.log('IDA_E_VOLTA_OK', JSON.stringify(r.diagnostico));
