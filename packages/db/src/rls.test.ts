@@ -387,6 +387,36 @@ describe.skipIf(!available)("RLS e sessões", () => {
     });
   });
 
+  describe("presença na conversa (0096)", () => {
+    it("avisa a conversa certa por pg_notify, sem guardar; ignora conversa de fora e estado estranho; só o omni_app executa", async () => {
+      const instancia = `omni-${randomUUID().replaceAll("-", "").slice(0, 10)}`;
+      const numero = (await owner.query<{ id: string }>("insert into whatsapp_numbers(instance_name,label,purpose,owner_person_id,status) values($1,'Linha de presença','outro',$2,'conectado') returning id", [instancia, commonId])).rows[0]!.id;
+      const contato = `55479${Math.floor(Math.random() * 1e8).toString().padStart(8, "0")}@s.whatsapp.net`;
+      const chat = (await owner.query<{ id: string }>("insert into whatsapp_chats(number_id,jid,is_group,lid) values($1,$2,false,'98765432109876@lid') returning id", [numero, contato])).rows[0]!.id;
+      const ouvinte = new pg.Client({ connectionString: urls.app });
+      await ouvinte.connect();
+      const avisos: Array<Record<string, unknown>> = [];
+      ouvinte.on("notification", (n) => n.channel === "omni_whatsapp_presenca" && avisos.push(JSON.parse(n.payload ?? "{}")));
+      await ouvinte.query("LISTEN omni_whatsapp_presenca");
+      try {
+        const avisar = (jid: string, quem: string, estado: string) => app.query("select app.whatsapp_avisar_presenca($1,$2,$3,$4,$5)", [instancia, jid, quem, estado, null]);
+        await avisar(contato, contato, "digitando");
+        await avisar("98765432109876@lid", "98765432109876@lid", "online"); // pelo @lid
+        await avisar("5547000000000@s.whatsapp.net", contato, "online"); // conversa que não existe
+        await avisar(contato, contato, "invisivel");
+        await avisar(contato, "x@broadcast", "online");
+        await new Promise((r) => setTimeout(r, 200));
+        expect(avisos).toEqual([
+          { chatId: chat, quem: contato, estado: "digitando", visto: null },
+          { chatId: chat, quem: "98765432109876@lid", estado: "online", visto: null },
+        ]);
+        await expectDbError(worker.query("select app.whatsapp_avisar_presenca($1,$2,$3,'online',null)", [instancia, contato, contato]), /permission denied/);
+      } finally {
+        await ouvinte.end();
+      }
+    });
+  });
+
   describe("figurinhas do WhatsApp (0095)", () => {
     it("cada pessoa vê, guarda e apaga só as dela", async () => {
       const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]);

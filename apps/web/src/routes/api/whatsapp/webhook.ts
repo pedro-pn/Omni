@@ -46,6 +46,9 @@ export const Route = createFileRoute("/api/whatsapp/webhook")({
               await pool.query("SELECT app.whatsapp_registrar_apagada($1, $2, $3, $4)", [e.instancia, e.chatJid, e.lid, e.id]);
             } else if (e.tipo === "edicao") {
               await pool.query("SELECT app.whatsapp_registrar_edicao($1, $2, $3, $4, $5, $6)", [e.instancia, e.chatJid, e.lid, e.id, e.texto, e.em]);
+            } else if (e.tipo === "presenca") {
+              // Não é guardada: a função acha a conversa e avisa a tela (0096).
+              await pool.query("SELECT app.whatsapp_avisar_presenca($1, $2, $3, $4, $5)", [e.instancia, e.chatJid, e.quem, e.estado, e.visto]);
             } else if (e.tipo === "fixada") {
               await pool.query("SELECT app.whatsapp_registrar_fixada($1, $2, $3, $4, $5)", [e.instancia, e.chatJid, e.lid, e.id, e.fixar]);
             } else {

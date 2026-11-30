@@ -11,6 +11,8 @@ import { INSTANCIA_VALIDA, telefoneDoJid } from "./evolution.ts";
 
 export type TipoMensagemWhatsApp = "texto" | "imagem" | "video" | "audio" | "documento" | "figurinha" | "localizacao" | "contato" | "outro";
 export type StatusMensagemWhatsApp = "enviada" | "entregue" | "lida" | "erro";
+/** Presença de alguém na conversa, como o WhatsApp mostra (digitando, gravando áudio, online, visto por último). */
+export type PresencaWhatsApp = "digitando" | "gravando" | "online" | "offline" | "pausado";
 
 export type EventoWhatsApp =
   | {
@@ -46,6 +48,8 @@ export type EventoWhatsApp =
   /** Fixada ou desafixada na conversa. */
   | { tipo: "fixada"; instancia: string; chatJid: string; lid: string | null; id: string; fixar: boolean }
   | { tipo: "status"; instancia: string; chatJid: string; id: string; status: StatusMensagemWhatsApp }
+  /** Presença (não é guardada): quem, na conversa, está digitando/gravando/online; "visto" quando o WhatsApp manda. */
+  | { tipo: "presenca"; instancia: string; chatJid: string; lid: null; quem: string; estado: PresencaWhatsApp; visto: Date | null }
   | { tipo: "conexao"; instancia: string; estado: "conectado" | "conectando" | "desconectado"; telefone: string | null; nomePerfil: string | null };
 
 const JID_PESSOA = /^\d{5,20}(?::\d+)?@(s\.whatsapp\.net|lid)$/;
@@ -258,6 +262,8 @@ function ondeDaChave(instancia: string, chave: Record<string, unknown>): { insta
   return { instancia, chatJid: pessoa.jid ?? remoto, lid: pessoa.lid };
 }
 
+const PRESENCA: Record<string, PresencaWhatsApp> = { composing: "digitando", recording: "gravando", available: "online", unavailable: "offline", paused: "pausado" };
+
 const STATUS: Record<string, StatusMensagemWhatsApp> = { SERVER_ACK: "enviada", DELIVERY_ACK: "entregue", READ: "lida", PLAYED: "lida", ERROR: "erro" };
 
 /** Corpo do webhook → eventos do Omni (lista vazia para o que não interessa). */
@@ -297,6 +303,22 @@ export function lerEventoWebhook(corpo: unknown): EventoWhatsApp[] {
       const status = u.success ? STATUS[u.data.status] : undefined;
       return u.success && id && status ? [{ tipo: "status" as const, instancia, chatJid: u.data.remoteJid, id, status }] : [];
     });
+  }
+  if (evento === "presence.update") {
+    // { id: conversa, presences: { [quem]: { lastKnownPresence, lastSeen? } } }
+    const p = z.object({ id: z.string(), presences: z.record(z.string(), z.object({ lastKnownPresence: z.string(), lastSeen: z.number().nullish() }).loose()) }).loose().safeParse(lista[0]);
+    if (!p.success) return [];
+    const conversa = p.data.id.replace(/:\d+@/, "@");
+    if (!JID_GRUPO.test(conversa) && !JID_PESSOA.test(conversa)) return [];
+    return Object.entries(p.data.presences)
+      .slice(0, 50)
+      .flatMap(([quem, v]) => {
+        const jid = quem.replace(/:\d+@/, "@");
+        const estado = PRESENCA[v.lastKnownPresence];
+        if (!estado || !JID_PESSOA.test(jid)) return [];
+        const visto = v.lastSeen && v.lastSeen > 1e9 && v.lastSeen < 1e10 ? new Date(v.lastSeen * 1000) : null;
+        return [{ tipo: "presenca" as const, instancia, chatJid: conversa, lid: null, quem: jid, estado, visto }];
+      });
   }
   if (evento === "connection.update") {
     const c = z.object({ state: z.string(), wuid: z.string().nullable().optional(), profileName: z.string().nullable().optional() }).loose().safeParse(lista[0]);

@@ -2,6 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter, useRouterState } from "@tanstack/react-router";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
+import { receberPresenca, type EstadoPresenca } from "../../lib/presenca.ts";
 import { getMe } from "../../lib/session-fns.ts";
 import { Chamadas } from "./Chamadas.tsx";
 
@@ -58,6 +59,15 @@ function useEventosAoVivo(ativo: boolean) {
         void queryClient.invalidateQueries({ queryKey: ["whatsapp", "conversas"] });
         void queryClient.invalidateQueries({ queryKey: ["whatsapp", "missao"] });
         void queryClient.invalidateQueries({ queryKey: ["whatsapp", "mensagens", chatId] });
+      } catch {
+        // evento malformado: ignora
+      }
+    });
+    // Presença (digitando, online, visto por último) de quem está nas conversas que a pessoa vê.
+    fonte.addEventListener("presenca", (e) => {
+      try {
+        const { chatId, quem, estado, visto } = JSON.parse((e as MessageEvent<string>).data) as { chatId: string; quem: string; estado: EstadoPresenca; visto: string | null };
+        receberPresenca(chatId, { quem, estado, visto, em: Date.now() });
       } catch {
         // evento malformado: ignora
       }

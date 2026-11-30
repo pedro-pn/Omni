@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react";
 
+import { apagarRascunhos } from "./rascunhos.ts";
 import { paginaDoHistorico, type MensagemDoAparelho } from "./whatsapp-aparelho-fns.ts";
 
 /**
@@ -98,6 +99,8 @@ export async function mensagensDoAparelho(personId: string, chatId: string, limi
 
 /** Apaga o histórico guardado neste aparelho (de todas as pessoas, ao sair; ou só de uma). */
 export async function apagarHistoricoDoAparelho(personId?: string) {
+  // Ao sair (todas as pessoas): os rascunhos das conversas também saem do aparelho.
+  if (!personId && typeof window !== "undefined") apagarRascunhos();
   if (typeof indexedDB === "undefined") return;
   pararSincronizacao();
   const nomes = personId

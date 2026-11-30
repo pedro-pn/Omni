@@ -68,6 +68,29 @@ describe("Evolution", () => {
     await expect(c.enviarTexto("omni-abc123", "5547999990000", "  ")).rejects.toMatchObject({ code: "texto_invalido" });
     expect(await c.enviarTexto("omni-abc123", "5547999990000", "Bom dia")).toEqual({ id: "3EB0ABC", jid: "5547999990000@s.whatsapp.net" });
   });
+
+  it("marcações no grupo: o texto vai como está e a lista leva só JIDs de pessoa", async () => {
+    const { c, chamadas } = evolution({ "POST message/sendText/omni-abc123": [{ status: 201, body: { key: { id: "3EB0ABD", remoteJid: "120363000000000001@g.us", fromMe: true } } }] });
+    await c.enviarTexto("omni-abc123", "120363000000000001@g.us", "Bom dia @5547900000011 e @123456789012345", {
+      mencoes: ["5547900000011@s.whatsapp.net", "123456789012345@lid", "120363000000000001@g.us", "todos"],
+    });
+    expect(chamadas[0]!.body).toMatchObject({ text: "Bom dia @5547900000011 e @123456789012345", mentioned: ["5547900000011@s.whatsapp.net", "123456789012345@lid"] });
+  });
+
+  it("eventos do webhook: lê o que está gravado e só grava de novo se faltar evento", async () => {
+    const completo = evolution({ "GET webhook/find/omni-abc123": [{ status: 200, body: webhookGravado }] });
+    await completo.c.garantirEventosDoWebhook("omni-abc123", WEBHOOK);
+    expect(completo.chamadas.map((x) => `${x.metodo} ${x.rota}`)).toEqual(["GET webhook/find/omni-abc123"]);
+    const semPresenca = evolution({
+      "GET webhook/find/omni-abc123": [
+        { status: 200, body: { ...webhookGravado, events: EVENTOS_WEBHOOK.filter((e) => e !== "PRESENCE_UPDATE") } },
+        { status: 200, body: webhookGravado },
+      ],
+      "POST webhook/set/omni-abc123": [{ status: 201, body: {} }],
+    });
+    await semPresenca.c.garantirEventosDoWebhook("omni-abc123", WEBHOOK);
+    expect(semPresenca.chamadas.map((x) => `${x.metodo} ${x.rota}`)).toEqual(["GET webhook/find/omni-abc123", "POST webhook/set/omni-abc123", "GET webhook/find/omni-abc123"]);
+  });
 });
 
 const upsert = (data: unknown, extra: Record<string, unknown> = {}) => ({ event: "messages.upsert", instance: "omni-abc123", data, apikey: "segredo-da-instancia", server_url: "x", ...extra });
@@ -139,6 +162,26 @@ describe("eventos do webhook", () => {
     expect(lerEventoWebhook({ event: "messages.update", instance: "omni-abc123", data: { keyId: "M2", remoteJid: "5547999990000@s.whatsapp.net", fromMe: true, status: "READ" } })).toEqual([
       { tipo: "status", instancia: "omni-abc123", chatJid: "5547999990000@s.whatsapp.net", id: "M2", status: "lida" },
     ]);
+    // Presença: cada pessoa da conversa; "visto" só quando vem; JID com aparelho vira o JID da pessoa.
+    expect(
+      lerEventoWebhook({
+        event: "PRESENCE_UPDATE",
+        instance: "omni-abc123",
+        data: {
+          id: "120363000000000001@g.us",
+          presences: {
+            "5547900000011:3@s.whatsapp.net": { lastKnownPresence: "composing" },
+            "123456789012345@lid": { lastKnownPresence: "unavailable", lastSeen: 1764500000 },
+            "x@broadcast": { lastKnownPresence: "available" },
+            "5547900000012@s.whatsapp.net": { lastKnownPresence: "desconhecido" },
+          },
+        },
+      }),
+    ).toEqual([
+      { tipo: "presenca", instancia: "omni-abc123", chatJid: "120363000000000001@g.us", lid: null, quem: "5547900000011@s.whatsapp.net", estado: "digitando", visto: null },
+      { tipo: "presenca", instancia: "omni-abc123", chatJid: "120363000000000001@g.us", lid: null, quem: "123456789012345@lid", estado: "offline", visto: new Date(1764500000 * 1000) },
+    ]);
+    expect(lerEventoWebhook({ event: "presence.update", instance: "omni-abc123", data: { id: "status@broadcast", presences: { "5547900000011@s.whatsapp.net": { lastKnownPresence: "available" } } } })).toEqual([]);
     expect(lerEventoWebhook({ event: "connection.update", instance: "omni-abc123", data: { instance: "omni-abc123", state: "open", wuid: "5547999990000@s.whatsapp.net", profileName: "Operação" } })).toEqual([
       { tipo: "conexao", instancia: "omni-abc123", estado: "conectado", telefone: "5547999990000", nomePerfil: "Operação" },
     ]);
