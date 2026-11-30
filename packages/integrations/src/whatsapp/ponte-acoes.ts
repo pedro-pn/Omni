@@ -9,6 +9,14 @@ import { WhatsAppError } from "./tipos.ts";
  * interna do compose, com token; a linha é achada pelo telefone do número.
  */
 
+/** Ferramentas da conta comercial: etiquetas (cor 0–19), as conversas de cada uma e respostas rápidas. */
+export type ContaComercial = {
+  etiquetas: Array<{ id: string; nome: string; cor: number; predefinida: boolean }>;
+  /** JID da conversa → ids das etiquetas. */
+  porConversa: Record<string, string[]>;
+  respostas: Array<{ id: string; atalho: string; mensagem: string }>;
+};
+
 /** Privacidade da conta, nos valores do WhatsApp ("all", "contacts", "contact_blacklist", "none", "match_last_seen"). */
 export type PrivacidadeWhatsApp = Record<"last" | "online" | "profile" | "status" | "readreceipts" | "groupadd", string | null>;
 
@@ -111,6 +119,36 @@ export class PonteDeAcoes {
   /** Muda um campo da privacidade (ou "temporarias": a duração padrão nas conversas novas, em segundos). */
   async mudarPrivacidade(telefone: string, campo: keyof PrivacidadeWhatsApp | "temporarias", valor: string | number): Promise<void> {
     await this.chamar({ telefone, acao: "mudar-privacidade", campo, valor }, 20_000);
+  }
+
+  /** Etiquetas, as conversas de cada uma e respostas rápidas (a ponte guarda por 5 min). */
+  async comercial(telefone: string, recarregar = false): Promise<ContaComercial> {
+    const d = await this.chamar({ telefone, acao: "comercial", recarregar }, 90_000);
+    const r = z
+      .object({
+        etiquetas: z.array(z.object({ id: z.string().max(12), nome: z.string().max(60), cor: z.number().int().min(0).max(19).catch(0), predefinida: z.boolean() })).max(200),
+        porConversa: z.record(z.string().max(80), z.array(z.string().max(12)).max(50)),
+        respostas: z.array(z.object({ id: z.string().max(16), atalho: z.string().max(25), mensagem: z.string().max(4096) })).max(500),
+      })
+      .safeParse(d);
+    if (!r.success) throw new WhatsAppError("Resposta inesperada da ponte", 502);
+    return r.data;
+  }
+
+  async etiquetar(telefone: string, jid: string, etiqueta: string, marcar: boolean): Promise<void> {
+    await this.chamar({ telefone, acao: "etiquetar", jid, etiqueta, marcar }, 30_000);
+  }
+
+  async criarEtiqueta(telefone: string, nome: string, cor: number): Promise<{ id: string }> {
+    const d = await this.chamar({ telefone, acao: "criar-etiqueta", nome, cor }, 90_000);
+    const r = z.object({ id: z.string().max(12) }).safeParse(d);
+    if (!r.success) throw new WhatsAppError("Resposta inesperada da ponte", 502);
+    return r.data;
+  }
+
+  /** Criar/editar (com id) ou apagar uma resposta rápida. */
+  async respostaRapida(telefone: string, r: { id?: string | null; atalho?: string; mensagem?: string; apagar?: boolean }): Promise<void> {
+    await this.chamar({ telefone, acao: "resposta-rapida", ...r }, 30_000);
   }
 
   /** A lista de bloqueados da conta (JIDs de pessoa). */

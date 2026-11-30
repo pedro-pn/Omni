@@ -13,6 +13,8 @@ import { MAX_SEGUNDOS_VOZ, relogio, useGravador } from "./gravador.ts";
 import { useSinalizarEscrita } from "./Presenca.tsx";
 import { NOME_TEMPORARIAS } from "./ControleDaConversa.tsx";
 import { MenuDeAnexar } from "./EnviarEspecial.tsx";
+import { useContaComercial } from "./Comercial.tsx";
+import { consultaDeResposta, filtrarRespostas, inserirResposta, type RespostaRapida } from "../../lib/comercial.ts";
 
 /**
  * A caixa de escrever da conversa, como no WhatsApp Web (30/11/2026): rascunho por conversa,
@@ -143,6 +145,26 @@ export function CaixaDeEscrever({
     const c = consultaDeMencao(t.slice(0, cursor));
     setConsulta(c);
     if (c !== consulta) setDestaque(0);
+  };
+  // Respostas rápidas (WhatsApp Business): "/" e o atalho, como no celular.
+  const comercial = useContaComercial(conversa.podeResponder);
+  const [consultaR, setConsultaR] = useState<string | null>(null);
+  const respostas = consultaR !== null ? filtrarRespostas(comercial.data?.respostas ?? [], consultaR) : [];
+  const conferirResposta = (t: string, cursor: number) => {
+    if (!comercial.data?.respostas.length) return;
+    const c = consultaDeResposta(t.slice(0, cursor));
+    setConsultaR(c);
+    if (c !== consultaR) setDestaque(0);
+  };
+  const usarResposta = (r: RespostaRapida) => {
+    const t = caixaTexto.current;
+    const novo = inserirResposta(texto, t?.selectionStart ?? texto.length, r.mensagem);
+    setTexto(novo.texto);
+    setConsultaR(null);
+    requestAnimationFrame(() => {
+      t?.focus();
+      t?.setSelectionRange(novo.cursor, novo.cursor);
+    });
   };
   const marcar = (p: ParaMarcar) => {
     const t = caixaTexto.current;
@@ -331,6 +353,23 @@ export function CaixaDeEscrever({
         </div>
       ) : (
         <div className="relative flex items-end gap-2">
+          {consulta === null && consultaR !== null && respostas.length > 0 && (
+            <ul role="listbox" aria-label="Respostas rápidas" className="absolute bottom-12 left-0 right-0 z-30 max-h-64 overflow-y-auto rounded-lg border border-linha bg-superficie py-1 shadow-xl">
+              {respostas.map((r, i) => (
+                <li key={r.id} role="option" aria-selected={i === destaque}>
+                  <button
+                    type="button"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => usarResposta(r)}
+                    className={`block w-full px-3 py-1.5 text-left text-sm hover:bg-superficie-2 ${i === destaque ? "bg-superficie-2" : ""}`}
+                  >
+                    <b className="font-mono text-xs text-floresta-texto">/{r.atalho}</b>
+                    <span className="block truncate text-muted">{r.mensagem}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
           {consulta !== null && (sugestoes.length > 0 || (dados.isPending && !conhecidos.length)) && (
             <ul role="listbox" aria-label="Marcar alguém" className="absolute bottom-12 left-0 right-0 z-30 max-h-64 overflow-y-auto rounded-lg border border-linha bg-superficie py-1 shadow-xl">
               {dados.isPending && !sugestoes.length ? (
@@ -372,11 +411,20 @@ export function CaixaDeEscrever({
             onChange={(e) => {
               setTexto(e.target.value);
               conferirMencao(e.target.value, e.target.selectionStart);
+              conferirResposta(e.target.value, e.target.selectionStart);
               if (e.target.value.trim()) escrevendo();
               else parou();
             }}
-            onSelect={(e) => conferirMencao(e.currentTarget.value, e.currentTarget.selectionStart)}
-            onBlur={() => setTimeout(() => setConsulta(null), 150)}
+            onSelect={(e) => {
+              conferirMencao(e.currentTarget.value, e.currentTarget.selectionStart);
+              conferirResposta(e.currentTarget.value, e.currentTarget.selectionStart);
+            }}
+            onBlur={() =>
+              setTimeout(() => {
+                setConsulta(null);
+                setConsultaR(null);
+              }, 150)
+            }
             onPaste={(e) => {
               // Colar imagem (print) ou arquivo: entra como anexo, como no WhatsApp Web.
               const colados = [...e.clipboardData.files];
@@ -385,20 +433,24 @@ export function CaixaDeEscrever({
               adicionar(colados.map((f, i) => (f.name && f.name !== "image.png" ? f : new File([f], `imagem-colada-${i + 1}.${f.type.split("/")[1] ?? "png"}`, { type: f.type }))));
             }}
             onKeyDown={(e) => {
-              if (consulta !== null && sugestoes.length) {
+              // A lista aberta (marcar alguém ou respostas rápidas) pega as setas, Enter, Tab e Esc.
+              const lista = consulta !== null && sugestoes.length ? { n: sugestoes.length, escolher: (i: number) => marcar(sugestoes[i]!), fechar: () => setConsulta(null) }
+                : consultaR !== null && respostas.length ? { n: respostas.length, escolher: (i: number) => usarResposta(respostas[i]!), fechar: () => setConsultaR(null) }
+                : null;
+              if (lista) {
                 if (e.key === "ArrowDown" || e.key === "ArrowUp") {
                   e.preventDefault();
-                  setDestaque((d) => (d + (e.key === "ArrowDown" ? 1 : sugestoes.length - 1)) % sugestoes.length);
+                  setDestaque((d) => (d + (e.key === "ArrowDown" ? 1 : lista.n - 1)) % lista.n);
                   return;
                 }
                 if (e.key === "Enter" || e.key === "Tab") {
                   e.preventDefault();
-                  marcar(sugestoes[Math.min(destaque, sugestoes.length - 1)]!);
+                  lista.escolher(Math.min(destaque, lista.n - 1));
                   return;
                 }
                 if (e.key === "Escape") {
                   e.preventDefault();
-                  setConsulta(null);
+                  lista.fechar();
                   return;
                 }
               }

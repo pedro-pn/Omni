@@ -350,3 +350,49 @@ test('privacidade: lê os campos conhecidos e muda um por vez, só com valores q
   await assert.rejects(p.executar({ telefone: t, acao: 'mudar-privacidade', campo: 'senha', valor: 'all' }), /dados_invalidos/);
   await assert.rejects(p.executar({ telefone: t, acao: 'mudar-privacidade', campo: 'temporarias', valor: 60 }), /dados_invalidos/);
 });
+
+test('conta comercial: etiquetas, as conversas de cada uma e as respostas rápidas (só leitura); etiquetar e responder alteram', async () => {
+  const p = new PonteDeAcoes({
+    token: TOKEN,
+    escutar: false,
+    baileys: baileys([], {
+      regular: {
+        snapshot: {
+          version: { version: 3 },
+          records: [
+            registroDe(['label_edit', '1'], { labelEditAction: { name: 'Novo cliente', color: 1, predefinedId: 1 } }),
+            registroDe(['label_edit', '2'], { labelEditAction: { name: 'Pago', color: 5 } }),
+            registroDe(['label_edit', '3'], { labelEditAction: { name: 'Apagada', color: 2, deleted: true } }),
+            registroDe(['label_jid', '1', '5547900000077@s.whatsapp.net'], { labelAssociationAction: { labeled: true } }),
+            registroDe(['label_jid', '2', '5547900000077:3@s.whatsapp.net'], { labelAssociationAction: { labeled: true } }),
+            registroDe(['label_jid', '2', '120363000000000001@g.us'], { labelAssociationAction: { labeled: false } }),
+            registroDe(['label_jid', '3', '5547900000088@s.whatsapp.net'], { labelAssociationAction: { labeled: true } }),
+            registroDe(['quick_reply', '1764500000'], { quickReplyAction: { shortcut: 'endereco', message: 'Rua Exemplo, 100' } }),
+            registroDe(['quick_reply', '1764500001'], { quickReplyAction: { shortcut: 'velha', message: 'x', deleted: true } }),
+          ],
+        },
+        patches: [],
+      },
+    }),
+  });
+  const s = sessao('5547900000001', { versoes: { regular: { version: 3 } } });
+  p.attach(s.sock);
+  const t = '5547900000001';
+  const r = await p.executar({ telefone: t, acao: 'comercial' });
+  assert.deepEqual(r.etiquetas, [{ id: '1', nome: 'Novo cliente', cor: 1, predefinida: true }, { id: '2', nome: 'Pago', cor: 5, predefinida: false }]);
+  assert.deepEqual(r.porConversa, { '5547900000077@s.whatsapp.net': ['1', '2'] });
+  assert.deepEqual(r.respostas, [{ id: '1764500000', atalho: 'endereco', mensagem: 'Rua Exemplo, 100' }]);
+  await p.executar({ telefone: t, acao: 'etiquetar', jid: '120363000000000001@g.us', etiqueta: '2', marcar: true });
+  await p.executar({ telefone: t, acao: 'resposta-rapida', atalho: '/horario', mensagem: 'Das 8h às 18h.' });
+  await p.executar({ telefone: t, acao: 'resposta-rapida', id: '1764500000', apagar: true });
+  const criada = await p.executar({ telefone: t, acao: 'criar-etiqueta', nome: 'Orçamento', cor: 7 });
+  assert.equal(criada.id, '3');
+  const a = s.chamadas.filter((c) => c[0] === 'modify');
+  assert.deepEqual(a[0], ['modify', { addChatLabel: { labelId: '2' } }, '120363000000000001@g.us']);
+  assert.deepEqual(a[1], ['modify', { quickReply: { shortcut: 'horario', message: 'Das 8h às 18h.' } }, '']);
+  assert.deepEqual(a[2], ['modify', { quickReply: { timestamp: '1764500000', deleted: true } }, '']);
+  assert.deepEqual(a[3], ['modify', { addLabel: { id: '3', name: 'Orçamento', color: 7, deleted: false } }, '']);
+  await assert.rejects(p.executar({ telefone: t, acao: 'resposta-rapida', atalho: 'com espaço', mensagem: 'x' }), /dados_invalidos/);
+  await assert.rejects(p.executar({ telefone: t, acao: 'criar-etiqueta', nome: 'X', cor: 20 }), /dados_invalidos/);
+  await assert.rejects(p.executar({ telefone: t, acao: 'etiquetar', jid: '120363000000000001@g.us', etiqueta: 'abc', marcar: true }), /dados_invalidos/);
+});

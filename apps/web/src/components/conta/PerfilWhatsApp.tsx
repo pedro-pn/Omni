@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { fotoDoMeuPerfil, meuPerfilWhatsApp, minhaPrivacidade, mudarPrivacidade, salvarMeuPerfil, salvarPerfilComercial } from "../../lib/perfil-whatsapp-fns.ts";
 import { Carregando } from "../comum/Carregando.tsx";
+import { Catalogo, RespostasRapidas } from "../conversas/Comercial.tsx";
 
 /**
  * Meu perfil no WhatsApp, como no WhatsApp Web (30/11/2026): foto, nome e recado; na conta
@@ -183,6 +184,17 @@ export function PerfilWhatsApp() {
           {salvarComercial.isError && <p role="alert" className="text-sm text-vermelho">{erroDe(salvarComercial.error, "Não foi possível salvar.")}</p>}
           {salvarComercial.isSuccess && <p className="text-sm text-muted">Salvo no WhatsApp.</p>}
         </form>
+      )}
+      {p.comercial && (
+        <>
+          <RespostasRapidas />
+          <details className="rounded-lg border border-linha p-3">
+            <summary className="cursor-pointer font-medium">Meu catálogo</summary>
+            <div className="mt-3">
+              <Catalogo />
+            </div>
+          </details>
+        </>
       )}
     </section>
   );

@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { WhatsAppError, type ChaveDaMensagem, type ConfigWebhook, type EstadoConexao, type WhatsApp } from "./tipos.ts";
+import { WhatsAppError, type ChaveDaMensagem, type ConfigWebhook, type EstadoConexao, type ProdutoDoCatalogo, type WhatsApp } from "./tipos.ts";
 
 /**
  * Evolution API 2.3.7 (Baileys, pareamento por QR code) — a Evolution própria
@@ -438,6 +438,53 @@ export class EvolutionClient implements WhatsApp {
       ...(l.endereco?.trim() ? { address: l.endereco.trim().slice(0, 300) } : {}),
     });
     return this.chaveEnviada("message/sendLocation", r);
+  }
+
+  /** Catálogo de uma conta comercial (o próprio número sem `numero`): produtos visíveis, até umas 50. */
+  async catalogo(instancia: string, numero?: string): Promise<{ comercial: boolean; produtos: ProdutoDoCatalogo[] }> {
+    if (numero !== undefined && !/^\d{8,15}$/.test(numero)) throw new WhatsAppError("Número inválido", 400, "destino_invalido");
+    const r = await this.chamar("POST", "business/getCatalog", instancia, { ...(numero ? { number: numero } : {}), limit: 10 }, { timeoutMs: 30_000 });
+    if (r.status >= 400) this.falha("business/getCatalog", r.status);
+    const texto = z.string().max(4000).nullish().transform((v) => v || null);
+    const p = z
+      .object({
+        isBusiness: z.boolean().optional(),
+        catalog: z
+          .array(
+            z
+              .object({
+                id: z.string().max(80),
+                name: texto,
+                description: texto,
+                price: z.number().nullish(),
+                currency: z.string().max(8).nullish(),
+                url: texto,
+                isHidden: z.boolean().optional(),
+                imageUrls: z.object({ requested: texto, original: texto }).partial().nullish(),
+              })
+              .loose(),
+          )
+          .max(200)
+          .optional(),
+      })
+      .loose()
+      .safeParse(r.dados);
+    if (!p.success) throw new WhatsAppError("Resposta inesperada da Evolution", 502);
+    return {
+      comercial: p.data.isBusiness ?? false,
+      produtos: (p.data.catalog ?? [])
+        .filter((x) => !x.isHidden && x.name)
+        .map((x) => ({
+          id: x.id,
+          nome: x.name!,
+          descricao: x.description,
+          // O WhatsApp guarda o preço em milésimos da moeda.
+          preco: typeof x.price === "number" && Number.isFinite(x.price) && x.price > 0 ? x.price / 1000 : null,
+          moeda: x.currency ?? null,
+          link: x.url && /^https?:\/\//.test(x.url) ? x.url : null,
+          imagem: x.imageUrls?.requested ?? x.imageUrls?.original ?? null,
+        })),
+    };
   }
 
   /** Figurinha (a Evolution converte a imagem para figurinha do WhatsApp). */
