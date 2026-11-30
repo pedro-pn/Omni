@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useAbrirDados } from "../conversas/DadosDaConversa.tsx";
 import { separadorDoDia } from "../../lib/datas-sp.ts";
 import {
   ArrowLeft,
@@ -430,6 +431,7 @@ export function PainelContatoEmail({
   onAbrirEmail: (graphId: string) => void;
   onEscreverEmail: (para: string) => void;
 }) {
+  const abrirDados = useAbrirDados();
   const [vincular, setVincular] = useState(false);
   const q = useQuery({
     queryKey: ["unica", "emails", contato.enderecos.join(",")],
@@ -458,14 +460,23 @@ export function PainelContatoEmail({
         >
           <ArrowLeft size={20} />
         </button>
-        <Avatar c={contato} />
-        <div className="min-w-0">
-          <p className="truncate font-semibold">{contato.nome}</p>
-          <p className="truncate text-sm text-muted">
-            {contato.enderecos.join(", ")}
-            {contato.empresa ? ` · ${contato.empresa}` : ""}
-          </p>
-        </div>
+        {/* Tocar no nome abre os dados do contato ao lado (agenda da empresa, Prisma). */}
+        <button
+          type="button"
+          onClick={abrirDados ?? undefined}
+          disabled={!abrirDados}
+          title={abrirDados ? "Dados do contato" : undefined}
+          className="flex min-w-0 items-center gap-3 text-left disabled:cursor-default"
+        >
+          <Avatar c={contato} />
+          <span className="min-w-0">
+            <span className="block truncate font-semibold">{contato.nome}</span>
+            <span className="block truncate text-sm text-muted">
+              {contato.enderecos.join(", ")}
+              {contato.empresa ? ` · ${contato.empresa}` : ""}
+            </span>
+          </span>
+        </button>
         <div className="ml-auto flex items-center gap-2">
           <button
             type="button"

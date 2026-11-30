@@ -48,6 +48,7 @@ import {
   RelatoriosTecnicos,
   useRelatoriosDaMissao,
 } from "./RelatoriosMissao.tsx";
+import { useAbrirDados } from "../conversas/DadosDaConversa.tsx";
 import { TudoDaMissao } from "./TudoDaMissao.tsx";
 import { ParticipantesMissao } from "./ParticipantesMissao.tsx";
 import { AcessoMissao } from "./AcessoMissao.tsx";
@@ -519,6 +520,7 @@ export function MissionDetail({
   abaInicial?: string;
 }) {
   const etapa = etapaInfo(missao.stage);
+  const abrirDados = useAbrirDados();
   // "gerencial" (avisos antigos) abre o Interno na subaba Gerencial.
   const [escolhida, setAba] = useState<Aba | null>(
     abaInicial === "gerencial" ? "interno" : ABAS_VALIDAS.includes(abaInicial as Aba) ? (abaInicial as Aba) : null,
@@ -596,17 +598,26 @@ export function MissionDetail({
         >
           <ArrowLeft size={20} />
         </button>
-        <span className="flex size-10 items-center justify-center rounded-full bg-floresta text-white">
-          <Users size={18} aria-hidden />
-        </span>
-        <div className="min-w-0">
-          <h2 className="truncate font-semibold">
-            {tituloMissao(missao.code, missao.clientName)}
-          </h2>
-          <p className="truncate text-sm text-muted">
-            {etapaResumo(missao.stage)}
-          </p>
-        </div>
+        {/* Como no WhatsApp Web: tocar no nome abre os dados da missão (e do grupo) ao lado. */}
+        <button
+          type="button"
+          onClick={abrirDados ?? undefined}
+          disabled={!abrirDados}
+          title={abrirDados ? "Dados da missão" : undefined}
+          className="flex min-w-0 items-center gap-3 text-left disabled:cursor-default"
+        >
+          <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-floresta text-white">
+            <Users size={18} aria-hidden />
+          </span>
+          <span className="min-w-0">
+            <span className="block truncate font-semibold">
+              {tituloMissao(missao.code, missao.clientName)}
+            </span>
+            <span className="block truncate text-sm text-muted">
+              {etapaResumo(missao.stage)}
+            </span>
+          </span>
+        </button>
       </header>
       <nav
         aria-label="Abas da missão"

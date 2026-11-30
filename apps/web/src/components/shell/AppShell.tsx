@@ -27,8 +27,9 @@ import { emailDoAviso } from "../../lib/caixa-fns.ts";
 import { ContatoEPrisma } from "../unica/Sugestoes.tsx";
 import { acharContato, FiltrosDaCaixa, juntarContatos, ListaUnica, PainelContatoEmail, useAgenda, useCorrespondentes, type FiltroCaixa, type MissaoNaCaixa } from "../unica/CaixaUnica.tsx";
 import { eConversaPrivada, grupoDeCadaMissao } from "../../lib/missoes-whatsapp.ts";
+import { AbrirDadosContexto, PainelDeDados } from "../conversas/DadosDaConversa.tsx";
 import { iconeComBarraAntiga } from "../../lib/tela-iphone.ts";
-import type { Modulo } from "@omni/core";
+import { etapaResumo, tituloMissao, type Modulo } from "@omni/core";
 import { Carregando } from "../comum/Carregando.tsx";
 
 /**
@@ -178,6 +179,9 @@ export function AppShell({ me }: { me: Me }) {
   const [vistaTarefas, setVistaTarefas] = useState<VistaTarefas | null>(null);
   const [tarefaDoAviso, setTarefaDoAviso] = useState<string | null>(null);
   const [filtroRevisao, setFiltroRevisao] = useState<FiltroRevisao>("todas");
+  // Dados da conversa/missão (como no WhatsApp Web): abre ao tocar no nome no alto; fecha ao trocar.
+  const [dadosAbertos, setDadosAbertos] = useState(false);
+  const abrirDados = useCallback(() => setDadosAbertos(true), []);
   // Links: tarefa (/?task=ID, o formato do Foco, ou /?tarefa=ID), missão (/?missao=ID&aba=interno),
   // conversa (/?conversa=ID) e aba (/?ver=tarefas) — também o que a notificação do celular abre.
   useEffect(() => {
@@ -352,6 +356,7 @@ export function AppShell({ me }: { me: Me }) {
     Boolean(revisaoDados) ||
     ((view === "emails" || view === "tudo") && centroEmail !== null) ||
     Boolean(unico);
+  useEffect(() => setDadosAbertos(false), [view, conversaId, missaoId, contatoUnico]);
   const escreverEmail = (para: string) => setCentroEmail({ tipo: "escrever", rascunho: { para, cc: "", cco: "", assunto: "", texto: "" } });
   const trocarView = (v: View) => {
     setView(v);
@@ -363,12 +368,19 @@ export function AppShell({ me }: { me: Me }) {
     setBusca("");
   };
 
+  const temDados = dadosAbertos && Boolean(missao || conversa || unico);
   // relative + overflow-hidden: nada posicionado lá dentro (ex.: rótulo sr-only no fim de um
   // painel comprido) pode aumentar a página e criar uma rolagem da página inteira.
   return (
     // Fixa na janela inteira (no app instalado do iPhone, 100dvh vinha mais curto que a tela e sobrava
     // uma faixa embaixo), com as áreas seguras: o relógio em cima (faixa verde) e as laterais deitado.
-    <div className="fixed inset-0 grid overflow-hidden bg-floresta pt-[env(safe-area-inset-top)] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] grid-cols-[minmax(0,1fr)] grid-rows-[1fr_auto] md:grid-cols-[64px_340px_minmax(0,1fr)] md:grid-rows-1 xl:grid-cols-[64px_340px_minmax(0,1fr)_370px]">
+    <AbrirDadosContexto.Provider value={missao || conversa || unico ? abrirDados : null}>
+    <div
+      className={`fixed inset-0 grid overflow-hidden bg-floresta pt-[env(safe-area-inset-top)] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] grid-cols-[minmax(0,1fr)] grid-rows-[1fr_auto] md:grid-cols-[64px_340px_minmax(0,1fr)] md:grid-rows-1 ${
+        // A 4ª coluna só com o contexto das tarefas, a revisão (tabela larga) ou os dados abertos.
+        tarefasCtx || revisaoDados || temDados ? "xl:grid-cols-[64px_340px_minmax(0,1fr)_370px]" : "xl:grid-cols-[64px_340px_minmax(0,1fr)]"
+      }`}
+    >
       <AvisoIconeAntigo />
       {/* Trilho */}
       <nav
@@ -713,47 +725,67 @@ export function AppShell({ me }: { me: Me }) {
         <DetalheTarefa id={tarefaDoAviso} ctx={tarefas.data} meuId={me.id} onFechar={() => setTarefaDoAviso(null)} />
       )}
 
-      {/* Painel do contexto (a revisão semanal ocupa este espaço) */}
-      {!revisaoDados && (
-      <aside aria-label="Contexto" className="hidden border-l border-linha bg-superficie xl:block">
-        {tarefasCtx ? (
+      {/* Coluna da direita: o contexto das tarefas, ou os dados da conversa/missão quando abertos
+          (como no WhatsApp Web; fora da tela larga, por cima da conversa). A revisão usa este espaço. */}
+      {!revisaoDados && tarefasCtx ? (
+        <aside aria-label="Contexto" className="hidden border-l border-linha bg-superficie xl:block">
           <TarefasContexto ctx={tarefasCtx} vista={vistaTarefas ?? { tipo: "minhas" }} />
-        ) : missao ? (
-          <MissionContext missao={missao} />
-        ) : conversa && !conversa.grupo && conversa.telefone ? (
-          <div className="space-y-3 p-4">
-            <p className="rotulo text-muted">Contexto</p>
-            <p className="font-medium">{contatoDaConversa?.contatoId ? contatoDaConversa.nome : conversa.nome}</p>
-            {contatoDaConversa?.empresa && <p className="text-sm text-muted">{contatoDaConversa.empresa}</p>}
-            {contatoDaConversa && contatoDaConversa.enderecos.length > 0 && (
-              <ul className="space-y-0.5 text-sm">
-                {contatoDaConversa.enderecos.map((e) => (
-                  <li key={e} className="truncate text-muted">
-                    {e}
-                  </li>
-                ))}
-              </ul>
-            )}
-            {contatoDaConversa && <ContatoEPrisma contato={contatoDaConversa} />}
-            <NoPrismaInfo telefone={conversa.telefone} email={contatoDaConversa?.enderecos[0] ?? null} />
-          </div>
-        ) : unico ? (
-          <div className="space-y-3 p-4">
-            <p className="rotulo text-muted">Contexto</p>
-            <p className="font-medium">{unico.nome}</p>
-            {unico.empresa && <p className="text-sm text-muted">{unico.empresa}</p>}
-            <ContatoEPrisma contato={unico} />
-            <NoPrismaInfo email={unico.enderecos[0] ?? null} telefone={unico.telefones[0] ?? null} />
-          </div>
-        ) : (
-          <div className="p-4">
-            <p className="rotulo text-muted">Contexto</p>
-            <p className="mt-2 text-muted">Cliente, missão ou colaborador da conversa aberta.</p>
-          </div>
-        )}
-      </aside>
-      )}
+        </aside>
+      ) : !revisaoDados && temDados ? (
+        <aside
+          aria-label="Dados"
+          className="fixed inset-0 z-40 flex flex-col border-linha bg-superficie pt-[env(safe-area-inset-top)] sm:left-auto sm:w-[400px] sm:border-l sm:shadow-xl xl:static xl:z-auto xl:w-auto xl:pt-0 xl:shadow-none"
+        >
+          {missao ? (
+            <PainelDeDados
+              titulo="Dados da missão"
+              conversa={gruposDasMissoes.get(missao.id) ?? null}
+              cabecalho={{ nome: tituloMissao(missao.code, missao.clientName), subtitulo: etapaResumo(missao.stage) }}
+              extra={<MissionContext missao={missao} />}
+              onFechar={() => setDadosAbertos(false)}
+            />
+          ) : conversa ? (
+            <PainelDeDados
+              titulo={conversa.grupo ? "Dados do grupo" : "Dados do contato"}
+              conversa={conversa}
+              extra={
+                !conversa.grupo && conversa.telefone ? (
+                  <div className="space-y-3 p-4">
+                    {contatoDaConversa?.contatoId && contatoDaConversa.nome !== conversa.nome && <p className="font-medium">{contatoDaConversa.nome}</p>}
+                    {contatoDaConversa?.empresa && <p className="text-sm text-muted">{contatoDaConversa.empresa}</p>}
+                    {contatoDaConversa && contatoDaConversa.enderecos.length > 0 && (
+                      <ul className="space-y-0.5 text-sm">
+                        {contatoDaConversa.enderecos.map((e) => (
+                          <li key={e} className="truncate text-muted">
+                            {e}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                    {contatoDaConversa && <ContatoEPrisma contato={contatoDaConversa} />}
+                    <NoPrismaInfo telefone={conversa.telefone} email={contatoDaConversa?.enderecos[0] ?? null} />
+                  </div>
+                ) : null
+              }
+              onFechar={() => setDadosAbertos(false)}
+            />
+          ) : unico ? (
+            <PainelDeDados
+              titulo="Dados do contato"
+              cabecalho={{ nome: unico.nome, subtitulo: unico.empresa ?? unico.enderecos[0] ?? null }}
+              extra={
+                <div className="space-y-3 p-4">
+                  <ContatoEPrisma contato={unico} />
+                  <NoPrismaInfo email={unico.enderecos[0] ?? null} telefone={unico.telefones[0] ?? null} />
+                </div>
+              }
+              onFechar={() => setDadosAbertos(false)}
+            />
+          ) : null}
+        </aside>
+      ) : null}
     </div>
+    </AbrirDadosContexto.Provider>
   );
 }
 

@@ -316,3 +316,69 @@ describe("ponte de ações", () => {
     expect(() => new PonteDeAcoes({ url: "https://evolution:8099", token: "t".repeat(40) })).toThrow();
   });
 });
+
+describe("grupos pela Evolution (como no WhatsApp Web)", () => {
+  const G = "120363000000000001@g.us";
+  const q = `?groupJid=${encodeURIComponent(G)}`;
+  it("dados do grupo: nome, descrição, foto, admins e configurações", async () => {
+    const { c } = evolution({
+      [`GET group/findGroupInfos/omni-abc123${q}`]: [
+        {
+          status: 200,
+          body: {
+            subject: " Missão 5851 ",
+            desc: "Obra no cais",
+            pictureUrl: "https://pps.whatsapp.net/x.jpg",
+            owner: "5547900000001@s.whatsapp.net",
+            creation: 1764100000,
+            restrict: true,
+            announce: false,
+            participants: [
+              { id: "5547900000001@s.whatsapp.net", admin: "superadmin" },
+              { id: "222222222222222@lid", phoneNumber: "5547900000011@s.whatsapp.net", admin: "admin" },
+              { id: "5547900000012@s.whatsapp.net", admin: null },
+            ],
+          },
+        },
+      ],
+    });
+    const d = await c.dadosDoGrupo("omni-abc123", G);
+    expect(d).toMatchObject({ nome: "Missão 5851", descricao: "Obra no cais", soAdminsEditam: true, soAdminsEnviam: false });
+    expect(d?.participantes).toEqual([
+      { jid: "5547900000001@s.whatsapp.net", telefone: "5547900000001", admin: "dono" },
+      { jid: "222222222222222@lid", telefone: "5547900000011", admin: "admin" },
+      { jid: "5547900000012@s.whatsapp.net", telefone: "5547900000012", admin: null },
+    ]);
+  });
+
+  it("editar, participantes, link, sair e criar: rotas e corpos; recusa grupo e participantes inválidos", async () => {
+    const { c, chamadas } = evolution({
+      [`POST group/updateGroupSubject/omni-abc123${q}`]: [{ status: 201, body: {} }],
+      [`POST group/updateGroupDescription/omni-abc123${q}`]: [{ status: 201, body: {} }],
+      [`POST group/updateGroupPicture/omni-abc123${q}`]: [{ status: 201, body: {} }],
+      [`POST group/updateParticipant/omni-abc123${q}`]: [{ status: 201, body: {} }],
+      [`GET group/inviteCode/omni-abc123${q}`]: [{ status: 200, body: { inviteUrl: "https://chat.whatsapp.com/AbCdEfGhIjKl", inviteCode: "AbCdEfGhIjKl" } }],
+      [`DELETE group/leaveGroup/omni-abc123${q}`]: [{ status: 200, body: {} }],
+      ["POST group/create/omni-abc123"]: [{ status: 201, body: { id: G, subject: "Novo" } }],
+    });
+    await c.mudarNomeDoGrupo("omni-abc123", G, "  Missão 5851 - Cais ");
+    await c.mudarDescricaoDoGrupo("omni-abc123", G, "Nova descrição");
+    await c.mudarFotoDoGrupo("omni-abc123", G, Buffer.from("jpeg"));
+    await c.participantesDoGrupo("omni-abc123", G, "add", ["5547900000013", "x@broadcast"]);
+    expect(await c.linkDoGrupo("omni-abc123", G)).toBe("https://chat.whatsapp.com/AbCdEfGhIjKl");
+    await c.sairDoGrupo("omni-abc123", G);
+    expect(await c.criarGrupo("omni-abc123", "Novo", ["5547900000013", "abc"], "Descrição")).toBe(G);
+    expect(chamadas.map((x) => x.body)).toEqual([
+      { subject: "Missão 5851 - Cais" },
+      { description: "Nova descrição" },
+      { image: Buffer.from("jpeg").toString("base64") },
+      { action: "add", participants: ["5547900000013"] },
+      null,
+      null,
+      { subject: "Novo", participants: ["5547900000013"], description: "Descrição" },
+    ]);
+    await expect(c.mudarNomeDoGrupo("omni-abc123", "5547900000013@s.whatsapp.net", "x")).rejects.toMatchObject({ code: "destino_invalido" });
+    await expect(c.participantesDoGrupo("omni-abc123", G, "remove", ["abc"])).rejects.toMatchObject({ code: "destino_invalido" });
+  });
+});
+
