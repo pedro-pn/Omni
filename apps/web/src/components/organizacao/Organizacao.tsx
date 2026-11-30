@@ -89,8 +89,8 @@ export function AbasOrganizacao({
   onAba: (a: AbaOrganizacao) => void;
   /** Conversas: as arquivadas ficam na linha "Arquivadas" do topo da lista, como no WhatsApp. */
   semArquivadas?: boolean;
-  /** Filtros fixos depois de "Todas" (conversas: Não lidas, Favoritas, Grupos, como no WhatsApp Web). */
-  filtros?: Array<{ id: string; rotulo: string }>;
+  /** Filtros fixos depois de "Todas" (conversas: Não lidas, Favoritas, Grupos e as etiquetas, como no WhatsApp Web). */
+  filtros?: Array<{ id: string; rotulo: string; cor?: string }>;
 }) {
   const qc = useQueryClient();
   const org = useOrganizacao(tipo);
@@ -114,6 +114,8 @@ export function AbasOrganizacao({
       aba !== "todas" &&
       aba !== "arquivadas" &&
       !filtros.some((f) => f.id === aba) &&
+      // Etiqueta: a lista delas chega depois (do WhatsApp); não volta para Todas enquanto isso.
+      !aba.startsWith("etiqueta:") &&
       !pastas.some((p) => p.id === aba)
     )
       onAba("todas");
@@ -140,7 +142,8 @@ export function AbasOrganizacao({
             Todas
           </button>
           {filtros.map((f) => (
-            <button key={f.id} type="button" role="tab" aria-selected={aba === f.id} onClick={() => onAba(f.id)} className={abaClasse(aba === f.id)}>
+            <button key={f.id} type="button" role="tab" aria-selected={aba === f.id} onClick={() => onAba(f.id)} className={`${abaClasse(aba === f.id)} flex items-center gap-1`}>
+              {f.cor && <span className="size-2.5 rounded-full" style={{ background: f.cor }} aria-hidden />}
               {f.rotulo}
             </button>
           ))}

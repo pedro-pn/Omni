@@ -275,6 +275,48 @@ export class PonteDeAcoes {
     } catch {}
   }
 
+  /**
+   * Ferramentas da conta comercial (coleção "regular" do app state, só leitura): as etiquetas, as
+   * conversas de cada uma e as respostas rápidas. Guardadas 5 min; o que o Omni muda limpa a guarda.
+   */
+  async comercial(l, recarregar) {
+    if (!recarregar && l.comercial && Date.now() - l.comercial.em < 5 * 60_000) return l.comercial.dados;
+    const etiquetas = new Map();
+    const marcadas = new Map(); // "etiqueta|jid" -> true/false
+    const respostas = new Map();
+    const r = await this.lerColecao(l, 'regular', (op, indice, valor) => {
+      const tipo = indice?.[0];
+      if (tipo === 'label_edit' && typeof indice[1] === 'string') {
+        const e = valor?.labelEditAction;
+        if (op === OP_REMOVE || !e || e.deleted) etiquetas.delete(indice[1]);
+        else etiquetas.set(indice[1], { id: indice[1], nome: String(e.name ?? '').slice(0, 60), cor: Number(e.color ?? 0) || 0, predefinida: e.predefinedId != null });
+      } else if (tipo === 'label_jid' && typeof indice[1] === 'string' && typeof indice[2] === 'string') {
+        const alvo = indice[2].replace(/:\d+@/, '@');
+        if (!PESSOA.test(alvo) && !GRUPO.test(alvo)) return;
+        marcadas.set(`${indice[1]}|${alvo}`, op !== OP_REMOVE && valor?.labelAssociationAction?.labeled !== false);
+      } else if (tipo === 'quick_reply' && typeof indice[1] === 'string') {
+        const q = valor?.quickReplyAction;
+        if (op === OP_REMOVE || !q || q.deleted) respostas.delete(indice[1]);
+        else respostas.set(indice[1], { id: indice[1], atalho: String(q.shortcut ?? '').slice(0, 25), mensagem: String(q.message ?? '').slice(0, 4096) });
+      }
+    });
+    const porConversa = {};
+    for (const [k, sim] of marcadas) {
+      if (!sim) continue;
+      const [etiqueta, jid] = k.split('|');
+      if (!etiquetas.has(etiqueta)) continue;
+      (porConversa[jid] ??= []).push(etiqueta);
+    }
+    const dados = {
+      etiquetas: [...etiquetas.values()].filter((e) => e.nome),
+      porConversa,
+      respostas: [...respostas.values()].filter((q) => q.atalho && q.mensagem),
+      versao: r.versao,
+    };
+    l.comercial = { em: Date.now(), dados };
+    return dados;
+  }
+
   async executar(corpo) {
     const l = this.linha(corpo?.telefone);
     const jid = String(corpo?.jid ?? '');
@@ -458,6 +500,45 @@ export class PonteDeAcoes {
         const r = await l.sock.sendMessage(jid, conteudo, { ephemeralExpiration: exp, ...(quoted ? { quoted } : {}) });
         if (!r?.key?.id) throw Object.assign(new Error('falhou'), { status: 502 });
         return { id: r.key.id, jid: r.key.remoteJid };
+      }
+      case 'comercial':
+        return await this.comercial(l, corpo.recarregar === true);
+      case 'etiquetar': {
+        const etiqueta = String(corpo.etiqueta ?? '');
+        if ((!PESSOA.test(jid) && !GRUPO.test(jid)) || !/^\d{1,10}$/.test(etiqueta)) throw Object.assign(new Error('dados_invalidos'), { status: 400 });
+        await this.exigirSincronizada(l, 'regular');
+        await l.sock.chatModify(corpo.marcar === true ? { addChatLabel: { labelId: etiqueta } } : { removeChatLabel: { labelId: etiqueta } }, jid);
+        l.comercial = null;
+        return { ok: true };
+      }
+      case 'criar-etiqueta': {
+        // Etiqueta nova (nome e uma das 20 cores do WhatsApp): o id é o próximo número livre.
+        const nome = String(corpo.nome ?? '').trim().slice(0, 60);
+        const cor = Number(corpo.cor);
+        if (!nome || !Number.isInteger(cor) || cor < 0 || cor > 19) throw Object.assign(new Error('dados_invalidos'), { status: 400 });
+        const atual = await this.comercial(l, true);
+        const id = String(Math.max(0, ...atual.etiquetas.map((e) => Number(e.id) || 0)) + 1);
+        await this.exigirSincronizada(l, 'regular');
+        await l.sock.chatModify({ addLabel: { id, name: nome, color: cor, deleted: false } }, '');
+        l.comercial = null;
+        return { id };
+      }
+      case 'resposta-rapida': {
+        // Criar/editar (atalho sem "/", até 25; mensagem até 4096) ou apagar uma resposta rápida.
+        const id = corpo.id == null ? null : String(corpo.id);
+        if (id !== null && !/^\d{1,13}$/.test(id)) throw Object.assign(new Error('dados_invalidos'), { status: 400 });
+        await this.exigirSincronizada(l, 'regular');
+        if (corpo.apagar === true) {
+          if (!id) throw Object.assign(new Error('dados_invalidos'), { status: 400 });
+          await l.sock.chatModify({ quickReply: { timestamp: id, deleted: true } }, '');
+        } else {
+          const atalho = String(corpo.atalho ?? '').trim().replace(/^\//, '').slice(0, 25);
+          const mensagem = String(corpo.mensagem ?? '').trim().slice(0, 4096);
+          if (!/^[\p{L}\p{N}_-]+$/u.test(atalho) || !mensagem) throw Object.assign(new Error('dados_invalidos'), { status: 400 });
+          await l.sock.chatModify({ quickReply: { ...(id ? { timestamp: id } : {}), shortcut: atalho, message: mensagem } }, '');
+        }
+        l.comercial = null;
+        return { ok: true };
       }
       case 'privacidade': {
         const p = await l.sock.fetchPrivacySettings(true);

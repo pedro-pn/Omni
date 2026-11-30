@@ -81,6 +81,12 @@ export const LIMITES_FUNCOES: Record<string, RegraDeLimite[]> = {
   enviarFigurinha: [{ nome: "whatsapp-envio", max: 30, janelaMs: MIN }],
   // Transcrever mensagem de voz: chama a IA (OpenAI) a cada pedido novo.
   transcreverAudio: [{ nome: "ia-transcricao", max: 10, janelaMs: MIN }],
+  // WhatsApp Business: mudam a conta do WhatsApp; o catálogo pergunta ao WhatsApp.
+  etiquetarConversa: [{ nome: "whatsapp-conversa", max: 20, janelaMs: MIN }],
+  criarEtiqueta: [{ nome: "whatsapp-conversa", max: 20, janelaMs: MIN }],
+  salvarRespostaRapida: [{ nome: "whatsapp-conversa", max: 20, janelaMs: MIN }],
+  apagarRespostaRapida: [{ nome: "whatsapp-conversa", max: 20, janelaMs: MIN }],
+  catalogoDoWhatsApp: [{ nome: "whatsapp-catalogo", max: 10, janelaMs: MIN }],
   enviarEnqueteWhatsApp: [{ nome: "whatsapp-envio", max: 30, janelaMs: MIN }],
   enviarContatoNaConversa: [{ nome: "whatsapp-envio", max: 30, janelaMs: MIN }],
   enviarLocalizacaoWhatsApp: [{ nome: "whatsapp-envio", max: 30, janelaMs: MIN }],

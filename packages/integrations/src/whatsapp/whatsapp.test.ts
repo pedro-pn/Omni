@@ -99,6 +99,34 @@ describe("Evolution", () => {
     expect(chamadas).toHaveLength(3);
   });
 
+  it("catálogo: só produtos visíveis, preço em milésimos vira a moeda, link só http(s)", async () => {
+    const { c, chamadas } = evolution({
+      "POST business/getCatalog/omni-abc123": [
+        {
+          status: 201,
+          body: {
+            isBusiness: true,
+            catalog: [
+              { id: "P1", name: "Filtragem de óleo", description: "Por litro", price: 12500, currency: "BRL", url: "https://exemplo.invalid/p1", imageUrls: { requested: "https://mmg.whatsapp.net/a.jpg" } },
+              { id: "P2", name: "Escondido", isHidden: true },
+              { id: "P3", name: "Sem preço", url: "javascript:alert(1)" },
+            ],
+          },
+        },
+      ],
+    });
+    const r = await c.catalogo("omni-abc123", "5547900000077");
+    expect(chamadas[0]!.body).toEqual({ number: "5547900000077", limit: 10 });
+    expect(r).toEqual({
+      comercial: true,
+      produtos: [
+        { id: "P1", nome: "Filtragem de óleo", descricao: "Por litro", preco: 12.5, moeda: "BRL", link: "https://exemplo.invalid/p1", imagem: "https://mmg.whatsapp.net/a.jpg" },
+        { id: "P3", nome: "Sem preço", descricao: null, preco: null, moeda: null, link: null, imagem: null },
+      ],
+    });
+    await expect(c.catalogo("omni-abc123", "abc")).rejects.toMatchObject({ code: "destino_invalido" });
+  });
+
   it("eventos do webhook: lê o que está gravado e só grava de novo se faltar evento", async () => {
     const completo = evolution({ "GET webhook/find/omni-abc123": [{ status: 200, body: webhookGravado }] });
     await completo.c.garantirEventosDoWebhook("omni-abc123", WEBHOOK);

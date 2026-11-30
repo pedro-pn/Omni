@@ -18,6 +18,7 @@ import {
   Keyboard,
   Bell,
   BellOff,
+  Tag,
   UserPlus,
   Download,
   FileText,
@@ -69,6 +70,8 @@ import { PreviaDaConversa, usePresencaDoAlto, usePresencaNaConversa } from "./Pr
 import { avisarAtalho, irDepoisDeAbrir, irParaFeito, irParaPendente, ordemDaLista, ouvirAtalho, respostaPendente } from "../../lib/whatsapp-tela.ts";
 import { AudioComVelocidade, CartaoDeContato, Enquete, Gif, Localizacao, VisualizacaoUnica } from "./MidiaEspecial.tsx";
 import { AvisoDeBloqueio, DialogoSilenciar, silenciadaAgora } from "./ControleDaConversa.tsx";
+import { DialogoEtiquetas, EtiquetasNaLinha, useContaComercial } from "./Comercial.tsx";
+import { corDaEtiqueta } from "../../lib/comercial.ts";
 import { CaixaDeEscrever, useSoltarNaConversa, type AnexarNaCaixa } from "./CaixaDeEscrever.tsx";
 import { EscolherFundo, estiloDoFundo, useFundoDaConversa } from "./FundoConversa.tsx";
 import {
@@ -613,8 +616,20 @@ export function ListaConversas({
   const mantida = (c: ConversaResumo) => Boolean(org.data?.itens[c.id]?.arquivado);
   const arquivada = (c: ConversaResumo) => c.concluida || mantida(c);
   const arquivadas = conversas.filter(arquivada);
-  // Filtros como no WhatsApp Web (a aberta continua em "Não lidas" até sair dela).
-  const filtro = FILTROS_DA_LISTA.find((f) => f.id === aba);
+  // Filtros como no WhatsApp Web (a aberta continua em "Não lidas" até sair dela); no WhatsApp
+  // Business, uma por etiqueta.
+  const comercial = useContaComercial();
+  const filtros = [
+    ...FILTROS_DA_LISTA,
+    ...(comercial.data?.etiquetas ?? []).map((e) => ({
+      id: `etiqueta:${e.id}`,
+      rotulo: e.nome,
+      cor: corDaEtiqueta(e.cor),
+      vale: (c: ConversaResumo) => Boolean(comercial.data?.porConversa[c.id]?.includes(e.id)),
+      vazio: `Nenhuma conversa com a etiqueta "${e.nome}".`,
+    })),
+  ];
+  const filtro = filtros.find((f) => f.id === aba);
   const daAba = filtro
     ? conversas.filter((c) => !mantida(c) && (filtro.vale(c) || (filtro.id === "nao-lidas" && c.id === selecionada)))
     : filtrarPorAba(conversas, (c) => c.id, org.data, aba === "arquivadas" ? "todas" : aba);
@@ -657,7 +672,7 @@ export function ListaConversas({
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <BarraDoWhatsApp numero={meu.data?.numero ?? null} onSelecionar={onSelecionar} onFavoritas={() => setVerFavoritas(true)} />
-      {!termo && !verArquivadas && <AbasOrganizacao tipo="conversa" aba={aba} onAba={setAba} semArquivadas filtros={FILTROS_DA_LISTA} />}
+      {!termo && !verArquivadas && <AbasOrganizacao tipo="conversa" aba={aba} onAba={setAba} semArquivadas filtros={filtros} />}
       <ul className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden">
         {precisaConectar && (
           <li className="border-b border-linha bg-superficie-2">
@@ -857,8 +872,13 @@ const ItemConversa = memo(function ItemConversa({
   const silenciada = silenciadaAgora(c);
   const [silenciar, setSilenciar] = useState(false);
   const silencio = { rotulo: silenciada ? "Ativar notificações" : "Silenciar notificações", icone: silenciada ? Bell : BellOff, acao: () => setSilenciar(true) };
+  // WhatsApp Business: etiquetar pela lista.
+  const comercial = useContaComercial();
+  const [etiquetar, setEtiquetar] = useState(false);
+  const comEtiquetas = c.podeResponder && Boolean(comercial.data?.disponivel && comercial.data.etiquetas.length);
+  const etiquetas = { rotulo: "Etiquetar conversa", icone: Tag, acao: () => setEtiquetar(true) };
   const favorita = { rotulo: c.favorita ? "Tirar das favoritas" : "Adicionar às favoritas", icone: c.favorita ? HeartOff : Heart, acao: () => favoritar.mutate({ chatId: c.id, favorita: !c.favorita }) };
-  const menu = useMenuDeContexto([...(c.podeResponder ? [acaoLida(lida, alternarLida), silencio] : []), fixarOuDesafixar, favorita, concluirOuReabrir]);
+  const menu = useMenuDeContexto([...(c.podeResponder ? [acaoLida(lida, alternarLida), silencio] : []), ...(comEtiquetas ? [etiquetas] : []), fixarOuDesafixar, favorita, concluirOuReabrir]);
   return (
     <li className="group relative border-b border-linha" onContextMenu={menu.abrir}>
       {fundo}
@@ -881,6 +901,7 @@ const ItemConversa = memo(function ItemConversa({
           <span className="flex items-baseline justify-between gap-2">
             <span className={`truncate ${lida ? "font-medium" : "font-semibold"}`}>{c.nome}</span>
             <span className={`flex shrink-0 items-center gap-1 text-xs ${lida || silenciada ? "text-muted" : "font-semibold text-floresta-texto"}`}>
+              <EtiquetasNaLinha chatId={c.id} />
               {silenciada && <BellOff size={12} aria-label="Silenciada" className="text-muted" />}
               {c.fixadaEm && <Pin size={12} aria-label="Fixada" className="rotate-45 text-muted" />}
               {quandoCurto(c.ultimaEm)}
@@ -918,6 +939,7 @@ const ItemConversa = memo(function ItemConversa({
       )}
       {menu.menu}
       {silenciar && <DialogoSilenciar conversa={c} fechar={() => setSilenciar(false)} />}
+      {etiquetar && <DialogoEtiquetas conversa={c} fechar={() => setEtiquetar(false)} />}
     </li>
   );
 });

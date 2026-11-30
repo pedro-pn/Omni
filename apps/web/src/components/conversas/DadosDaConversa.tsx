@@ -1,6 +1,6 @@
 import { formatarTelefone } from "@omni/core";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, Camera, Check, ChevronRight, Copy, FileText, Heart, HeartOff, Link2, LogOut, MoreVertical, Pencil, Play, Search, Settings2, Star, UserPlus, Users, X } from "lucide-react";
+import { ArrowLeft, Camera, Check, ChevronRight, Copy, FileText, Heart, HeartOff, Link2, LogOut, MoreVertical, Pencil, Play, Search, Settings2, Star, Store, UserPlus, Users, X } from "lucide-react";
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 
 import type { ConversaResumo } from "../../lib/conversas-fns.ts";
@@ -25,6 +25,7 @@ import {
 } from "../../lib/whatsapp-grupos-fns.ts";
 import { Carregando } from "../comum/Carregando.tsx";
 import { ControleNosDados } from "./ControleDaConversa.tsx";
+import { Catalogo, EtiquetasNosDados } from "./Comercial.tsx";
 import { ImagemComPrevia } from "../comum/ImagemComPrevia.tsx";
 
 /**
@@ -55,7 +56,7 @@ export function PainelDeDados({
   extra?: ReactNode;
   onFechar: () => void;
 }) {
-  const [vista, setVista] = useState<"dados" | "midia" | "favoritas">("dados");
+  const [vista, setVista] = useState<"dados" | "midia" | "favoritas" | "catalogo">("dados");
   useEffect(() => setVista("dados"), [conversa?.id]);
   useEffect(() => {
     const esc = (e: KeyboardEvent) => e.key === "Escape" && onFechar();
@@ -70,6 +71,7 @@ export function PainelDeDados({
   });
   if (vista === "midia" && conversa) return <MidiaLinksDocs conversa={conversa} voltar={() => setVista("dados")} />;
   if (vista === "favoritas" && conversa) return <FavoritasDaConversa conversa={conversa} voltar={() => setVista("dados")} />;
+  if (vista === "catalogo" && conversa) return <Catalogo chatId={conversa.id} voltar={() => setVista("dados")} />;
   return (
     <div className="flex h-full min-h-0 flex-col bg-fundo">
       <header className="flex items-center gap-3 border-b border-linha bg-superficie px-4 py-3">
@@ -104,6 +106,15 @@ export function PainelDeDados({
         )}
         {extra && <div className="bg-superficie">{extra}</div>}
         {conversa?.grupo && <Participantes conversa={conversa} dados={dados.data} carregando={dados.isPending} />}
+        {conversa && !conversa.grupo && dados.data?.perfil?.comercial && conversa.telefone && (
+          <button type="button" onClick={() => setVista("catalogo")} className="flex w-full items-center justify-between bg-superficie px-4 py-3 text-left hover:bg-superficie-2">
+            <span className="flex items-center gap-2 text-sm text-muted">
+              <Store size={16} aria-hidden /> Catálogo
+            </span>
+            <ChevronRight size={16} aria-hidden className="text-muted" />
+          </button>
+        )}
+        {conversa && <EtiquetasNosDados conversa={conversa} />}
         {conversa && <FavoritarConversa conversa={conversa} />}
         {conversa && <ControleNosDados conversa={conversa} />}
         {conversa?.grupo && dados.data?.minha && <AcoesDoGrupo conversa={conversa} dados={dados.data} onSaiu={onFechar} />}

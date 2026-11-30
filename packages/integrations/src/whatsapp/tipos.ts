@@ -74,6 +74,8 @@ export interface WhatsApp {
   midia(instancia: string, waId: string): Promise<{ conteudo: Buffer; mimetype: string; nome: string | null }>;
   /** Perfil de um número (nome de perfil, recado, foto e dados da conta comercial). */
   perfil(instancia: string, numero: string): Promise<PerfilWhatsApp | null>;
+  /** Catálogo de uma conta comercial (o próprio número sem `numero`). */
+  catalogo(instancia: string, numero?: string): Promise<{ comercial: boolean; produtos: ProdutoDoCatalogo[] }>;
   /** Enquete, cartão de contato e localização. */
   enviarEnquete(instancia: string, para: string, e: { pergunta: string; opcoes: string[]; multipla: boolean }): Promise<{ id: string; jid: string }>;
   enviarContato(instancia: string, para: string, contatos: Array<{ nome: string; telefone: string }>): Promise<{ id: string; jid: string }>;
@@ -97,3 +99,6 @@ export interface WhatsApp {
   sairDoGrupo(instancia: string, jid: string): Promise<void>;
   criarGrupo(instancia: string, nome: string, participantes: string[], descricao?: string): Promise<string>;
 }
+
+/** Produto do catálogo de uma conta comercial (preço na moeda, não em milésimos). */
+export type ProdutoDoCatalogo = { id: string; nome: string; descricao: string | null; preco: number | null; moeda: string | null; link: string | null; imagem: string | null };
