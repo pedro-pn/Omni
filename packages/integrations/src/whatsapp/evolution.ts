@@ -13,7 +13,7 @@ import { WhatsAppError, type ChaveDaMensagem, type ConfigWebhook, type EstadoCon
 export const INSTANCIA_VALIDA = /^omni-[a-z0-9]{6,32}$/;
 
 /** Eventos que o Omni recebe pelo webhook (um endereço só, sem base64 de mídia). */
-export const EVENTOS_WEBHOOK = ["MESSAGES_UPSERT", "SEND_MESSAGE", "MESSAGES_UPDATE", "MESSAGES_DELETE", "MESSAGES_EDITED", "CONNECTION_UPDATE"] as const;
+export const EVENTOS_WEBHOOK = ["MESSAGES_UPSERT", "SEND_MESSAGE", "MESSAGES_UPDATE", "MESSAGES_DELETE", "MESSAGES_EDITED", "CONNECTION_UPDATE", "PRESENCE_UPDATE"] as const;
 
 /**
  * Configurações de cada número: não fica "online" nem marca como lido por conta própria.
@@ -102,6 +102,22 @@ export class EvolutionClient implements WhatsApp {
     if (!webhook.segredo || webhook.segredo.length < 32) throw new WhatsAppError("Segredo do webhook inválido", 400);
     const s = await this.chamar("POST", "settings/set", instancia, CONFIG_NUMERO);
     if (s.status < 200 || s.status >= 300) this.falha("settings/set", s.status);
+    await this.gravarWebhook(instancia, webhook);
+  }
+
+  /**
+   * Garante que o webhook do número tem todos os eventos que o Omni lê (número configurado antes de
+   * um evento novo, como a presença): lê o que está gravado e só grava de novo se faltar algum.
+   */
+  async garantirEventosDoWebhook(instancia: string, webhook: ConfigWebhook): Promise<void> {
+    if (!webhook.segredo || webhook.segredo.length < 32) throw new WhatsAppError("Segredo do webhook inválido", 400);
+    const f = await this.chamar("GET", "webhook/find", instancia);
+    const eventos = z.object({ enabled: z.boolean(), events: z.array(z.string()) }).loose().safeParse(f.dados);
+    if (eventos.success && eventos.data.enabled && EVENTOS_WEBHOOK.every((e) => eventos.data.events.includes(e))) return;
+    await this.gravarWebhook(instancia, webhook);
+  }
+
+  private async gravarWebhook(instancia: string, webhook: ConfigWebhook): Promise<void> {
     const w = await this.chamar("POST", "webhook/set", instancia, {
       webhook: { enabled: true, url: webhook.url, headers: { [CABECALHO_WEBHOOK]: webhook.segredo }, byEvents: false, base64: false, events: [...EVENTOS_WEBHOOK] },
     });
@@ -336,14 +352,16 @@ export class EvolutionClient implements WhatsApp {
     return { conteudo: Buffer.from(m.data.base64, "base64"), mimetype: m.data.mimetype.split(";")[0]!.trim().toLowerCase(), nome: m.data.fileName ?? null };
   }
 
-  async enviarTexto(instancia: string, para: string, texto: string, opcoes: { citada?: ChaveDaMensagem & { texto?: string | null } } = {}) {
+  async enviarTexto(instancia: string, para: string, texto: string, opcoes: { citada?: ChaveDaMensagem & { texto?: string | null }; mencoes?: string[] } = {}) {
     if (!DESTINO.test(para)) throw new WhatsAppError("Destino inválido", 400, "destino_invalido");
     if (!texto.trim() || texto.length > 4096) throw new WhatsAppError("Mensagem vazia ou longa demais", 400, "texto_invalido");
     const citada = opcoes.citada
       ? { quoted: { key: { remoteJid: opcoes.citada.remoteJid, fromMe: opcoes.citada.fromMe, id: opcoes.citada.id, ...(opcoes.citada.participant ? { participant: opcoes.citada.participant } : {}) }, message: { conversation: opcoes.citada.texto ?? "" } } }
       : {};
     // A prévia dos links fica com o WhatsApp de quem recebe (como no celular).
-    const r = await this.chamar("POST", "message/sendText", instancia, { number: para, text: texto, delay: 0, linkPreview: true, ...citada });
+    // Marcações (grupo): o texto traz "@<número>" e a lista diz quem foi marcado.
+    const mencoes = (opcoes.mencoes ?? []).filter((j) => /^\d{5,20}@(s\.whatsapp\.net|lid)$/.test(j)).slice(0, 50);
+    const r = await this.chamar("POST", "message/sendText", instancia, { number: para, text: texto, delay: 0, linkPreview: true, ...citada, ...(mencoes.length ? { mentioned: mencoes } : {}) });
     if (r.status !== 200 && r.status !== 201) this.falha("message/sendText", r.status);
     const k = z.object({ key: z.object({ id: z.string(), remoteJid: z.string() }) }).safeParse(r.dados);
     if (!k.success) throw new WhatsAppError("Resposta inesperada da Evolution", 502);

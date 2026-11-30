@@ -35,6 +35,7 @@ export {
   type ContatoUnico,
 } from "../../lib/caixa-unica.ts";
 import { FalhaAoCarregar } from "../comum/TentarDeNovo.tsx";
+import { PreviaDaConversa } from "../conversas/Presenca.tsx";
 import { TiqueDaLista, FotoConversa, quandoCurto, useMarcarConversaLida } from "../conversas/Conversas.tsx";
 import { CartaoEmail } from "./CartaoEmail.tsx";
 import { VincularContato } from "./Vincular.tsx";
@@ -381,7 +382,11 @@ const ItemContato = memo(function ItemContato({ c, selecionado, onSelecionar }: 
             <span className={`flex items-center gap-1 truncate text-sm ${lida ? "text-muted" : "text-ink"}`}>
               {c.canal === "email" ? <Mail size={13} aria-label="E-mail" className="shrink-0" /> : <MessageCircle size={13} aria-label="WhatsApp" className="shrink-0" />}
               {c.canal === "whatsapp" && <TiqueDaLista status={c.conversa?.minhaUltima} />}
-              <span className="truncate">{c.previa}</span>
+              {c.canal === "whatsapp" && c.conversa ? (
+                <PreviaDaConversa chatId={c.conversa.id} grupo={c.conversa.grupo} previa={c.previa} />
+              ) : (
+                <span className="truncate">{c.previa}</span>
+              )}
             </span>
           )}
           <span className="block truncate text-xs text-muted">

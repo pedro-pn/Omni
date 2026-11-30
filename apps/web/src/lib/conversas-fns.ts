@@ -9,6 +9,7 @@ import { getPool } from "../server/db.ts";
 import { getEnv } from "../server/env.ts";
 import { personIdFromRequest } from "../server/session.ts";
 import { enviarPeloWhatsApp } from "../server/whatsapp-envio.ts";
+import { confirmarLeitura } from "../server/whatsapp-presenca.ts";
 import { enderecoDoProxy } from "../server/email-imagem.ts";
 import { previaDoEndereco, type PreviaDeLink } from "../server/link-previa.ts";
 import { montarAgenda, nomeDaConversa, nomeDoAutor, type Agenda, type Mencao } from "./nomes-whatsapp.ts";
@@ -227,12 +228,19 @@ async function resumir(db: Db, filtro: ReturnType<typeof and> | undefined, limit
   }));
 }
 
-/** Marca a conversa como lida (agora) ou não lida, para esta pessoa (0075). Nada vai para o WhatsApp. */
+/**
+ * Marca a conversa como lida (agora) ou não lida, para esta pessoa (0075). Lida, com o envio real e
+ * pelo número da própria pessoa, também manda a confirmação de leitura ao WhatsApp (✓✓ azul para
+ * quem mandou), como o WhatsApp Web; não lida fica só no Omni.
+ */
 export const marcarConversaLida = createServerFn({ method: "POST" })
   .validator(z.object({ chatId: z.uuid(), lida: z.boolean() }))
   .handler(async ({ data }) => {
     const personId = await pessoa();
     const t = schema.whatsappChatReads;
+    const [antes] = data.lida
+      ? await withPerson(getPool(), personId, (db) => db.select({ em: t.readAt }).from(t).where(and(eq(t.personId, personId), eq(t.chatId, data.chatId))))
+      : [];
     await withPerson(getPool(), personId, (db) =>
       data.lida
         ? db.insert(t).values({ personId, chatId: data.chatId, readAt: new Date(), markedUnread: false }).onConflictDoUpdate({ target: [t.personId, t.chatId], set: { readAt: new Date(), markedUnread: false } })
@@ -240,6 +248,8 @@ export const marcarConversaLida = createServerFn({ method: "POST" })
     ).catch(() => {
       throw new ErroParaTela("Não foi possível marcar esta conversa.");
     });
+    // A confirmação ao WhatsApp não segura a tela (e falhar nela não desfaz a leitura no Omni).
+    if (data.lida) void confirmarLeitura(personId, data.chatId, antes?.em ?? null).catch(() => undefined);
     return { ok: true };
   });
 
@@ -412,9 +422,13 @@ export const enviarMensagemWhatsApp = createServerFn({ method: "POST" })
       texto: z.string().trim().min(1, "Escreva a mensagem.").max(4096, "Mensagem longa demais."),
       // Resposta: a mensagem citada.
       citada: z.object({ waId: z.string().min(1).max(128), deMim: z.boolean(), autorId: z.string().max(200).nullable().optional(), texto: z.string().max(300).nullable().optional() }).optional(),
+      // Marcações com @ no grupo: o texto traz "@<número>" de cada JID.
+      mencoes: z.array(z.string().regex(/^\d{5,20}@(s\.whatsapp\.net|lid)$/)).max(50).optional(),
     }),
   )
-  .handler(async ({ data }): Promise<{ modo: "ensaio" | "real" }> => enviarPeloWhatsApp(await pessoa(), data.chatId, data.texto, undefined, { citada: data.citada }));
+  .handler(async ({ data }): Promise<{ modo: "ensaio" | "real" }> =>
+    enviarPeloWhatsApp(await pessoa(), data.chatId, data.texto, undefined, { citada: data.citada, mencoes: data.mencoes }),
+  );
 
 /** Modo de envio deste ambiente (para a tela avisar quando é ensaio). */
 export const modoEnvioWhatsApp = createServerFn({ method: "GET" }).handler(async () => {

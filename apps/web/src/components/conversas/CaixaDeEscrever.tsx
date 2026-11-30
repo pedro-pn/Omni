@@ -1,0 +1,456 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { FileText, Mic, Paperclip, Send, Trash2, X } from "lucide-react";
+import { useEffect, useRef, useState, type DragEvent, type FormEvent, type MutableRefObject } from "react";
+
+import { enviarMensagemWhatsApp, modoEnvioWhatsApp, type ConversaResumo, type MensagemWhatsApp } from "../../lib/conversas-fns.ts";
+import { consultaDeMencao, filtrarParaMarcar, inserirMencao, textoParaEnviar, type MencaoEscrita, type ParaMarcar } from "../../lib/mencoes-escrever.ts";
+import { guardarRascunho, lerRascunho } from "../../lib/rascunhos.ts";
+import { dadosDaConversa } from "../../lib/whatsapp-grupos-fns.ts";
+import { RespondendoA } from "./AcoesDaMensagem.tsx";
+import { BotaoEmojis } from "./Emojis.tsx";
+import { BotaoFigurinhas } from "./Figurinhas.tsx";
+import { MAX_SEGUNDOS_VOZ, relogio, useGravador } from "./gravador.ts";
+import { useSinalizarEscrita } from "./Presenca.tsx";
+
+/**
+ * A caixa de escrever da conversa, como no WhatsApp Web (30/11/2026): rascunho por conversa,
+ * "digitando" para quem está do outro lado, "@" para marcar alguém no grupo, vários arquivos de uma
+ * vez (clipe, colar ou arrastar para a conversa; a legenda vai com o primeiro), emojis, figurinhas e
+ * mensagem de voz.
+ */
+
+export const MAX_ARQUIVOS = 10;
+const MAX_BYTES = 16 * 1024 * 1024;
+const TIPOS = "image/jpeg,image/png,image/webp,video/mp4,audio/*,application/pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.zip,.csv,.txt";
+
+/** Para a conversa entregar à caixa os arquivos soltos nela (arrastar e soltar). */
+export type AnexarNaCaixa = MutableRefObject<((arquivos: File[]) => void) | null>;
+
+type Envio = { texto: string; arquivos: File[]; citada?: MensagemWhatsApp | null; mencoes: MencaoEscrita[] };
+type FalhaDoEnvio = Error & { restantes?: File[]; primeiroFalhou?: boolean };
+
+function tipoDoArquivo(f: File): MensagemWhatsApp["tipo"] {
+  if (f.type.startsWith("image/")) return "imagem";
+  if (f.type.startsWith("video/")) return "video";
+  if (f.type.startsWith("audio/")) return "audio";
+  return "documento";
+}
+
+async function enviarArquivo(chatId: string, arquivo: File, legenda: string) {
+  if (arquivo.size > MAX_BYTES) throw new Error(`${arquivo.name}: grande demais (até 16 MB).`);
+  const form = new FormData();
+  form.set("chatId", chatId);
+  form.set("legenda", legenda);
+  form.set("arquivo", arquivo);
+  const r = await fetch("/api/whatsapp/arquivo", { method: "POST", body: form });
+  const corpo = (await r.json().catch(() => ({}))) as { erro?: string };
+  if (!r.ok) throw new Error(corpo.erro ?? `Não foi possível enviar ${arquivo.name}.`);
+}
+
+function Miniatura({ arquivo, tirar }: { arquivo: File; tirar: () => void }) {
+  // O endereço da imagem nasce e morre no mesmo efeito (no modo estrito o efeito roda duas vezes).
+  const [url, setUrl] = useState<string | null>(null);
+  useEffect(() => {
+    if (!arquivo.type.startsWith("image/")) return;
+    const u = URL.createObjectURL(arquivo);
+    setUrl(u);
+    return () => URL.revokeObjectURL(u);
+  }, [arquivo]);
+  return (
+    <li className="group relative flex size-16 shrink-0 items-center justify-center overflow-hidden rounded-md border border-linha bg-superficie-2" title={arquivo.name}>
+      {url ? (
+        <img src={url} alt={arquivo.name} className="size-full object-cover" />
+      ) : (
+        <span className="flex flex-col items-center gap-0.5 px-1 text-center text-[10px] leading-tight text-muted">
+          <FileText size={18} aria-hidden />
+          <span className="line-clamp-2 break-all">{arquivo.name}</span>
+        </span>
+      )}
+      <button type="button" onClick={tirar} aria-label={`Tirar ${arquivo.name}`} className="absolute right-0.5 top-0.5 rounded-full bg-superficie p-0.5 shadow">
+        <X size={12} />
+      </button>
+    </li>
+  );
+}
+
+export function CaixaDeEscrever({
+  conversa,
+  respondendo = null,
+  onResposta,
+  anexar,
+  conhecidos = [],
+}: {
+  conversa: ConversaResumo;
+  respondendo?: MensagemWhatsApp | null;
+  onResposta?: () => void;
+  anexar?: AnexarNaCaixa;
+  /** Quem já escreveu no grupo: vale para o "@" quando o WhatsApp não responde a lista ao vivo. */
+  conhecidos?: ParaMarcar[];
+}) {
+  const qc = useQueryClient();
+  const [texto, setTextoLocal] = useState(() => lerRascunho(conversa.id));
+  const [arquivos, setArquivos] = useState<File[]>([]);
+  const [avisoArquivos, setAvisoArquivos] = useState<string | null>(null);
+  const [mencoes, setMencoes] = useState<MencaoEscrita[]>([]);
+  const [consulta, setConsulta] = useState<string | null>(null);
+  const [destaque, setDestaque] = useState(0);
+  const seletor = useRef<HTMLInputElement>(null);
+  const caixaTexto = useRef<HTMLTextAreaElement>(null);
+  const { escrevendo, parou } = useSinalizarEscrita(conversa.id);
+  // O rascunho acompanha o texto (fica nesta conversa ao trocar de conversa ou recarregar).
+  const setTexto = (t: string) => {
+    setTextoLocal(t);
+    guardarRascunho(conversa.id, t);
+  };
+  // Responder: o cursor vai para a caixa de digitar.
+  useEffect(() => {
+    if (respondendo) caixaTexto.current?.focus();
+  }, [respondendo]);
+  const adicionar = (novos: File[]) => {
+    if (!novos.length) return;
+    setArquivos((atuais) => {
+      const todos = [...atuais, ...novos];
+      setAvisoArquivos(todos.length > MAX_ARQUIVOS ? `Até ${MAX_ARQUIVOS} arquivos por vez: os outros ficaram de fora.` : null);
+      return todos.slice(0, MAX_ARQUIVOS);
+    });
+    requestAnimationFrame(() => caixaTexto.current?.focus());
+  };
+  // Arquivos soltos na conversa (arrastar e soltar) chegam por aqui.
+  useEffect(() => {
+    if (!anexar) return;
+    anexar.current = adicionar;
+    return () => {
+      anexar.current = null;
+    };
+  });
+  // Participantes do grupo para o "@" (os mesmos dos dados da conversa).
+  const dados = useQuery({
+    queryKey: ["whatsapp", "dados", conversa.id],
+    queryFn: () => dadosDaConversa({ data: { chatId: conversa.id } }),
+    enabled: conversa.grupo && consulta !== null,
+    staleTime: 5 * 60_000,
+  });
+  const aoVivo = dados.data?.grupoInfo?.participantes ?? [];
+  const paraMarcar: ParaMarcar[] = aoVivo.length
+    ? aoVivo.filter((p) => !p.eu).map((p) => ({ jid: p.jid, nome: p.nome, perfil: p.perfil, telefone: p.telefone }))
+    : conhecidos;
+  const sugestoes = consulta !== null ? filtrarParaMarcar(paraMarcar, consulta) : [];
+  const conferirMencao = (t: string, cursor: number) => {
+    if (!conversa.grupo) return;
+    const c = consultaDeMencao(t.slice(0, cursor));
+    setConsulta(c);
+    if (c !== consulta) setDestaque(0);
+  };
+  const marcar = (p: ParaMarcar) => {
+    const t = caixaTexto.current;
+    // Quem não está na agenda entra pelo nome de perfil (como o WhatsApp mostra), não pelo número.
+    const r = inserirMencao(texto, t?.selectionStart ?? texto.length, /^[+\d\s()-]+$/.test(p.nome) && p.perfil ? p.perfil : p.nome);
+    setTexto(r.texto);
+    setMencoes((ms) => [...ms.filter((m) => m.rotulo !== r.rotulo), { rotulo: r.rotulo, jid: p.jid }]);
+    setConsulta(null);
+    requestAnimationFrame(() => {
+      t?.focus();
+      t?.setSelectionRange(r.cursor, r.cursor);
+    });
+  };
+  const gravador = useGravador();
+  // Emoji no ponto do cursor (ou no fim), e o cursor depois dele.
+  const inserirEmoji = (emoji: string) => {
+    const t = caixaTexto.current;
+    const ini = t?.selectionStart ?? texto.length;
+    const fim = t?.selectionEnd ?? texto.length;
+    setTexto(texto.slice(0, ini) + emoji + texto.slice(fim));
+    requestAnimationFrame(() => {
+      t?.focus();
+      t?.setSelectionRange(ini + emoji.length, ini + emoji.length);
+    });
+  };
+  const enviarVoz = useMutation({
+    mutationFn: async () => {
+      const voz = await gravador.terminar();
+      parou();
+      if (!voz) throw new Error("Nada foi gravado.");
+      if (voz.size > MAX_BYTES) throw new Error("Áudio grande demais (até 16 MB).");
+      const form = new FormData();
+      form.set("chatId", conversa.id);
+      form.set("voz", "1");
+      form.set("arquivo", voz);
+      const r = await fetch("/api/whatsapp/arquivo", { method: "POST", body: form });
+      const corpo = (await r.json().catch(() => ({}))) as { erro?: string };
+      if (!r.ok) throw new Error(corpo.erro ?? "Não foi possível enviar o áudio.");
+      return corpo;
+    },
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ["whatsapp", "mensagens", conversa.id] }),
+  });
+  // No teto de tempo, envia o que gravou.
+  useEffect(() => {
+    if (gravador.gravando && gravador.segundos >= MAX_SEGUNDOS_VOZ && !enviarVoz.isPending) enviarVoz.mutate();
+  }, [gravador.gravando, gravador.segundos, enviarVoz]);
+  // Gravando: "gravando áudio…" para quem está do outro lado (renovado enquanto grava).
+  useEffect(() => {
+    if (gravador.gravando) escrevendo("gravando");
+  }, [gravador.gravando, gravador.segundos, escrevendo]);
+  const modo = useQuery({ queryKey: ["whatsapp", "modo"], queryFn: () => modoEnvioWhatsApp(), staleTime: Infinity });
+  // Como no WhatsApp Web: a mensagem entra na conversa na hora (com o relógio) e a caixa já
+  // fica livre; a confirmação do servidor troca pela de verdade. Se der erro, o que não saiu volta.
+  const chaveMensagens = ["whatsapp", "mensagens", conversa.id];
+  const enviar = useMutation({
+    onMutate: async (v: Envio) => {
+      setTexto("");
+      setMencoes([]);
+      setConsulta(null);
+      onResposta?.();
+      setArquivos([]);
+      setAvisoArquivos(null);
+      parou();
+      if (seletor.current) seletor.current.value = "";
+      await qc.cancelQueries({ queryKey: chaveMensagens });
+      const base = { deMim: true, autor: null, status: null, pendente: true, em: new Date().toISOString() } as const;
+      const citada = v.citada?.waId ? { waId: v.citada.waId, texto: v.citada.texto, autorId: v.citada.deMim ? null : (v.citada.autorId ?? null) } : null;
+      const pendentes: MensagemWhatsApp[] = v.arquivos.length
+        ? v.arquivos.map((f, i) => ({ ...base, id: `pendente-${crypto.randomUUID()}`, tipo: tipoDoArquivo(f), texto: i === 0 ? v.texto.trim() || null : null, arquivo: f.name, citada: null }))
+        : [{ ...base, id: `pendente-${crypto.randomUUID()}`, tipo: "texto", texto: v.texto.trim() || null, arquivo: null, citada }];
+      qc.setQueryData<MensagemWhatsApp[]>(chaveMensagens, (atual) => [...(atual ?? []), ...pendentes]);
+      return { pendentes: new Set(pendentes.map((p) => p.id)) };
+    },
+    onError: (e: FalhaDoEnvio, v, ctx) => {
+      qc.setQueryData<MensagemWhatsApp[]>(chaveMensagens, (atual) => (atual ?? []).filter((m) => !ctx?.pendentes.has(m.id)));
+      // Volta o que não saiu (os arquivos que já foram não se repetem).
+      if (!v.arquivos.length || e.primeiroFalhou) {
+        setTexto(v.texto);
+        setMencoes(v.mencoes);
+      }
+      setArquivos(e.restantes ?? v.arquivos);
+    },
+    mutationFn: async ({ texto, arquivos, citada, mencoes }: Envio) => {
+      if (!arquivos.length) {
+        const final = textoParaEnviar(texto, mencoes);
+        return enviarMensagemWhatsApp({
+          data: {
+            chatId: conversa.id,
+            texto: final.texto,
+            ...(final.jids.length ? { mencoes: final.jids } : {}),
+            ...(citada?.waId ? { citada: { waId: citada.waId, deMim: citada.deMim, autorId: citada.autorId ?? null, texto: citada.texto } } : {}),
+          },
+        });
+      }
+      for (let i = 0; i < arquivos.length; i++) {
+        try {
+          await enviarArquivo(conversa.id, arquivos[i]!, i === 0 ? texto : "");
+        } catch (error) {
+          throw Object.assign(error instanceof Error ? error : new Error("Não foi possível enviar o arquivo."), { restantes: arquivos.slice(i), primeiroFalhou: i === 0 });
+        }
+      }
+      return { modo: "real" as const };
+    },
+    onSettled: () => {
+      void qc.invalidateQueries({ queryKey: chaveMensagens });
+      void qc.invalidateQueries({ queryKey: ["whatsapp", "conversas"] });
+    },
+  });
+  const submeter = (e: FormEvent) => {
+    e.preventDefault();
+    if (texto.trim() || arquivos.length) enviar.mutate({ texto, arquivos, citada: respondendo, mencoes });
+  };
+  if (modo.data?.modo === "desligado") {
+    return <footer className="border-t border-linha bg-superficie px-5 py-3 text-sm text-muted">O envio pelo WhatsApp está desligado neste ambiente.</footer>;
+  }
+  return (
+    <form onSubmit={submeter} className="border-t border-linha bg-superficie px-5 py-3">
+      {respondendo && <RespondendoA m={respondendo} onFechar={() => onResposta?.()} />}
+      {modo.data?.modo === "ensaio" && <p className="mb-1 text-xs text-muted">Modo de ensaio: a mensagem fica registrada no Omni e não sai pelo WhatsApp.</p>}
+      {enviar.isError && <p className="mb-1 text-sm text-vermelho">{(enviar.error as Error).message}</p>}
+      {(enviarVoz.isError || gravador.erro) && (
+        <p role="alert" className="mb-1 text-sm text-vermelho">
+          {gravador.erro ?? (enviarVoz.error as Error).message}
+        </p>
+      )}
+      {enviarVoz.isPending && <p className="mb-1 text-sm text-muted">Enviando o áudio…</p>}
+      {arquivos.length > 0 && (
+        <div className="mb-2">
+          <ul aria-label="Arquivos para enviar" className="flex gap-2 overflow-x-auto pb-1">
+            {arquivos.map((f, i) => (
+              <Miniatura key={`${f.name}-${f.size}-${f.lastModified}-${i}`} arquivo={f} tirar={() => setArquivos((as) => as.filter((_, j) => j !== i))} />
+            ))}
+          </ul>
+          <p className="text-xs text-muted">
+            {arquivos.length === 1 ? "1 arquivo" : `${arquivos.length} arquivos`}
+            {arquivos.length > 1 ? " · a legenda vai com o primeiro" : ""}
+            {avisoArquivos ? ` · ${avisoArquivos}` : ""}
+          </p>
+        </div>
+      )}
+      {gravador.gravando ? (
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              gravador.cancelar();
+              parou();
+            }}
+            aria-label="Descartar a gravação"
+            title="Descartar"
+            className="flex size-10 items-center justify-center rounded-md border border-linha text-vermelho hover:bg-superficie-2"
+          >
+            <Trash2 size={18} />
+          </button>
+          <p className="flex flex-1 items-center gap-2 rounded-md border border-linha bg-superficie-2 px-3 py-2" aria-live="polite">
+            <span className="size-2.5 animate-pulse rounded-full bg-vermelho" aria-hidden />
+            <span className="font-mono tabular-nums">{relogio(gravador.segundos)}</span>
+            <span className="text-sm text-muted">Gravando…</span>
+          </p>
+          <button
+            type="button"
+            onClick={() => enviarVoz.mutate()}
+            disabled={enviarVoz.isPending}
+            aria-label="Enviar o áudio"
+            className="flex size-10 items-center justify-center rounded-md bg-floresta text-white disabled:opacity-60"
+          >
+            <Send size={18} />
+          </button>
+        </div>
+      ) : (
+        <div className="relative flex items-end gap-2">
+          {consulta !== null && (sugestoes.length > 0 || (dados.isPending && !conhecidos.length)) && (
+            <ul role="listbox" aria-label="Marcar alguém" className="absolute bottom-12 left-0 right-0 z-30 max-h-64 overflow-y-auto rounded-lg border border-linha bg-superficie py-1 shadow-xl">
+              {dados.isPending && !sugestoes.length ? (
+                <li className="px-3 py-2 text-sm text-muted">Carregando os participantes…</li>
+              ) : (
+                sugestoes.map((p, i) => (
+                  <li key={p.jid} role="option" aria-selected={i === destaque}>
+                    <button
+                      type="button"
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => marcar(p)}
+                      className={`flex w-full items-baseline gap-2 px-3 py-1.5 text-left text-sm hover:bg-superficie-2 ${i === destaque ? "bg-superficie-2" : ""}`}
+                    >
+                      <span className="truncate font-medium">{p.nome}</span>
+                      {p.perfil && <span className="truncate text-xs text-muted">~ {p.perfil}</span>}
+                    </button>
+                  </li>
+                ))
+              )}
+            </ul>
+          )}
+          <BotaoEmojis aoEscolher={inserirEmoji} />
+          <BotaoFigurinhas chatId={conversa.id} />
+          <input
+            ref={seletor}
+            type="file"
+            hidden
+            multiple
+            accept={TIPOS}
+            onChange={(e) => {
+              adicionar([...(e.target.files ?? [])]);
+              e.target.value = "";
+            }}
+          />
+          <button
+            type="button"
+            onClick={() => seletor.current?.click()}
+            aria-label="Anexar arquivos"
+            title="Anexar (ou cole/arraste para a conversa)"
+            className="flex size-10 items-center justify-center rounded-md border border-linha hover:bg-superficie-2"
+          >
+            <Paperclip size={18} />
+          </button>
+          <textarea
+            ref={caixaTexto}
+            value={texto}
+            onChange={(e) => {
+              setTexto(e.target.value);
+              conferirMencao(e.target.value, e.target.selectionStart);
+              if (e.target.value.trim()) escrevendo();
+              else parou();
+            }}
+            onSelect={(e) => conferirMencao(e.currentTarget.value, e.currentTarget.selectionStart)}
+            onBlur={() => setTimeout(() => setConsulta(null), 150)}
+            onPaste={(e) => {
+              // Colar imagem (print) ou arquivo: entra como anexo, como no WhatsApp Web.
+              const colados = [...e.clipboardData.files];
+              if (!colados.length) return;
+              e.preventDefault();
+              adicionar(colados.map((f, i) => (f.name && f.name !== "image.png" ? f : new File([f], `imagem-colada-${i + 1}.${f.type.split("/")[1] ?? "png"}`, { type: f.type }))));
+            }}
+            onKeyDown={(e) => {
+              if (consulta !== null && sugestoes.length) {
+                if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+                  e.preventDefault();
+                  setDestaque((d) => (d + (e.key === "ArrowDown" ? 1 : sugestoes.length - 1)) % sugestoes.length);
+                  return;
+                }
+                if (e.key === "Enter" || e.key === "Tab") {
+                  e.preventDefault();
+                  marcar(sugestoes[Math.min(destaque, sugestoes.length - 1)]!);
+                  return;
+                }
+                if (e.key === "Escape") {
+                  e.preventDefault();
+                  setConsulta(null);
+                  return;
+                }
+              }
+              if (e.key === "Enter" && !e.shiftKey) submeter(e);
+            }}
+            rows={1}
+            maxLength={4096}
+            placeholder={arquivos.length ? "Legenda (opcional)" : `Responder pelo ${conversa.numero.rotulo}…`}
+            aria-label="Mensagem"
+            className="max-h-40 min-h-10 flex-1 resize-y rounded-md border border-linha bg-superficie-2 px-3 py-2"
+          />
+          {texto.trim() || arquivos.length ? (
+            <button type="submit" disabled={enviar.isPending} aria-label="Enviar" className="flex size-10 items-center justify-center rounded-md bg-floresta text-white disabled:opacity-60">
+              <Send size={18} />
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => void gravador.iniciar()}
+              disabled={enviarVoz.isPending}
+              aria-label="Gravar mensagem de voz"
+              title="Gravar mensagem de voz"
+              className="flex size-10 items-center justify-center rounded-md bg-floresta text-white disabled:opacity-60"
+            >
+              <Mic size={18} />
+            </button>
+          )}
+        </div>
+      )}
+    </form>
+  );
+}
+
+/** Arrastar arquivos para a conversa (como no WhatsApp Web): a área mostra "Solte para enviar". */
+export function useSoltarNaConversa(ativo: boolean, anexar: AnexarNaCaixa) {
+  const [sobre, setSobre] = useState(false);
+  const contador = useRef(0);
+  const temArquivos = (e: DragEvent) => ativo && [...e.dataTransfer.types].includes("Files");
+  return {
+    sobre,
+    props: {
+      onDragEnter: (e: DragEvent) => {
+        if (!temArquivos(e)) return;
+        e.preventDefault();
+        contador.current += 1;
+        setSobre(true);
+      },
+      onDragOver: (e: DragEvent) => {
+        if (!temArquivos(e)) return;
+        e.preventDefault();
+        e.dataTransfer.dropEffect = "copy";
+      },
+      onDragLeave: (e: DragEvent) => {
+        if (!temArquivos(e)) return;
+        contador.current = Math.max(0, contador.current - 1);
+        if (!contador.current) setSobre(false);
+      },
+      onDrop: (e: DragEvent) => {
+        if (!temArquivos(e)) return;
+        e.preventDefault();
+        contador.current = 0;
+        setSobre(false);
+        anexar.current?.([...e.dataTransfer.files]);
+      },
+    },
+  };
+}

@@ -86,6 +86,22 @@ export class PonteDeAcoes {
     return r.data.figurinhas.map(({ id, mimetype, animada }) => ({ id, mimetype, animada }));
   }
 
+  /**
+   * Presença, como o WhatsApp Web: "online" enquanto a pessoa usa o Omni (renovar a cada 20 s; a
+   * ponte volta a "offline" sozinha 45 s depois da última renovação, ou 3 s depois de "ausente"),
+   * "digitando"/"gravando"/"pausado" na conversa e acompanhar a presença de quem está nela (o
+   * WhatsApp só manda a presença dos outros a quem está online).
+   */
+  async presenca(telefone: string, estado: "online" | "ausente" | "digitando" | "gravando" | "pausado", jid?: string): Promise<void> {
+    await this.chamar({ telefone, acao: "presenca", estado, ...(jid ? { jid } : {}) }, 10_000);
+  }
+
+  /** Confirmação de leitura (✓✓ azul) das mensagens recebidas; o WhatsApp respeita a privacidade da conta. */
+  async ler(telefone: string, jid: string, mensagens: Array<{ id: string; participante?: string | null }>): Promise<void> {
+    if (!mensagens.length) return;
+    await this.chamar({ telefone, acao: "ler", jid, mensagens: mensagens.slice(0, 100).map((m) => ({ id: m.id, ...(m.participante ? { participante: m.participante } : {}) })) }, 15_000);
+  }
+
   /** A imagem de uma figurinha favorita do celular (até 1 MB). */
   async figurinha(telefone: string, id: string): Promise<{ mimetype: string; conteudo: Buffer }> {
     const d = await this.chamar({ telefone, acao: "figurinha", id }, 30_000);

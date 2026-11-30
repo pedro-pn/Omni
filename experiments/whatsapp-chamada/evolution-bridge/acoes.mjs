@@ -12,6 +12,11 @@ const ID = /^[A-Za-z0-9_-]{4,128}$/;
 const MAX_CORPO = 64 * 1024;
 const digitos = (s) => String(s ?? '').replace(/\D/g, '');
 const SETE_DIAS = 7 * 24 * 3600;
+// Presença: "online" vale 45 s depois da última renovação (a tela renova a cada 20 s enquanto a
+// pessoa usa o Omni); "ausente" encurta para 3 s (outra aba ainda pode renovar).
+const ONLINE_MS = 45_000;
+const AUSENTE_MS = 3_000;
+const ESTADO_NA_CONVERSA = { digitando: 'composing', gravando: 'recording', pausado: 'paused' };
 
 // Coleção do app state com os contatos salvos (contactAction), e as das ações que a ponte altera.
 const COLECAO_CONTATOS = 'critical_unblock_low';
@@ -65,7 +70,10 @@ export class PonteDeAcoes {
       guardar(h?.contacts, false);
     });
     sock.ev.on('connection.update', (u) => {
-      if (u.connection === 'close') this.linhas.delete(sock.ws);
+      if (u.connection === 'close') {
+        if (linha.relogio) clearInterval(linha.relogio);
+        this.linhas.delete(sock.ws);
+      }
     });
     return sock;
   }
@@ -227,6 +235,29 @@ export class PonteDeAcoes {
     if (!(versaoNum(v?.version) > 0)) throw Object.assign(new Error('colecao_fora_de_sincronia'), { status: 409 });
   }
 
+  /** "online" (como o WhatsApp Web em foco) até `ate`; um relógio volta a "offline" quando vence. */
+  async ficarOnline(l, ms) {
+    l.onlineAte = Date.now() + ms;
+    if (!l.online) {
+      await l.sock.sendPresenceUpdate('available');
+      l.online = true;
+    }
+    if (!l.relogio) {
+      l.relogio = setInterval(() => void this.conferirPresenca(l), 1_000);
+      l.relogio.unref?.();
+    }
+  }
+
+  async conferirPresenca(l) {
+    if (!l.online || Date.now() < (l.onlineAte ?? 0)) return;
+    l.online = false;
+    clearInterval(l.relogio);
+    l.relogio = null;
+    try {
+      await l.sock.sendPresenceUpdate('unavailable');
+    } catch {}
+  }
+
   async executar(corpo) {
     const l = this.linha(corpo?.telefone);
     const jid = String(corpo?.jid ?? '');
@@ -303,6 +334,32 @@ export class PonteDeAcoes {
         }
         const eu = digitos(String(l.sock.authState?.creds?.me?.lid ?? '').split(':')[0].split('@')[0]);
         return { mapa, eu: eu ? `${eu}@lid` : null };
+      }
+      case 'presenca': {
+        const estado = String(corpo.estado ?? '');
+        if (!['online', 'ausente', ...Object.keys(ESTADO_NA_CONVERSA)].includes(estado) || (jid && !PESSOA.test(jid) && !GRUPO.test(jid)) ||
+            (ESTADO_NA_CONVERSA[estado] && !jid)) throw Object.assign(new Error('dados_invalidos'), { status: 400 });
+        if (estado === 'ausente') {
+          if (l.online) l.onlineAte = Math.min(l.onlineAte ?? 0, Date.now() + AUSENTE_MS);
+          return { ok: true };
+        }
+        await this.ficarOnline(l, ONLINE_MS);
+        // Acompanhar quem está na conversa aberta (a resposta vem pelo webhook, presence.update).
+        if (estado === 'online' && jid) await l.sock.presenceSubscribe(jid);
+        else if (jid) await l.sock.sendPresenceUpdate(ESTADO_NA_CONVERSA[estado], jid);
+        return { ok: true };
+      }
+      case 'ler': {
+        // Confirmação de leitura (✓✓ azul), como o WhatsApp Web ao abrir a conversa. O Baileys lê a
+        // privacidade da conta: sem confirmação de leitura, só os meus aparelhos ficam sabendo.
+        if (!PESSOA.test(jid) && !GRUPO.test(jid)) throw Object.assign(new Error('dados_invalidos'), { status: 400 });
+        const lista = Array.isArray(corpo.mensagens) ? corpo.mensagens.slice(0, 100) : [];
+        const chaves = lista
+          .filter((m) => ID.test(String(m?.id ?? '')))
+          .map((m) => ({ remoteJid: jid, id: m.id, fromMe: false, ...(GRUPO.test(jid) && PESSOA.test(String(m.participante ?? '')) ? { participant: m.participante } : {}) }));
+        if (!chaves.length) throw Object.assign(new Error('dados_invalidos'), { status: 400 });
+        await l.sock.readMessages(chaves);
+        return { ok: true, lidas: chaves.length };
       }
       case 'fixar-mensagem': {
         if ((!PESSOA.test(jid) && !GRUPO.test(jid)) || !ID.test(String(corpo.id ?? ''))) throw Object.assign(new Error('dados_invalidos'), { status: 400 });

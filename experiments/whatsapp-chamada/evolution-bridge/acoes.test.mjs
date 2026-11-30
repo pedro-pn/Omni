@@ -50,6 +50,9 @@ function sessao(telefone, { versoes = { critical_unblock_low: { version: 42 }, r
     addOrEditContact: async (jid, c) => chamadas.push(['contato', jid, c]),
     chatModify: async (m, jid) => chamadas.push(['modify', m, jid]),
     sendMessage: async (jid, m) => chamadas.push(['send', jid, m]),
+    sendPresenceUpdate: async (tipo, jid) => chamadas.push(['presenca', tipo, jid ?? null]),
+    presenceSubscribe: async (jid) => chamadas.push(['assinar', jid]),
+    readMessages: async (chaves) => chamadas.push(['ler', chaves]),
   };
   return { sock, chamadas, ev };
 }
@@ -199,3 +202,48 @@ test('figurinhas favoritas do celular: lê as coleções só de leitura, tira as
   await assert.rejects(p.executar({ telefone: '5547900000001', acao: 'figurinha', id: '../x' }), /dados_invalidos/);
 });
 
+test('presença: online com renovação (volta a offline sozinho), digitando na conversa, acompanhar quem está nela', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval', 'Date'] });
+  const p = new PonteDeAcoes({ token: TOKEN, escutar: false });
+  const s = sessao('5547900000001');
+  p.attach(s.sock);
+  const contato = '5547900000077@s.whatsapp.net';
+  await p.executar({ telefone: '5547900000001', acao: 'presenca', estado: 'online', jid: contato });
+  await p.executar({ telefone: '5547900000001', acao: 'presenca', estado: 'digitando', jid: contato });
+  await p.executar({ telefone: '5547900000001', acao: 'presenca', estado: 'online' });
+  assert.deepEqual(s.chamadas, [['presenca', 'available', null], ['assinar', contato], ['presenca', 'composing', contato]]);
+  // Sem renovação, 45 s depois volta a offline (uma vez só).
+  t.mock.timers.tick(46_000);
+  await new Promise((r) => setImmediate(r));
+  assert.deepEqual(s.chamadas.at(-1), ['presenca', 'unavailable', null]);
+  const n = s.chamadas.length;
+  t.mock.timers.tick(5_000);
+  assert.equal(s.chamadas.length, n);
+  // "ausente" encurta para 3 s.
+  await p.executar({ telefone: '5547900000001', acao: 'presenca', estado: 'online' });
+  await p.executar({ telefone: '5547900000001', acao: 'presenca', estado: 'ausente' });
+  t.mock.timers.tick(4_000);
+  await new Promise((r) => setImmediate(r));
+  assert.deepEqual(s.chamadas.slice(n), [['presenca', 'available', null], ['presenca', 'unavailable', null]]);
+  // Recusa: digitando sem conversa, estado desconhecido, JID inválido.
+  await assert.rejects(p.executar({ telefone: '5547900000001', acao: 'presenca', estado: 'digitando' }), /dados_invalidos/);
+  await assert.rejects(p.executar({ telefone: '5547900000001', acao: 'presenca', estado: 'invisivel' }), /dados_invalidos/);
+  await assert.rejects(p.executar({ telefone: '5547900000001', acao: 'presenca', estado: 'online', jid: 'x@broadcast' }), /dados_invalidos/);
+});
+
+test('ler: confirmação de leitura com as chaves certas (quem mandou, no grupo); nada sem mensagem válida', async () => {
+  const p = new PonteDeAcoes({ token: TOKEN, escutar: false });
+  const s = sessao('5547900000001');
+  p.attach(s.sock);
+  const grupo = '120363000000000001@g.us';
+  const r = await p.executar({ telefone: '5547900000001', acao: 'ler', jid: grupo, mensagens: [{ id: 'ABC123', participante: '5547900000011@s.whatsapp.net' }, { id: 'ABC124', participante: '123456789012345@lid' }, { id: '!!', participante: 'x' }] });
+  assert.equal(r.lidas, 2);
+  assert.deepEqual(s.chamadas[0], ['ler', [
+    { remoteJid: grupo, id: 'ABC123', fromMe: false, participant: '5547900000011@s.whatsapp.net' },
+    { remoteJid: grupo, id: 'ABC124', fromMe: false, participant: '123456789012345@lid' },
+  ]]);
+  await p.executar({ telefone: '5547900000001', acao: 'ler', jid: '5547900000077@s.whatsapp.net', mensagens: [{ id: 'ABC125', participante: '5547900000011@s.whatsapp.net' }] });
+  assert.deepEqual(s.chamadas[1], ['ler', [{ remoteJid: '5547900000077@s.whatsapp.net', id: 'ABC125', fromMe: false }]]);
+  await assert.rejects(p.executar({ telefone: '5547900000001', acao: 'ler', jid: grupo, mensagens: [] }), /dados_invalidos/);
+  await assert.rejects(p.executar({ telefone: '5547900000001', acao: 'ler', jid: 'x@broadcast', mensagens: [{ id: 'ABC123' }] }), /dados_invalidos/);
+});

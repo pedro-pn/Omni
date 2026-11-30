@@ -11,7 +11,9 @@ import { getEnv } from "./env.ts";
  *     (app.canal_desde, com a identidade deles) recebem o evento;
  *   - `omni_avisos` (migration 0011): só o destinatário do aviso recebe;
  *   - `omni_whatsapp` (migration 0027): só quem lê a conversa (app.ve_conversa_whatsapp, 0028);
- *   - `omni_chamadas` (rota /api/chamadas/eventos): só o dono da linha (chamada tocando, atendida, encerrada).
+ *   - `omni_chamadas` (rota /api/chamadas/eventos): só o dono da linha (chamada tocando, atendida, encerrada);
+ *   - `omni_whatsapp_presenca` (0096): digitando/gravando/online/visto por último, só a quem vê a conversa.
+ *     Não é guardada no banco: o web lembra a última de cada conversa (para quem abre depois).
  * Os eventos levam só identificadores; o conteúdo é relido pela tela, com RLS.
  */
 
@@ -32,6 +34,39 @@ async function podeVer(personId: string, aviso: Aviso): Promise<boolean> {
   } catch {
     return false;
   }
+}
+
+// Presença: vários avisos por segundo numa conversa movimentada; quem vê cada conversa fica
+// lembrado por 1 minuto (a regra é a mesma do aviso de mensagem nova).
+const vistos = new Map<string, { ok: boolean; ate: number }>();
+async function veConversaLembrando(personId: string, chatId: string): Promise<boolean> {
+  const k = `${personId}:${chatId}`;
+  const v = vistos.get(k);
+  if (v && v.ate > Date.now()) return v.ok;
+  const ok = await veConversa(personId, chatId);
+  if (vistos.size > 20_000) vistos.clear();
+  vistos.set(k, { ok, ate: Date.now() + 60_000 });
+  return ok;
+}
+
+export type PresencaNaConversa = { quem: string; estado: "digitando" | "gravando" | "online" | "offline" | "pausado"; visto: string | null; em: number };
+const presencas = new Map<string, Map<string, PresencaNaConversa>>();
+
+/** A última presença de cada pessoa da conversa (até 2 h atrás), para quem abre a conversa depois do aviso. */
+export function presencasDaConversa(chatId: string): PresencaNaConversa[] {
+  const corte = Date.now() - 2 * 3600_000;
+  return [...(presencas.get(chatId)?.values() ?? [])].filter((p) => p.em > corte);
+}
+
+function lembrarPresenca(chatId: string, p: PresencaNaConversa) {
+  let m = presencas.get(chatId);
+  if (!m) {
+    if (presencas.size > 5_000) presencas.delete(presencas.keys().next().value!);
+    presencas.set(chatId, (m = new Map()));
+  }
+  m.delete(p.quem);
+  m.set(p.quem, p);
+  if (m.size > 100) m.delete(m.keys().next().value!);
 }
 
 async function veConversa(personId: string, chatId: string): Promise<boolean> {
@@ -81,6 +116,21 @@ function iniciarOuvinte(): Promise<pg.Client> {
         }
         return;
       }
+      if (msg.channel === "omni_whatsapp_presenca") {
+        try {
+          const { chatId, quem, estado, visto } = JSON.parse(msg.payload) as { chatId: string; quem: string; estado: PresencaNaConversa["estado"]; visto: string | null };
+          const p: PresencaNaConversa = { quem, estado, visto: visto ?? presencas.get(chatId)?.get(quem)?.visto ?? null, em: Date.now() };
+          lembrarPresenca(chatId, p);
+          for (const a of assinantes) {
+            void veConversaLembrando(a.personId, chatId).then((ok) => {
+              if (ok) a.enviar("presenca", { chatId, ...p });
+            });
+          }
+        } catch {
+          // evento malformado: ignora
+        }
+        return;
+      }
       if (msg.channel === "omni_email") {
         // E-mail novo na caixa pessoal (0067): só a dona da caixa.
         try {
@@ -114,6 +164,7 @@ function iniciarOuvinte(): Promise<pg.Client> {
     await client.query("LISTEN omni_whatsapp");
     await client.query("LISTEN omni_chamadas");
     await client.query("LISTEN omni_email");
+    await client.query("LISTEN omni_whatsapp_presenca");
     return client;
   })().catch((error: unknown) => {
     ouvinte = null;

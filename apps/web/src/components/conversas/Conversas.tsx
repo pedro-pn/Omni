@@ -22,8 +22,6 @@ import {
   Mail,
   MessageSquarePlus,
   Mic,
-  Paperclip,
-  Trash2,
   Pencil,
   Phone,
   PhoneIncoming,
@@ -31,19 +29,20 @@ import {
   PhoneOutgoing,
   QrCode,
   Search,
-  Send,
   Smartphone,
   UserRound,
   Users,
   Video,
-  X, User } from "lucide-react";
-import { memo,
+  X,
+  User,
+} from "lucide-react";
+import {
+  memo,
   useEffect,
   useMemo,
   useRef,
   useState,
   useSyncExternalStore,
-  type FormEvent,
 } from "react";
 
 import {
@@ -51,11 +50,9 @@ import {
   renomearContato,
   marcarConversaLida,
   conversasDaMissao,
-  enviarMensagemWhatsApp,
   ligarConversaMissao,
   listarConversas,
   mensagensDaConversa,
-  modoEnvioWhatsApp,
   recusarSugestaoMissao,
   type ConversaResumo,
   type MensagemWhatsApp,
@@ -63,10 +60,9 @@ import {
 import { listMissoes } from "../../lib/missions-fns.ts";
 import { abrirConversaNova, contatosDoWhatsApp, telefoneComDdi } from "../../lib/whatsapp-aparelho-fns.ts";
 import type { Mencao } from "../../lib/nomes-whatsapp.ts";
-import { BotaoEmojis } from "./Emojis.tsx";
-import { BotaoFigurinhas } from "./Figurinhas.tsx";
+import { PreviaDaConversa, usePresencaDoAlto, usePresencaNaConversa } from "./Presenca.tsx";
+import { CaixaDeEscrever, useSoltarNaConversa, type AnexarNaCaixa } from "./CaixaDeEscrever.tsx";
 import { EscolherFundo, estiloDoFundo, useFundoDaConversa } from "./FundoConversa.tsx";
-import { MAX_SEGUNDOS_VOZ, relogio, useGravador } from "./gravador.ts";
 import {
   mensagensDoAparelho,
   pessoaDoAparelho,
@@ -110,7 +106,6 @@ import {
   MenuDaMensagem,
   ProvedorDeAcoes,
   ReacoesDoBalao,
-  RespondendoA,
   useAcoes,
   useDetalhesDaConversa,
 } from "./AcoesDaMensagem.tsx";
@@ -762,7 +757,7 @@ const ItemConversa = memo(function ItemConversa({
           <span className="flex items-center justify-between gap-2">
             <span className={`flex min-w-0 items-center gap-1 text-sm ${lida ? "text-muted" : "text-ink"}`}>
               <TiqueDaLista status={c.minhaUltima} />
-              <span className="truncate">{c.previa ?? ""}</span>
+              <PreviaDaConversa chatId={c.id} grupo={c.grupo} previa={c.previa} />
             </span>
             {!lida &&
               (c.naoLidas ? (
@@ -1071,6 +1066,17 @@ export function PainelConversa({
   const mensagens = q.data
     ? [...q.data, ...aparelho.mensagens.filter((m) => !doServidor.has(m.waId))].filter((m) => !m.waId || !ocultas.has(m.waId)).sort((a, b) => a.em.localeCompare(b.em))
     : undefined;
+  // Presença (online, digitando, visto por último) de quem está na conversa, como no WhatsApp Web.
+  usePresencaNaConversa(conversa.id);
+  // Quem já escreveu no grupo: o nome da agenda, senão o de perfil (quem não está salvo).
+  const autores = new Map((mensagens ?? []).flatMap((m) => (m.autorId && m.autor ? [[m.autorId, { nome: m.autor, perfil: m.autorPerfil ?? null }] as const] : [])));
+  const presenca = usePresencaDoAlto(conversa.id, conversa.grupo, (jid) => {
+    const a = autores.get(jid);
+    return a ? (a.perfil ?? a.nome) : null;
+  });
+  // Arrastar arquivos para a conversa: vão para a caixa de escrever.
+  const anexar: AnexarNaCaixa = useRef(null);
+  const soltar = useSoltarNaConversa(conversa.podeResponder, anexar);
   // Ações nas mensagens (como no WhatsApp Web).
   const [respondendo, setRespondendo] = useState<MensagemWhatsApp | null>(null);
   const [editando, setEditando] = useState<MensagemWhatsApp | null>(null);
@@ -1168,7 +1174,12 @@ export function PainelConversa({
   let dia = "";
   return (
     <ProvedorDeAcoes value={acoes}>
-    <div className="flex min-h-0 flex-1 flex-col">
+    <div className="relative flex min-h-0 flex-1 flex-col" {...soltar.props}>
+      {soltar.sobre && (
+        <div className="pointer-events-none absolute inset-2 z-40 flex items-center justify-center rounded-xl border-2 border-dashed border-floresta bg-superficie/90 text-lg font-semibold text-floresta-texto">
+          Solte para anexar à mensagem
+        </div>
+      )}
       {avisoAcao && (
         <p role="status" className="fixed bottom-24 left-1/2 z-50 -translate-x-1/2 rounded-md bg-ink px-3 py-2 text-sm text-fundo shadow-lg">
           {avisoAcao}
@@ -1203,12 +1214,16 @@ export function PainelConversa({
             type="button"
             onClick={() => abrirDados?.("dados")}
             disabled={!abrirDados}
-            className="block max-w-full truncate text-left text-sm text-muted disabled:cursor-default"
+            aria-live="polite"
+            className={`block max-w-full truncate text-left text-sm disabled:cursor-default ${presenca?.escrevendo ? "font-medium text-floresta-texto" : "text-muted"}`}
           >
-            {conversa.grupo
-              ? "Grupo"
-              : (formatarTelefone(conversa.telefone) ?? "Contato")}{" "}
-            · WhatsApp · {conversa.numero.rotulo}
+            {presenca ? (
+              presenca.texto
+            ) : (
+              <>
+                {conversa.grupo ? "Grupo" : (formatarTelefone(conversa.telefone) ?? "Contato")} · WhatsApp · {conversa.numero.rotulo}
+              </>
+            )}
           </button>
         </div>
         <div className="ml-auto flex items-center">
@@ -1346,7 +1361,13 @@ export function PainelConversa({
       <SetaParaBaixo visivel={!rolagem.noFim || rolagem.naoLidasAbaixo > 0} naoLidas={rolagem.naoLidasAbaixo} onClick={rolagem.descer} />
       </div>
       {conversa.podeResponder ? (
-        <Resposta conversa={conversa} respondendo={respondendo} onResposta={() => setRespondendo(null)} />
+        <CaixaDeEscrever
+          conversa={conversa}
+          respondendo={respondendo}
+          onResposta={() => setRespondendo(null)}
+          anexar={anexar}
+          conhecidos={conversa.grupo ? [...autores].map(([jid, a]) => ({ jid, nome: a.nome, perfil: a.perfil, telefone: /^(\d{8,15})@s\.whatsapp\.net$/.exec(jid)?.[1] ?? null })) : []}
+        />
       ) : (
         <footer className="border-t border-linha bg-superficie px-5 py-3 text-sm text-muted">
           Você acompanha esta conversa pela missão. Responde quem acompanha o
@@ -1510,248 +1531,6 @@ function MissoesDaConversa({ conversa }: { conversa: ConversaResumo }) {
         )}
       </div>
     </>
-  );
-}
-
-function Resposta({ conversa, respondendo = null, onResposta }: { conversa: ConversaResumo; respondendo?: MensagemWhatsApp | null; onResposta?: () => void }) {
-  const qc = useQueryClient();
-  const [texto, setTexto] = useState("");
-  const [arquivo, setArquivo] = useState<File | null>(null);
-  const seletor = useRef<HTMLInputElement>(null);
-  const caixaTexto = useRef<HTMLTextAreaElement>(null);
-  // Responder: o cursor vai para a caixa de digitar.
-  useEffect(() => {
-    if (respondendo) caixaTexto.current?.focus();
-  }, [respondendo]);
-  const gravador = useGravador();
-  // Emoji no ponto do cursor (ou no fim), e o cursor depois dele.
-  const inserirEmoji = (emoji: string) => {
-    const t = caixaTexto.current;
-    const ini = t?.selectionStart ?? texto.length;
-    const fim = t?.selectionEnd ?? texto.length;
-    setTexto(texto.slice(0, ini) + emoji + texto.slice(fim));
-    requestAnimationFrame(() => {
-      t?.focus();
-      t?.setSelectionRange(ini + emoji.length, ini + emoji.length);
-    });
-  };
-  const enviarVoz = useMutation({
-    mutationFn: async () => {
-      const voz = await gravador.terminar();
-      if (!voz) throw new Error("Nada foi gravado.");
-      if (voz.size > 16 * 1024 * 1024) throw new Error("Áudio grande demais (até 16 MB).");
-      const form = new FormData();
-      form.set("chatId", conversa.id);
-      form.set("voz", "1");
-      form.set("arquivo", voz);
-      const r = await fetch("/api/whatsapp/arquivo", { method: "POST", body: form });
-      const corpo = (await r.json().catch(() => ({}))) as { erro?: string };
-      if (!r.ok) throw new Error(corpo.erro ?? "Não foi possível enviar o áudio.");
-      return corpo;
-    },
-    onSuccess: () => void qc.invalidateQueries({ queryKey: ["whatsapp", "mensagens", conversa.id] }),
-  });
-  // No teto de tempo, envia o que gravou.
-  useEffect(() => {
-    if (gravador.gravando && gravador.segundos >= MAX_SEGUNDOS_VOZ && !enviarVoz.isPending) enviarVoz.mutate();
-  }, [gravador.gravando, gravador.segundos, enviarVoz]);
-  const modo = useQuery({
-    queryKey: ["whatsapp", "modo"],
-    queryFn: () => modoEnvioWhatsApp(),
-    staleTime: Infinity,
-  });
-  // Como no WhatsApp Web: a mensagem entra na conversa na hora (com o relógio) e a caixa já
-  // fica livre; a confirmação do servidor troca pela de verdade. Se der erro, o texto volta.
-  const chaveMensagens = ["whatsapp", "mensagens", conversa.id];
-  const enviar = useMutation({
-    onMutate: async (v: { texto: string; arquivo: File | null; citada?: MensagemWhatsApp | null }) => {
-      setTexto("");
-      onResposta?.();
-      setArquivo(null);
-      if (seletor.current) seletor.current.value = "";
-      await qc.cancelQueries({ queryKey: chaveMensagens });
-      const pendente: MensagemWhatsApp = {
-        id: `pendente-${crypto.randomUUID()}`,
-        deMim: true,
-        autor: null,
-        tipo: v.arquivo ? "documento" : "texto",
-        texto: v.texto.trim() || null,
-        arquivo: v.arquivo?.name ?? null,
-        em: new Date().toISOString(),
-        status: null,
-        pendente: true,
-        citada: v.citada?.waId ? { waId: v.citada.waId, texto: v.citada.texto, autorId: v.citada.deMim ? null : (v.citada.autorId ?? null) } : null,
-      };
-      qc.setQueryData<MensagemWhatsApp[]>(chaveMensagens, (atual) => [...(atual ?? []), pendente]);
-      return { pendente };
-    },
-    onError: (_e, v, ctx) => {
-      qc.setQueryData<MensagemWhatsApp[]>(chaveMensagens, (atual) => (atual ?? []).filter((m) => m.id !== ctx?.pendente.id));
-      setTexto(v.texto);
-      setArquivo(v.arquivo);
-    },
-    mutationFn: async ({ texto, arquivo, citada }: { texto: string; arquivo: File | null; citada?: MensagemWhatsApp | null }) => {
-      if (!arquivo)
-        return enviarMensagemWhatsApp({
-          data: {
-            chatId: conversa.id,
-            texto,
-            ...(citada?.waId ? { citada: { waId: citada.waId, deMim: citada.deMim, autorId: citada.autorId ?? null, texto: citada.texto } } : {}),
-          },
-        });
-      if (arquivo.size > 16 * 1024 * 1024)
-        throw new Error("Arquivo grande demais (até 16 MB).");
-      const form = new FormData();
-      form.set("chatId", conversa.id);
-      form.set("legenda", texto);
-      form.set("arquivo", arquivo);
-      const r = await fetch("/api/whatsapp/arquivo", {
-        method: "POST",
-        body: form,
-      });
-      const corpo = (await r.json().catch(() => ({}))) as { erro?: string };
-      if (!r.ok)
-        throw new Error(corpo.erro ?? "Não foi possível enviar o arquivo.");
-      return corpo;
-    },
-    onSettled: () => {
-      void qc.invalidateQueries({ queryKey: chaveMensagens });
-      void qc.invalidateQueries({ queryKey: ["whatsapp", "conversas"] });
-    },
-  });
-  const submeter = (e: FormEvent) => {
-    e.preventDefault();
-    if (texto.trim() || arquivo) enviar.mutate({ texto, arquivo, citada: respondendo });
-  };
-  if (modo.data?.modo === "desligado") {
-    return (
-      <footer className="border-t border-linha bg-superficie px-5 py-3 text-sm text-muted">
-        O envio pelo WhatsApp está desligado neste ambiente.
-      </footer>
-    );
-  }
-  return (
-    <form
-      onSubmit={submeter}
-      className="border-t border-linha bg-superficie px-5 py-3"
-    >
-      {respondendo && <RespondendoA m={respondendo} onFechar={() => onResposta?.()} />}
-      {modo.data?.modo === "ensaio" && (
-        <p className="mb-1 text-xs text-muted">
-          Modo de ensaio: a mensagem fica registrada no Omni e não sai pelo
-          WhatsApp.
-        </p>
-      )}
-      {enviar.isError && (
-        <p className="mb-1 text-sm text-vermelho">
-          {(enviar.error as Error).message}
-        </p>
-      )}
-      {(enviarVoz.isError || gravador.erro) && (
-        <p role="alert" className="mb-1 text-sm text-vermelho">
-          {gravador.erro ?? (enviarVoz.error as Error).message}
-        </p>
-      )}
-      {enviarVoz.isPending && <p className="mb-1 text-sm text-muted">Enviando o áudio…</p>}
-      {arquivo && (
-        <p className="mb-1 flex items-center gap-2 text-sm">
-          <FileText size={14} aria-hidden /> {arquivo.name}
-          <button
-            type="button"
-            aria-label="Tirar o arquivo"
-            onClick={() => setArquivo(null)}
-            className="text-muted hover:text-vermelho"
-          >
-            <X size={14} />
-          </button>
-        </p>
-      )}
-      {gravador.gravando ? (
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={gravador.cancelar}
-            aria-label="Descartar a gravação"
-            title="Descartar"
-            className="flex size-10 items-center justify-center rounded-md border border-linha text-vermelho hover:bg-superficie-2"
-          >
-            <Trash2 size={18} />
-          </button>
-          <p className="flex flex-1 items-center gap-2 rounded-md border border-linha bg-superficie-2 px-3 py-2" aria-live="polite">
-            <span className="size-2.5 animate-pulse rounded-full bg-vermelho" aria-hidden />
-            <span className="font-mono tabular-nums">{relogio(gravador.segundos)}</span>
-            <span className="text-sm text-muted">Gravando…</span>
-          </p>
-          <button
-            type="button"
-            onClick={() => enviarVoz.mutate()}
-            disabled={enviarVoz.isPending}
-            aria-label="Enviar o áudio"
-            className="flex size-10 items-center justify-center rounded-md bg-floresta text-white disabled:opacity-60"
-          >
-            <Send size={18} />
-          </button>
-        </div>
-      ) : (
-      <div className="flex items-end gap-2">
-        <BotaoEmojis aoEscolher={inserirEmoji} />
-        <BotaoFigurinhas chatId={conversa.id} />
-        <input
-          ref={seletor}
-          type="file"
-          hidden
-          accept="image/jpeg,image/png,image/webp,video/mp4,audio/*,application/pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.zip,.csv,.txt"
-          onChange={(e) => setArquivo(e.target.files?.[0] ?? null)}
-        />
-        <button
-          type="button"
-          onClick={() => seletor.current?.click()}
-          aria-label="Anexar arquivo"
-          className="flex size-10 items-center justify-center rounded-md border border-linha hover:bg-superficie-2"
-        >
-          <Paperclip size={18} />
-        </button>
-        <textarea
-          ref={caixaTexto}
-          value={texto}
-          onChange={(e) => setTexto(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.shiftKey) submeter(e);
-          }}
-          rows={1}
-          maxLength={4096}
-          placeholder={
-            arquivo
-              ? "Legenda (opcional)"
-              : `Responder pelo ${conversa.numero.rotulo}…`
-          }
-          aria-label="Mensagem"
-          className="max-h-40 min-h-10 flex-1 resize-y rounded-md border border-linha bg-superficie-2 px-3 py-2"
-        />
-        {texto.trim() || arquivo ? (
-          <button
-            type="submit"
-            disabled={enviar.isPending}
-            aria-label="Enviar"
-            className="flex size-10 items-center justify-center rounded-md bg-floresta text-white disabled:opacity-60"
-          >
-            <Send size={18} />
-          </button>
-        ) : (
-          <button
-            type="button"
-            onClick={() => void gravador.iniciar()}
-            disabled={enviarVoz.isPending}
-            aria-label="Gravar mensagem de voz"
-            title="Gravar mensagem de voz"
-            className="flex size-10 items-center justify-center rounded-md bg-floresta text-white disabled:opacity-60"
-          >
-            <Mic size={18} />
-          </button>
-        )}
-      </div>
-      )}
-    </form>
   );
 }
 

@@ -29,6 +29,8 @@ export interface WhatsApp {
   criarNumero(instancia: string, webhook: ConfigWebhook): Promise<void>;
   /** Reaplica webhook e configurações (idempotente). */
   configurarNumero(instancia: string, webhook: ConfigWebhook): Promise<void>;
+  /** Grava o webhook de novo só se faltar algum evento que o Omni lê. */
+  garantirEventosDoWebhook(instancia: string, webhook: ConfigWebhook): Promise<void>;
   /** QR code para parear (imagem PNG em data URL); null se já conectado. */
   qrCode(instancia: string): Promise<{ imagem: string | null; codigoPareamento: string | null; estado: EstadoConexao }>;
   /** Estado da conexão e o número do aparelho pareado. */
@@ -38,7 +40,7 @@ export interface WhatsApp {
   /** Apaga o número do provedor. */
   remover(instancia: string): Promise<void>;
   /** Envia texto para uma pessoa (número com DDI) ou grupo (JID); com `citada`, como resposta a ela. */
-  enviarTexto(instancia: string, para: string, texto: string, opcoes?: { citada?: ChaveDaMensagem & { texto?: string | null } }): Promise<{ id: string; jid: string }>;
+  enviarTexto(instancia: string, para: string, texto: string, opcoes?: { citada?: ChaveDaMensagem & { texto?: string | null }; /** JIDs marcados com @ (grupo). */ mencoes?: string[] }): Promise<{ id: string; jid: string }>;
   /** Reage a uma mensagem (emoji vazio tira a reação). */
   reagir(instancia: string, chave: ChaveDaMensagem, emoji: string): Promise<void>;
   /** Apaga para todos (só mensagem minha). */

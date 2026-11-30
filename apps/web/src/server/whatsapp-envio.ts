@@ -30,7 +30,7 @@ export async function enviarPeloWhatsApp(
   chatId: string,
   texto: string,
   arquivo?: ArquivoParaEnviar,
-  opcoes: { citada?: { waId: string; deMim: boolean; autorId?: string | null; texto?: string | null } } = {},
+  opcoes: { citada?: { waId: string; deMim: boolean; autorId?: string | null; texto?: string | null }; mencoes?: string[] } = {},
 ): Promise<{ modo: "ensaio" | "real" }> {
   if (!podeSairPeloWhatsApp("conversa")) throw new ErroParaTela("Envio não permitido.");
   const modo = getEnv().WHATSAPP_ENVIO;
@@ -94,9 +94,12 @@ export async function enviarPeloWhatsApp(
       ? await w.whatsapp.enviarAudio(alvo.instancia, para, arquivo.conteudo)
       : arquivo
         ? await w.whatsapp.enviarArquivo(alvo.instancia, para, { conteudo: arquivo.conteudo, mimetype: arquivo.mimetype, nome: arquivo.nome, legenda: texto || undefined })
-        : await w.whatsapp.enviarTexto(alvo.instancia, para, texto, opcoes.citada
-            ? { citada: { remoteJid: alvo.jid, fromMe: opcoes.citada.deMim, id: opcoes.citada.waId, participant: alvo.grupo && !opcoes.citada.deMim ? (opcoes.citada.autorId ?? null) : null, texto: opcoes.citada.texto ?? null } }
-            : {});
+        : await w.whatsapp.enviarTexto(alvo.instancia, para, texto, {
+            ...(opcoes.citada
+              ? { citada: { remoteJid: alvo.jid, fromMe: opcoes.citada.deMim, id: opcoes.citada.waId, participant: alvo.grupo && !opcoes.citada.deMim ? (opcoes.citada.autorId ?? null) : null, texto: opcoes.citada.texto ?? null } }
+              : {}),
+            ...(alvo.grupo && opcoes.mencoes?.length ? { mencoes: opcoes.mencoes } : {}),
+          });
     await withPerson(getPool(), personId, (db) => db.update(schema.whatsappOutbox).set({ status: "enviada", waId: enviada.id }).where(eq(schema.whatsappOutbox.id, saida)));
     return { modo };
   } catch (error) {
