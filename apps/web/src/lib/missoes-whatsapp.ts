@@ -17,7 +17,7 @@ export function grupoDeCadaMissao(conversas: ConversaResumo[]): Map<string, Conv
   return r;
 }
 
-/** Conversa que fica em "Conversas" (as dos grupos das missões vão para "Missões"). */
+/** Conversa com pessoa ou grupo sem missão (na caixa "Tudo", o grupo da missão aparece como a missão). */
 export const eConversaPrivada = (c: ConversaResumo) => c.missoes.length === 0;
 
 /** Missões pela última mensagem do grupo (a mais recente em cima); sem grupo, depois, na ordem de antes. */

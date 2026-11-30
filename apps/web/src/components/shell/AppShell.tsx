@@ -341,7 +341,10 @@ export function AppShell({ me }: { me: Me }) {
     setCentroEmail(null);
     setContatoUnico(chave);
   }, []);
+  // Escolhida na lista (ou pelos atalhos): abre a conversa ali mesmo, também a do grupo de uma missão.
+  const daLista = useRef(false);
   const selecionarConversa = useCallback((id: string) => {
+    daLista.current = true;
     setCentroEmail(null);
     setConversaId(id);
   }, []);
@@ -385,9 +388,14 @@ export function AppShell({ me }: { me: Me }) {
     setAbaMissao(aba);
     setBusca("");
   };
-  // O grupo de uma missão aberto pelo id (notificação, ligação, link): abre a missão, no grupo.
+  // O grupo de uma missão aberto de fora (notificação, ligação, link): abre a missão, no grupo. Tocado
+  // na lista de Conversas (que mostra tudo), abre a conversa ali mesmo.
   const grupoAberto = view === "conversas" && conversaId && comMissoes ? conversas.data?.find((c) => c.id === conversaId)?.missoes[0] : undefined;
   useEffect(() => {
+    if (daLista.current) {
+      daLista.current = false;
+      return;
+    }
     if (grupoAberto) abrirMissao(grupoAberto.id, "whatsapp");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [grupoAberto?.id]);
@@ -581,7 +589,7 @@ export function AppShell({ me }: { me: Me }) {
             <AbasDoWhatsApp
               atual={view}
               onAba={(v) => trocarView(v)}
-              conversas={(conversasPrivadas ?? []).filter((c) => !c.concluida && (c.naoLidas > 0 || c.marcadaNaoLida)).length}
+              conversas={(conversas.data ?? []).filter((c) => !c.concluida && (c.naoLidas > 0 || c.marcadaNaoLida)).length}
               missoes={
                 new Set([
                   ...[...gruposDasMissoes.entries()].filter(([, c]) => c.naoLidas > 0 || c.marcadaNaoLida).map(([id]) => id),
@@ -655,9 +663,10 @@ export function AppShell({ me }: { me: Me }) {
           <FalhaAoCarregar mensagem="Não foi possível carregar as missões." consulta={missoes} className="px-6 py-10" />
         ) : view === "missoes" && !semAcesso ? (
           <Carregando rotulo="Carregando missões" className="px-6 py-10" />
-        ) : view === "conversas" && !semAcesso && conversasPrivadas ? (
+        ) : view === "conversas" && !semAcesso && conversas.data ? (
+          // Conversas mostra tudo, inclusive os grupos das missões; "Missões" é só um filtro.
           <ListaConversas
-            conversas={conversasPrivadas}
+            conversas={conversas.data}
             selecionada={conversaId}
             onSelecionar={selecionarConversa}
             busca={busca}
