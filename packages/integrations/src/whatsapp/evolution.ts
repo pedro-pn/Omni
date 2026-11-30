@@ -352,7 +352,7 @@ export class EvolutionClient implements WhatsApp {
     return { conteudo: Buffer.from(m.data.base64, "base64"), mimetype: m.data.mimetype.split(";")[0]!.trim().toLowerCase(), nome: m.data.fileName ?? null };
   }
 
-  async enviarTexto(instancia: string, para: string, texto: string, opcoes: { citada?: ChaveDaMensagem & { texto?: string | null }; mencoes?: string[] } = {}) {
+  async enviarTexto(instancia: string, para: string, texto: string, opcoes: { citada?: ChaveDaMensagem & { texto?: string | null }; mencoes?: string[]; mencionarTodos?: boolean } = {}) {
     if (!DESTINO.test(para)) throw new WhatsAppError("Destino inválido", 400, "destino_invalido");
     if (!texto.trim() || texto.length > 4096) throw new WhatsAppError("Mensagem vazia ou longa demais", 400, "texto_invalido");
     const citada = opcoes.citada
@@ -361,7 +361,7 @@ export class EvolutionClient implements WhatsApp {
     // A prévia dos links fica com o WhatsApp de quem recebe (como no celular).
     // Marcações (grupo): o texto traz "@<número>" e a lista diz quem foi marcado.
     const mencoes = (opcoes.mencoes ?? []).filter((j) => /^\d{5,20}@(s\.whatsapp\.net|lid)$/.test(j)).slice(0, 50);
-    const r = await this.chamar("POST", "message/sendText", instancia, { number: para, text: texto, delay: 0, linkPreview: true, ...citada, ...(mencoes.length ? { mentioned: mencoes } : {}) });
+    const r = await this.chamar("POST", "message/sendText", instancia, { number: para, text: texto, delay: 0, linkPreview: true, ...citada, ...(opcoes.mencionarTodos ? { mentionsEveryOne: true } : mencoes.length ? { mentioned: mencoes } : {}) });
     if (r.status !== 200 && r.status !== 201) this.falha("message/sendText", r.status);
     const k = z.object({ key: z.object({ id: z.string(), remoteJid: z.string() }) }).safeParse(r.dados);
     if (!k.success) throw new WhatsAppError("Resposta inesperada da Evolution", 502);

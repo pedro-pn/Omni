@@ -1,6 +1,6 @@
 import { formatarTelefone } from "@omni/core";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, Camera, Check, ChevronRight, Copy, FileText, Link2, LogOut, MoreVertical, Pencil, Play, Search, Settings2, UserPlus, Users, X } from "lucide-react";
+import { ArrowLeft, Camera, Check, ChevronRight, Copy, FileText, Heart, HeartOff, Link2, LogOut, MoreVertical, Pencil, Play, Search, Settings2, Star, UserPlus, Users, X } from "lucide-react";
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 
 import type { ConversaResumo } from "../../lib/conversas-fns.ts";
@@ -9,6 +9,7 @@ import { buscarNaConversa, type AchadoNaConversa } from "../../lib/busca-convers
 import { diaSP, filtrarMensagens, temFiltro, trechos, type FiltroDaBusca } from "../../lib/busca-conversa.ts";
 import { mensagensDoAparelho, pessoaDoAparelho } from "../../lib/whatsapp-aparelho.ts";
 import { abrirConversaNova, contatosDoWhatsApp, telefoneComDdi } from "../../lib/whatsapp-aparelho-fns.ts";
+import { favoritarConversa, mensagensFavoritas } from "../../lib/whatsapp-acoes-fns.ts";
 import {
   configurarGrupo,
   criarGrupo,
@@ -53,7 +54,7 @@ export function PainelDeDados({
   extra?: ReactNode;
   onFechar: () => void;
 }) {
-  const [vista, setVista] = useState<"dados" | "midia">("dados");
+  const [vista, setVista] = useState<"dados" | "midia" | "favoritas">("dados");
   useEffect(() => setVista("dados"), [conversa?.id]);
   useEffect(() => {
     const esc = (e: KeyboardEvent) => e.key === "Escape" && onFechar();
@@ -67,6 +68,7 @@ export function PainelDeDados({
     staleTime: 30_000,
   });
   if (vista === "midia" && conversa) return <MidiaLinksDocs conversa={conversa} voltar={() => setVista("dados")} />;
+  if (vista === "favoritas" && conversa) return <FavoritasDaConversa conversa={conversa} voltar={() => setVista("dados")} />;
   return (
     <div className="flex h-full min-h-0 flex-col bg-fundo">
       <header className="flex items-center gap-3 border-b border-linha bg-superficie px-4 py-3">
@@ -91,10 +93,79 @@ export function PainelDeDados({
             </span>
           </button>
         )}
+        {conversa && (
+          <button type="button" onClick={() => setVista("favoritas")} className="flex w-full items-center justify-between bg-superficie px-4 py-3 text-left hover:bg-superficie-2">
+            <span className="flex items-center gap-2 text-sm text-muted">
+              <Star size={16} aria-hidden /> Mensagens favoritas
+            </span>
+            <ChevronRight size={16} aria-hidden className="text-muted" />
+          </button>
+        )}
         {extra && <div className="bg-superficie">{extra}</div>}
         {conversa?.grupo && <Participantes conversa={conversa} dados={dados.data} carregando={dados.isPending} />}
+        {conversa && <FavoritarConversa conversa={conversa} />}
         {conversa?.grupo && dados.data?.minha && <AcoesDoGrupo conversa={conversa} dados={dados.data} onSaiu={onFechar} />}
       </div>
+    </div>
+  );
+}
+
+/** Adicionar às favoritas (filtro "Favoritas" da lista), como nos dados do contato do WhatsApp Web. */
+function FavoritarConversa({ conversa }: { conversa: ConversaResumo }) {
+  const qc = useQueryClient();
+  const [favorita, setFavorita] = useState(Boolean(conversa.favorita));
+  useEffect(() => setFavorita(Boolean(conversa.favorita)), [conversa.favorita]);
+  const mudar = useMutation({
+    mutationFn: (v: boolean) => favoritarConversa({ data: { chatId: conversa.id, favorita: v } }),
+    onMutate: (v) => setFavorita(v),
+    onError: (_e, v) => setFavorita(!v),
+    onSettled: () => void qc.invalidateQueries({ queryKey: ["whatsapp", "conversas"] }),
+  });
+  return (
+    <section className="bg-superficie text-sm">
+      <button type="button" onClick={() => mudar.mutate(!favorita)} disabled={mudar.isPending} className="flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-superficie-2">
+        {favorita ? <HeartOff size={18} aria-hidden /> : <Heart size={18} aria-hidden />} {favorita ? "Tirar das favoritas" : "Adicionar às favoritas"}
+      </button>
+    </section>
+  );
+}
+
+/** As mensagens favoritas desta conversa: tocar leva até ela. */
+function FavoritasDaConversa({ conversa, voltar }: { conversa: ConversaResumo; voltar: () => void }) {
+  const q = useQuery({ queryKey: ["whatsapp", "favoritas", conversa.id], queryFn: () => mensagensFavoritas({ data: { chatId: conversa.id } }), staleTime: 30_000 });
+  return (
+    <div className="flex h-full min-h-0 flex-col bg-fundo">
+      <header className="flex items-center gap-3 border-b border-linha bg-superficie px-4 py-3">
+        <button type="button" onClick={voltar} aria-label="Voltar" className="rounded-md p-1.5 hover:bg-superficie-2">
+          <ArrowLeft size={20} />
+        </button>
+        <h2 className="font-semibold">Mensagens favoritas</h2>
+      </header>
+      <ul className="min-h-0 flex-1 overflow-y-auto bg-superficie">
+        {q.isPending ? (
+          <li>
+            <Carregando className="py-8" />
+          </li>
+        ) : !q.data?.length ? (
+          <li className="px-6 py-8 text-center text-sm text-muted">Nenhuma mensagem favorita nesta conversa.</li>
+        ) : (
+          q.data.map((f) => (
+            <li key={f.waId} className="border-b border-linha">
+              <button
+                type="button"
+                onClick={() => window.dispatchEvent(new CustomEvent("omni:ir-para-mensagem", { detail: { chatId: conversa.id, waId: f.waId } }))}
+                className="block w-full px-4 py-2.5 text-left text-sm hover:bg-superficie-2"
+              >
+                <span className="flex justify-between gap-2 text-xs text-muted">
+                  <span className="font-medium">{f.deMim ? "Você" : (f.autor ?? "Contato")}</span>
+                  <span>{quandoCurto(f.em)}</span>
+                </span>
+                <span className="line-clamp-3">{f.texto ?? f.arquivo ?? (f.tipo ? `[${f.tipo}]` : "Mensagem do histórico deste aparelho")}</span>
+              </button>
+            </li>
+          ))
+        )}
+      </ul>
     </div>
   );
 }

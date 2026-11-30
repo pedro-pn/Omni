@@ -82,12 +82,15 @@ export function AbasOrganizacao({
   aba,
   onAba,
   semArquivadas = false,
+  filtros = [],
 }: {
   tipo: TipoOrganizado;
   aba: AbaOrganizacao;
   onAba: (a: AbaOrganizacao) => void;
   /** Conversas: as arquivadas ficam na linha "Arquivadas" do topo da lista, como no WhatsApp. */
   semArquivadas?: boolean;
+  /** Filtros fixos depois de "Todas" (conversas: Não lidas, Favoritas, Grupos, como no WhatsApp Web). */
+  filtros?: Array<{ id: string; rotulo: string }>;
 }) {
   const qc = useQueryClient();
   const org = useOrganizacao(tipo);
@@ -110,6 +113,7 @@ export function AbasOrganizacao({
       !org.isFetching &&
       aba !== "todas" &&
       aba !== "arquivadas" &&
+      !filtros.some((f) => f.id === aba) &&
       !pastas.some((p) => p.id === aba)
     )
       onAba("todas");
@@ -135,6 +139,11 @@ export function AbasOrganizacao({
           >
             Todas
           </button>
+          {filtros.map((f) => (
+            <button key={f.id} type="button" role="tab" aria-selected={aba === f.id} onClick={() => onAba(f.id)} className={abaClasse(aba === f.id)}>
+              {f.rotulo}
+            </button>
+          ))}
           {pastas.map((p) => (
             <button
               key={p.id}

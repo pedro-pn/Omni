@@ -24,6 +24,7 @@ import { createPortal } from "react-dom";
 
 import type { ConversaResumo, DetalhesDaConversa, MensagemWhatsApp } from "../../lib/conversas-fns.ts";
 import { detalhesDaConversa } from "../../lib/conversas-fns.ts";
+import { responderDepoisDeAbrir } from "../../lib/whatsapp-tela.ts";
 import { guardarFigurinha } from "../../lib/figurinhas-fns.ts";
 import { abrirConversaNova } from "../../lib/whatsapp-aparelho-fns.ts";
 import {
@@ -125,6 +126,7 @@ function useInvalidar(chatId: string) {
   return () => {
     void qc.invalidateQueries({ queryKey: chaveDetalhes(chatId) });
     void qc.invalidateQueries({ queryKey: ["whatsapp", "mensagens", chatId] });
+    void qc.invalidateQueries({ queryKey: ["whatsapp", "favoritas"] });
   };
 }
 
@@ -190,6 +192,19 @@ export function MenuDaMensagem({ m, children }: { m: MensagemWhatsApp; children:
           rotulo: "Adicionar às minhas figurinhas",
           icone: Sticker,
           fazer: () => acao.mutate(() => guardarFigurinha({ data: { mensagemId: m.id } }).then(() => a.aviso("Figurinha guardada nas suas."))),
+        }
+      : null,
+    // Responder em particular (como no WhatsApp): abre a conversa com quem escreveu, já citando.
+    c.grupo && !m.deMim && telefoneDoAutor && responde && !m.apagada
+      ? {
+          rotulo: "Responder em particular",
+          icone: Reply,
+          fazer: () =>
+            acao.mutate(async () => {
+              const r = await abrirConversaNova({ data: { numberId: c.numero.id, telefone: telefoneDoAutor, nome: m.autor ?? null } });
+              responderDepoisDeAbrir(r.chatId, { ...m, deOutraConversa: { jid: c.jid, nome: c.nome } });
+              window.dispatchEvent(new CustomEvent("omni:abrir-conversa", { detail: r.chatId }));
+            }),
         }
       : null,
     c.grupo && !m.deMim && telefoneDoAutor && responde
@@ -316,7 +331,10 @@ export function RespondendoA({ m, onFechar }: { m: MensagemWhatsApp; onFechar: (
   return (
     <div className="mb-2 flex items-start gap-2 rounded-md border-l-4 border-azul bg-superficie-2 px-3 py-1.5 text-sm">
       <div className="min-w-0 flex-1">
-        <p className="text-xs font-semibold text-azul">{m.deMim ? "Você" : (m.autor ?? a?.conversa.nome ?? "Contato")}</p>
+        <p className="text-xs font-semibold text-azul">
+          {m.deMim ? "Você" : (m.autor ?? a?.conversa.nome ?? "Contato")}
+          {m.deOutraConversa && <span className="font-normal text-muted"> · {m.deOutraConversa.nome}</span>}
+        </p>
         <p className="line-clamp-2 text-muted">{m.texto ?? (m.arquivo ? `[${m.arquivo}]` : "Mensagem")}</p>
       </div>
       <button type="button" onClick={onFechar} aria-label="Cancelar a resposta" className="rounded p-0.5 text-muted hover:text-ink">

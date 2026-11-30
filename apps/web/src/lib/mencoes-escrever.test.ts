@@ -33,7 +33,11 @@ describe("marcar pessoas ao escrever", () => {
       { rotulo: "@Ana Paula", jid: "5547900000011@s.whatsapp.net" },
       { rotulo: "@Bruno Ávila", jid: "5547900000012@s.whatsapp.net" }, // apagado do texto: não marca
     ]);
-    expect(final).toEqual({ texto: "Oi @5547900000011 e @5547900000014, e @Carla", jids: ["5547900000011@s.whatsapp.net", "5547900000014@s.whatsapp.net"] });
+    expect(final).toEqual({ texto: "Oi @5547900000011 e @5547900000014, e @Carla", jids: ["5547900000011@s.whatsapp.net", "5547900000014@s.whatsapp.net"], todos: false });
     expect(textoParaEnviar("Oi @Carla", [{ rotulo: "@Carla", jid: "123456789012345@lid" }]).texto).toBe("Oi @123456789012345");
+    // "@todos": o texto fica como está e marca o grupo inteiro; apagado do texto, não marca.
+    expect(textoParaEnviar("Reunião às 14h @todos", [{ rotulo: "@todos", jid: "todos" }])).toEqual({ texto: "Reunião às 14h @todos", jids: [], todos: true });
+    expect(textoParaEnviar("Reunião às 14h", [{ rotulo: "@todos", jid: "todos" }]).todos).toBe(false);
+    expect(textoParaEnviar("@todosjuntos", [{ rotulo: "@todos", jid: "todos" }]).todos).toBe(false);
   });
 });

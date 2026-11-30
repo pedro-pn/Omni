@@ -1,6 +1,8 @@
 import { Smile } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
+import { ouvirAtalho } from "../../lib/whatsapp-tela.ts";
+
 /**
  * Painel de emojis da resposta: categorias e os usados por último (guardados só
  * neste navegador). No Windows, Win + . também abre os emojis do sistema.
@@ -59,8 +61,9 @@ function lerRecentes(): string[] {
   }
 }
 
-export function BotaoEmojis({ aoEscolher }: { aoEscolher: (emoji: string) => void }) {
+export function BotaoEmojis({ aoEscolher, comAtalho = false }: { aoEscolher: (emoji: string) => void; /** Abre com Ctrl+Alt+E (a caixa da conversa). */ comAtalho?: boolean }) {
   const [aberto, setAberto] = useState(false);
+  useEffect(() => (comAtalho ? ouvirAtalho((a) => a === "emojis" && setAberto((x) => !x)) : undefined), [comAtalho]);
   const [recentes, setRecentes] = useState<string[]>([]);
   const [aba, setAba] = useState(0);
   const caixa = useRef<HTMLDivElement>(null);

@@ -13,6 +13,9 @@ import {
   Pin,
   PinOff,
   Star,
+  Heart,
+  HeartOff,
+  Keyboard,
   UserPlus,
   Download,
   FileText,
@@ -61,6 +64,8 @@ import { listMissoes } from "../../lib/missions-fns.ts";
 import { abrirConversaNova, contatosDoWhatsApp, telefoneComDdi } from "../../lib/whatsapp-aparelho-fns.ts";
 import type { Mencao } from "../../lib/nomes-whatsapp.ts";
 import { PreviaDaConversa, usePresencaDoAlto, usePresencaNaConversa } from "./Presenca.tsx";
+import { avisarAtalho, irDepoisDeAbrir, irParaFeito, irParaPendente, ordemDaLista, ouvirAtalho, respostaPendente } from "../../lib/whatsapp-tela.ts";
+import { AudioComVelocidade, CartaoDeContato, Gif, Localizacao, VisualizacaoUnica } from "./MidiaEspecial.tsx";
 import { CaixaDeEscrever, useSoltarNaConversa, type AnexarNaCaixa } from "./CaixaDeEscrever.tsx";
 import { EscolherFundo, estiloDoFundo, useFundoDaConversa } from "./FundoConversa.tsx";
 import {
@@ -95,7 +100,7 @@ import { ImagemComPrevia } from "../comum/ImagemComPrevia.tsx";
 import { NovoGrupo, useAbrirDados } from "./DadosDaConversa.tsx";
 import { PreviaDoLink, primeiroLink, TextoComLinks } from "./Links.tsx";
 import { horaSP, quandoCurto, separadorDoDia } from "../../lib/datas-sp.ts";
-import { fixarConversa, salvarContatoWhatsApp } from "../../lib/whatsapp-acoes-fns.ts";
+import { favoritarConversa, fixarConversa, mensagensFavoritas, salvarContatoWhatsApp } from "../../lib/whatsapp-acoes-fns.ts";
 import { corDoAutor, FotoDoAutor } from "./AutorDoGrupo.tsx";
 import {
   BarraDeFixadas,
@@ -270,9 +275,20 @@ export function AvisoConversas() {
 }
 
 /** Topo da lista: andamento da cópia do histórico para este aparelho e "Nova conversa". */
-function BarraDoWhatsApp({ numero, onSelecionar }: { numero: MeuWhatsApp["numero"]; onSelecionar: (id: string) => void }) {
+function BarraDoWhatsApp({ numero, onSelecionar, onFavoritas }: { numero: MeuWhatsApp["numero"]; onSelecionar: (id: string) => void; onFavoritas?: () => void }) {
   const [nova, setNova] = useState(false);
   const [novoGrupo, setNovoGrupo] = useState(false);
+  // Ctrl+Alt+N e Ctrl+Alt+Shift+N (como no WhatsApp Web).
+  const conectado = numero?.status === "conectado";
+  useEffect(
+    () =>
+      ouvirAtalho((a) => {
+        if (!conectado) return;
+        if (a === "nova-conversa") setNova(true);
+        if (a === "novo-grupo") setNovoGrupo(true);
+      }),
+    [conectado],
+  );
   const p = useProgressoDoHistorico();
   if (!numero || numero.status === "removido" || numero.status === "criado") return null;
   const deste = p.numberId === numero.id;
@@ -310,6 +326,26 @@ function BarraDoWhatsApp({ numero, onSelecionar }: { numero: MeuWhatsApp["numero
           className="flex shrink-0 items-center justify-center rounded-md border border-linha p-1.5 hover:bg-superficie-2 disabled:opacity-50"
         >
           <Users size={16} aria-hidden />
+        </button>
+        {onFavoritas && (
+          <button
+            type="button"
+            onClick={onFavoritas}
+            title="Mensagens favoritas"
+            aria-label="Mensagens favoritas"
+            className="flex shrink-0 items-center justify-center rounded-md border border-linha p-1.5 hover:bg-superficie-2"
+          >
+            <Star size={16} aria-hidden />
+          </button>
+        )}
+        <button
+          type="button"
+          onClick={() => avisarAtalho("ajuda")}
+          title="Atalhos do teclado (Ctrl+/)"
+          aria-label="Atalhos do teclado"
+          className="hidden shrink-0 items-center justify-center rounded-md border border-linha p-1.5 hover:bg-superficie-2 lg:flex"
+        >
+          <Keyboard size={16} aria-hidden />
         </button>
         <a
           href="/conta/whatsapp#perfil"
@@ -574,7 +610,12 @@ export function ListaConversas({
   const mantida = (c: ConversaResumo) => Boolean(org.data?.itens[c.id]?.arquivado);
   const arquivada = (c: ConversaResumo) => c.concluida || mantida(c);
   const arquivadas = conversas.filter(arquivada);
-  const daAba = filtrarPorAba(conversas, (c) => c.id, org.data, aba === "arquivadas" ? "todas" : aba);
+  // Filtros como no WhatsApp Web (a aberta continua em "Não lidas" até sair dela).
+  const filtro = FILTROS_DA_LISTA.find((f) => f.id === aba);
+  const daAba = filtro
+    ? conversas.filter((c) => !mantida(c) && (filtro.vale(c) || (filtro.id === "nao-lidas" && c.id === selecionada)))
+    : filtrarPorAba(conversas, (c) => c.id, org.data, aba === "arquivadas" ? "todas" : aba);
+  const [verFavoritas, setVerFavoritas] = useState(false);
   // A busca acha tudo, inclusive as arquivadas; sem busca, vale a aba (ou a lista das arquivadas).
   const filtradas = termo
     ? conversas.filter((c) =>
@@ -586,6 +627,8 @@ export function ListaConversas({
       ? arquivadas
       : fixadasNoTopo(daAba.filter((c) => !c.concluida));
   const progressiva = useListaProgressiva(filtradas.length, `${termo}|${aba}|${verArquivadas}`);
+  // Para os atalhos de próxima/anterior: a ordem que está na tela.
+  ordemDaLista.ids = filtradas.map((c) => c.id);
   // Sem conversas e sem o WhatsApp conectado: o QR code já fica na tela.
   if (!conversas.length && precisaConectar) return <ConectarWhatsApp />;
   if (!conversas.length) {
@@ -602,10 +645,16 @@ export function ListaConversas({
       </div>
     );
   }
+  if (verFavoritas)
+    return (
+      <div className="flex min-h-0 flex-1 flex-col">
+        <ListaDeFavoritas conversas={conversas} onVoltar={() => setVerFavoritas(false)} onSelecionar={onSelecionar} />
+      </div>
+    );
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <BarraDoWhatsApp numero={meu.data?.numero ?? null} onSelecionar={onSelecionar} />
-      {!termo && !verArquivadas && <AbasOrganizacao tipo="conversa" aba={aba} onAba={setAba} semArquivadas />}
+      <BarraDoWhatsApp numero={meu.data?.numero ?? null} onSelecionar={onSelecionar} onFavoritas={() => setVerFavoritas(true)} />
+      {!termo && !verArquivadas && <AbasOrganizacao tipo="conversa" aba={aba} onAba={setAba} semArquivadas filtros={FILTROS_DA_LISTA} />}
       <ul className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden">
         {precisaConectar && (
           <li className="border-b border-linha bg-superficie-2">
@@ -674,13 +723,87 @@ export function ListaConversas({
               ? "Nada encontrado."
               : verArquivadas
                 ? "Nenhuma conversa arquivada."
-                : aba !== "todas" && !daAba.length
+                : filtro
+                  ? filtro.vazio
+                  : aba !== "todas" && !daAba.length
                     ? "Nenhuma conversa nesta pasta. Use o menu ⋮ de uma conversa para pôr aqui."
                     : "Tudo em dia. As conversas voltam sozinhas quando chegar algo novo."}
           </li>
         )}
       </ul>
     </div>
+  );
+}
+
+/** Filtros da lista, como no WhatsApp Web. */
+const FILTROS_DA_LISTA: Array<{ id: string; rotulo: string; vale: (c: ConversaResumo) => boolean; vazio: string }> = [
+  { id: "nao-lidas", rotulo: "Não lidas", vale: (c) => c.naoLidas > 0 || c.marcadaNaoLida, vazio: "Nenhuma conversa não lida." },
+  { id: "favoritas", rotulo: "Favoritas", vale: (c) => Boolean(c.favorita), vazio: "Nenhuma favorita. Toque com o botão direito numa conversa e escolha “Adicionar às favoritas”." },
+  { id: "grupos", rotulo: "Grupos", vale: (c) => c.grupo, vazio: "Nenhum grupo." },
+];
+
+/** Adicionar ou tirar das favoritas (na hora, na lista). */
+export function useFavoritarConversa() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { chatId: string; favorita: boolean }) => favoritarConversa({ data: v }),
+    onMutate: (v) => {
+      qc.setQueryData<ConversaResumo[]>(["whatsapp", "conversas"], (l) => l?.map((c) => (c.id === v.chatId ? { ...c, favorita: v.favorita } : c)));
+    },
+    onError: (e) => alert(e instanceof Error ? e.message : "Não foi possível mudar as favoritas."),
+    onSettled: () => void qc.invalidateQueries({ queryKey: ["whatsapp", "conversas"] }),
+  });
+}
+
+/** Mensagens favoritas (todas as conversas), como no WhatsApp Web: tocar abre a conversa nela. */
+function ListaDeFavoritas({ conversas, onVoltar, onSelecionar }: { conversas: ConversaResumo[]; onVoltar: () => void; onSelecionar: (id: string) => void }) {
+  const q = useQuery({ queryKey: ["whatsapp", "favoritas"], queryFn: () => mensagensFavoritas({ data: {} }), staleTime: 30_000 });
+  const nomes = new Map(conversas.map((c) => [c.id, c.nome]));
+  return (
+    <>
+      <div className="flex items-center gap-2 border-b border-linha bg-superficie-2 px-3 py-2 text-sm">
+        <button type="button" onClick={onVoltar} aria-label="Voltar às conversas" className="flex size-8 items-center justify-center rounded-full hover:bg-superficie">
+          <ArrowLeft size={18} aria-hidden />
+        </button>
+        <span className="font-medium">Mensagens favoritas</span>
+      </div>
+      <ul className="min-h-0 flex-1 overflow-y-auto">
+        {q.isPending ? (
+          <li>
+            <Carregando className="py-8" />
+          </li>
+        ) : q.isError ? (
+          <li className="px-6 py-8 text-center text-vermelho">Não foi possível carregar as favoritas.</li>
+        ) : !q.data.length ? (
+          <li className="px-6 py-8 text-center text-muted">Nenhuma mensagem favorita. No menu de uma mensagem, escolha “Favoritar” para guardar aqui.</li>
+        ) : (
+          q.data.map((f) => (
+            <li key={`${f.chatId}:${f.waId}`} className="border-b border-linha">
+              <button
+                type="button"
+                onClick={() => {
+                  irDepoisDeAbrir(f.chatId, f.waId);
+                  onSelecionar(f.chatId);
+                }}
+                className="block w-full px-4 py-2.5 text-left hover:bg-superficie-2"
+              >
+                <span className="flex items-baseline justify-between gap-2 text-xs text-muted">
+                  <span className="truncate font-medium text-ink">{nomes.get(f.chatId) ?? "Conversa"}</span>
+                  <span className="shrink-0">{quandoCurto(f.em)}</span>
+                </span>
+                <span className="mt-0.5 flex items-start gap-1.5 text-sm">
+                  <Star size={13} aria-hidden className="mt-1 shrink-0 fill-current text-amber-500" />
+                  <span className="line-clamp-2">
+                    <b className="font-medium">{f.deMim ? "Você" : (f.autor ?? "Contato")}:</b>{" "}
+                    {f.texto ?? (f.tipo ? `${ROTULO_TIPO[f.tipo as MensagemWhatsApp["tipo"]] ?? "Mensagem"}${f.arquivo ? `: ${f.arquivo}` : ""}` : "Mensagem do histórico deste aparelho")}
+                  </span>
+                </span>
+              </button>
+            </li>
+          ))
+        )}
+      </ul>
+    </>
   );
 }
 
@@ -727,7 +850,9 @@ const ItemConversa = memo(function ItemConversa({
     onSettled: () => void qc.invalidateQueries({ queryKey: ["whatsapp", "conversas"] }),
   });
   const fixarOuDesafixar = { rotulo: c.fixadaEm ? "Desafixar conversa" : "Fixar conversa", icone: c.fixadaEm ? PinOff : Pin, acao: () => fixar.mutate() };
-  const menu = useMenuDeContexto([...(c.podeResponder ? [acaoLida(lida, alternarLida)] : []), fixarOuDesafixar, concluirOuReabrir]);
+  const favoritar = useFavoritarConversa();
+  const favorita = { rotulo: c.favorita ? "Tirar das favoritas" : "Adicionar às favoritas", icone: c.favorita ? HeartOff : Heart, acao: () => favoritar.mutate({ chatId: c.id, favorita: !c.favorita }) };
+  const menu = useMenuDeContexto([...(c.podeResponder ? [acaoLida(lida, alternarLida)] : []), fixarOuDesafixar, favorita, concluirOuReabrir]);
   return (
     <li className="group relative border-b border-linha" onContextMenu={menu.abrir}>
       {fundo}
@@ -809,6 +934,10 @@ const ROTULO_TIPO: Record<MensagemWhatsApp["tipo"], string> = {
 
 function Midia({ m }: { m: MensagemWhatsApp }) {
   const url = m.midia ?? `/api/whatsapp/midia/${m.id}`;
+  const deMim = m.deMim && !m.ensaio;
+  // Visualização única: o WhatsApp só abre no celular (nada é baixado aqui).
+  if (m.detalhe?.visualizacaoUnica) return <VisualizacaoUnica tipo={m.tipo} deMim={deMim} />;
+  if (m.tipo === "video" && m.detalhe?.gif) return <Gif src={url} />;
   if (m.tipo === "imagem" || m.tipo === "figurinha") {
     return (
       <ImagemComPrevia
@@ -819,10 +948,7 @@ function Midia({ m }: { m: MensagemWhatsApp }) {
       />
     );
   }
-  if (m.tipo === "audio")
-    return (
-      <audio controls preload="none" src={url} className="mb-1 max-w-full" />
-    );
+  if (m.tipo === "audio") return <AudioComVelocidade src={url} deMim={deMim} />;
   if (m.tipo === "video")
     return (
       <video
@@ -937,6 +1063,13 @@ function Balao({
   const temMidia =
     ["imagem", "figurinha", "audio", "video", "documento"].includes(m.tipo) &&
     !m.ensaio;
+  // Localização e cartão de contato com o que vieram (0097): o cartão no lugar do rótulo e do texto.
+  const cartao =
+    m.tipo === "localizacao" && m.detalhe?.localizacao ? (
+      <Localizacao l={m.detalhe.localizacao} deMim={m.deMim && !m.ensaio} />
+    ) : m.tipo === "contato" && m.detalhe?.contatos?.length ? (
+      <CartaoDeContato contatos={m.detalhe.contatos} deMim={m.deMim && !m.ensaio} />
+    ) : null;
   return (
     <div
       className={`flex gap-2 ${m.deMim ? "justify-end" : "justify-start"} ${comAutor && !inicio ? "pl-10" : ""} ${m.pendente ? "motion-safe:animate-[omni-entrar_160ms_ease-out]" : ""} ${selecionando && m.waId ? "cursor-pointer" : ""} ${marcada ? "rounded-md bg-azul/10" : ""}`}
@@ -978,7 +1111,8 @@ function Balao({
           </p>
         )}
         {!m.apagada && temMidia && <Midia m={m} />}
-        {!m.apagada && m.tipo !== "texto" && !temMidia && (
+        {!m.apagada && cartao}
+        {!m.apagada && m.tipo !== "texto" && !temMidia && !cartao && (
           <p
             className={`flex items-center gap-1 text-xs ${m.deMim ? "text-white/80" : "text-muted"}`}
           >
@@ -987,7 +1121,7 @@ function Balao({
           </p>
         )}
         {!m.apagada && m.tipo === "texto" && primeiroLink(m.texto) && <PreviaDoLink url={primeiroLink(m.texto)!} deMim={m.deMim && !m.ensaio} />}
-        {!m.apagada && m.texto && (
+        {!m.apagada && m.texto && !cartao && (
           <TextoComLinks
             texto={m.texto}
             deMim={m.deMim && !m.ensaio}
@@ -1084,7 +1218,8 @@ export function PainelConversa({
   const [selecionadas, setSelecionadas] = useState<Set<string> | null>(null);
   const [avisoAcao, setAvisoAcao] = useState<string | null>(null);
   useEffect(() => {
-    setRespondendo(null);
+    // "Responder em particular" (mensagem do grupo): a conversa abre já respondendo.
+    setRespondendo(respostaPendente(conversa.id));
     setSelecionadas(null);
   }, [conversa.id]);
   useEffect(() => {
@@ -1120,6 +1255,38 @@ export function PainelConversa({
   // Pesquisar mensagens (painel ao lado): tocar no resultado traz a mensagem para a vista.
   const irParaRef = useRef(acoes.irPara);
   irParaRef.current = acoes.irPara;
+  // Aberta a partir das mensagens favoritas: vai até a mensagem quando ela carregar.
+  const totalCarregado = mensagens?.length ?? 0;
+  // (A do histórico do aparelho pode chegar depois: espera um pouco antes de dizer que não achou.)
+  useEffect(() => {
+    const waId = irParaPendente(conversa.id);
+    if (!waId || !q.data) return;
+    const achou = mensagens?.some((m) => m.waId === waId);
+    const t = setTimeout(() => {
+      irParaFeito(conversa.id);
+      irParaRef.current(waId);
+    }, achou ? 250 : 3000);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [conversa.id, q.data, totalCarregado]);
+  // Atalhos do teclado na conversa aberta (como no WhatsApp Web).
+  const marcarPorAtalho = useMarcarConversaLida();
+  const qcAtalhos = useQueryClient();
+  const atalhoRef = useRef<(acao: string) => void>(() => undefined);
+  atalhoRef.current = (acao) => {
+    if (acao === "arquivar") {
+      concluir.mutate({ conversa, concluir: !conversa.concluida });
+      if (!conversa.concluida) onConcluida?.();
+    } else if (acao === "nao-lida" && conversa.podeResponder) {
+      marcarPorAtalho.mutate({ chatId: conversa.id, lida: false });
+      onVoltar(); // fechada, para não voltar a lida na hora
+    } else if (acao === "fixar") {
+      void fixarConversa({ data: { chatId: conversa.id, fixar: !conversa.fixadaEm } })
+        .catch((e: unknown) => setAvisoAcao(e instanceof Error ? e.message : "Não foi possível fixar."))
+        .finally(() => void qcAtalhos.invalidateQueries({ queryKey: ["whatsapp", "conversas"] }));
+    }
+  };
+  useEffect(() => ouvirAtalho((a) => atalhoRef.current(a)), []);
   useEffect(() => {
     const ir = (e: Event) => {
       const d = (e as CustomEvent<{ chatId: string; waId: string }>).detail;

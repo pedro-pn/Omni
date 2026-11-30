@@ -238,6 +238,67 @@ export const fixarConversa = createServerFn({ method: "POST" })
     return { ok: true };
   });
 
+/** Conversa favorita desta pessoa (filtro "Favoritas" da lista, como no WhatsApp Web; 0097). Fica no Omni. */
+export const favoritarConversa = createServerFn({ method: "POST" })
+  .validator(z.object({ chatId: z.uuid(), favorita: z.boolean() }))
+  .handler(async ({ data }): Promise<{ ok: true }> => {
+    const personId = await pessoa();
+    const f = schema.whatsappChatFavorites;
+    await withPerson(getPool(), personId, (db) =>
+      data.favorita
+        ? db.insert(f).values({ personId, chatId: data.chatId }).onConflictDoNothing()
+        : db.delete(f).where(and(eq(f.personId, personId), eq(f.chatId, data.chatId))),
+    ).catch((error: unknown) => {
+      if (error instanceof ErroParaTela) throw error;
+      throw new ErroParaTela("Não foi possível mudar as favoritas.");
+    });
+    return { ok: true };
+  });
+
+export type MensagemFavorita = {
+  chatId: string;
+  waId: string;
+  /** Id no Omni (null: está só no histórico do aparelho). */
+  id: string | null;
+  tipo: string | null;
+  texto: string | null;
+  arquivo: string | null;
+  em: string;
+  deMim: boolean;
+  autor: string | null;
+};
+
+/** Mensagens favoritas desta pessoa (todas ou de uma conversa), as mais novas primeiro. */
+export const mensagensFavoritas = createServerFn({ method: "GET" })
+  .validator(z.object({ chatId: z.uuid().optional() }))
+  .handler(async ({ data }): Promise<MensagemFavorita[]> => {
+    const personId = await pessoa();
+    const f = schema.whatsappMessageFlags;
+    const m = schema.whatsappMessages;
+    const linhas = await withPerson(getPool(), personId, (db) =>
+      db
+        .select({ chatId: f.chatId, waId: f.waId, marcadaEm: f.updatedAt, id: m.id, tipo: m.kind, texto: m.body, arquivo: m.fileName, em: m.sentAt, deMim: m.fromMe, autor: m.authorName, apagada: m.deletedAt })
+        .from(f)
+        .leftJoin(m, and(eq(m.chatId, f.chatId), eq(m.waId, f.waId)))
+        .where(and(eq(f.personId, personId), eq(f.starred, true), ...(data.chatId ? [eq(f.chatId, data.chatId)] : [])))
+        .orderBy(sql`coalesce(${m.sentAt}, ${f.updatedAt}) DESC`)
+        .limit(300),
+    );
+    return linhas
+      .filter((x) => !x.apagada)
+      .map((x) => ({
+        chatId: x.chatId,
+        waId: x.waId,
+        id: x.id,
+        tipo: x.tipo,
+        texto: x.texto,
+        arquivo: x.arquivo,
+        em: (x.em ?? x.marcadaEm).toISOString(),
+        deMim: x.deMim ?? false,
+        autor: x.deMim ? null : x.autor,
+      }));
+  });
+
 /**
  * Adicionar (ou editar) contato, como no WhatsApp Web (0088): com o envio real e a ponte de ações
  * ligada, salva na agenda do celular do número — e por ela em todos os aparelhos; sem isso

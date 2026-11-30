@@ -1,7 +1,7 @@
 import { BellRing, ChartColumn, Download, Inbox, KeyRound, ListChecks, LogOut, type LucideIcon, Mail, MessageCircle, Moon, Phone, Search, Settings, ShieldCheck, Smartphone, Sun, Target, Users } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { getNaoLidas, novidadesDasMissoes } from "../../lib/canais-fns.ts";
 import { listMissoes } from "../../lib/missions-fns.ts";
@@ -28,6 +28,9 @@ import { ContatoEPrisma } from "../unica/Sugestoes.tsx";
 import { acharContato, FiltrosDaCaixa, juntarContatos, ListaUnica, PainelContatoEmail, useAgenda, useCorrespondentes, type FiltroCaixa, type MissaoNaCaixa } from "../unica/CaixaUnica.tsx";
 import { eConversaPrivada, grupoDeCadaMissao } from "../../lib/missoes-whatsapp.ts";
 import { AbrirDadosContexto, PainelDeBusca, PainelDeDados } from "../conversas/DadosDaConversa.tsx";
+import { DialogoAtalhos } from "../conversas/Atalhos.tsx";
+import { acaoDoAtalho, vizinhaNaLista, type AcaoDeAtalho } from "../../lib/atalhos.ts";
+import { avisarAtalho, ordemDaLista, ouvirAtalho } from "../../lib/whatsapp-tela.ts";
 import { iconeComBarraAntiga } from "../../lib/tela-iphone.ts";
 import { etapaResumo, tituloMissao, type Modulo } from "@omni/core";
 import { Carregando } from "../comum/Carregando.tsx";
@@ -257,6 +260,46 @@ export function AppShell({ me }: { me: Me }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   useEffect(() => camada.definirVisivel(view === "chamadas"), [camada, view]);
+  // Atalhos do teclado do WhatsApp Web (Ctrl+/ mostra a lista).
+  const campoBusca = useRef<HTMLInputElement>(null);
+  const [verAtalhos, setVerAtalhos] = useState(false);
+  const atalhoRef = useRef<(acao: AcaoDeAtalho) => void>(() => undefined);
+  atalhoRef.current = (acao) => {
+    if (acao === "ajuda") return setVerAtalhos(true);
+    if (acao === "perfil") return window.location.assign("/conta/whatsapp#perfil");
+    if (acao === "pesquisar") return campoBusca.current?.focus();
+    if (acao === "nova-conversa" || acao === "novo-grupo") {
+      // A barra do WhatsApp (que abre o diálogo) só existe na lista das conversas.
+      if (view !== "conversas") setView("conversas");
+      setTimeout(() => avisarAtalho(acao), view === "conversas" ? 0 : 300);
+      return;
+    }
+    if (acao === "proxima" || acao === "anterior") {
+      if (view !== "conversas") return;
+      const id = vizinhaNaLista(ordemDaLista.ids, conversaId, acao === "proxima" ? 1 : -1);
+      if (id && id !== conversaId) selecionarConversa(id);
+      return;
+    }
+    if (acao === "pesquisar-na-conversa") return conversa ? abrirDados("busca") : undefined;
+    // Arquivar, não lida, fixar, emojis e figurinhas: quem está na tela (a conversa aberta) faz.
+    avisarAtalho(acao);
+  };
+  const comWhatsApp = liberado("whatsapp");
+  useEffect(() => {
+    if (!comWhatsApp) return;
+    const tecla = (e: KeyboardEvent) => {
+      const acao = acaoDoAtalho({ key: e.key, code: e.code, ctrlKey: e.ctrlKey, altKey: e.altKey, shiftKey: e.shiftKey, metaKey: e.metaKey, altGraph: e.getModifierState?.("AltGraph") ?? false });
+      if (!acao) return;
+      e.preventDefault();
+      atalhoRef.current(acao);
+    };
+    window.addEventListener("keydown", tecla);
+    const fora = ouvirAtalho((a) => a === "ajuda" && setVerAtalhos(true));
+    return () => {
+      window.removeEventListener("keydown", tecla);
+      fora();
+    };
+  }, [comWhatsApp]);
   const perdidas = useChamadasPerdidas(me.id);
   // App instalável: service worker e convite de instalação; se o navegador trocar a inscrição, inscreve de novo.
   useEffect(
@@ -385,6 +428,7 @@ export function AppShell({ me }: { me: Me }) {
       }`}
     >
       <AvisoIconeAntigo />
+      {verAtalhos && <DialogoAtalhos fechar={() => setVerAtalhos(false)} />}
       {/* Trilho */}
       <nav
         aria-label="Navegação principal"
@@ -550,6 +594,7 @@ export function AppShell({ me }: { me: Me }) {
           <label className="mt-3 flex items-center gap-2 rounded-md bg-superficie-2 px-3 py-2 text-muted focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-azul focus-within:outline-solid">
             <Search size={16} aria-hidden />
             <input
+              ref={campoBusca}
               type="search"
               value={busca}
               onChange={(e) => setBusca(e.target.value)}
