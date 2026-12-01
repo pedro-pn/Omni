@@ -1,5 +1,5 @@
 import { schema, type Db } from "@omni/db";
-import { and, desc, eq, inArray, isNotNull } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, sql } from "drizzle-orm";
 
 import { nomeDaMencao, type Agenda, type Mencao } from "../lib/nomes-whatsapp.ts";
 import { getPonteDeAcoes, getWhatsApp } from "./whatsapp.ts";
@@ -68,7 +68,7 @@ async function telefonesDosLids(db: Db, numero: { id: string; phone: string | nu
  */
 const GRUPOS = new Map<string, { ate: number; mapa: Promise<Map<string, string>> }>();
 const ESPERA_MS = 2500;
-async function lidsDoGrupo(numero: { id: string; instancia: string }, grupoJid: string): Promise<Map<string, string>> {
+async function lidsDoGrupo(numero: { id: string; instancia: string }, grupoJid: string, esperaMs = ESPERA_MS): Promise<Map<string, string>> {
   const w = getWhatsApp();
   if (!w) return new Map();
   const chave = `${numero.id}|${grupoJid}`;
@@ -87,7 +87,7 @@ async function lidsDoGrupo(numero: { id: string; instancia: string }, grupoJid: 
     GRUPOS.set(chave, c);
     if (GRUPOS.size > 2000) GRUPOS.clear();
   }
-  return Promise.race([c.mapa, new Promise<Map<string, string>>((ok) => setTimeout(() => ok(new Map()), ESPERA_MS))]);
+  return Promise.race([c.mapa, new Promise<Map<string, string>>((ok) => setTimeout(() => ok(new Map()), esperaMs))]);
 }
 const semAparelho = (jid: string) => jid.replace(/:\d+@/, "@");
 
@@ -97,6 +97,8 @@ export async function mencoesDasMensagens(
   conversa: { id?: string; numberId: string; jid?: string; grupo?: boolean },
   linhas: Array<{ id: string; mentions: string[]; authorJid: string | null; authorName: string | null }>,
   agenda: Agenda | null,
+  /** Na lista de conversas, não espera a Evolution: usa os participantes já em cache (e busca para a próxima). */
+  opcoes: { esperarGrupo?: boolean } = {},
 ): Promise<Map<string, Mencao[]>> {
   const r = new Map<string, Mencao[]>();
   const jids = [...new Set(linhas.flatMap((x) => x.mentions))];
@@ -111,7 +113,7 @@ export async function mencoesDasMensagens(
   // O que a sessão não sabe: pelos participantes do grupo.
   const semTelefone = lids.filter((l) => !mapa.get(l) && l !== eu);
   if (semTelefone.length && conversa.grupo && conversa.jid) {
-    const doGrupo = await lidsDoGrupo(numero, conversa.jid);
+    const doGrupo = await lidsDoGrupo(numero, conversa.jid, opcoes.esperarGrupo === false ? 0 : ESPERA_MS);
     for (const lid of semTelefone) {
       const tel = doGrupo.get(lid);
       if (tel) {
@@ -170,5 +172,35 @@ export async function mencoesDasMensagens(
     });
     if (ms.length) r.set(x.id, ms);
   }
+  return r;
+}
+
+/**
+ * A prévia das conversas (lista, Tudo, missões) com as marcações pelo nome (01/12/2026): a prévia é o
+ * texto cru da última mensagem ("@<id>"); as marcações vêm da mensagem mais recente que tem alguma.
+ */
+export async function previasComNomes(
+  db: Db,
+  itens: Array<{ id: string; numberId: string; jid: string; grupo: boolean; previa: string | null; agenda: Agenda | null }>,
+): Promise<Map<string, string>> {
+  const r = new Map<string, string>();
+  const alvo = itens.filter((i) => i.previa && /@\d{5,20}/.test(i.previa)).slice(0, 100);
+  if (!alvo.length) return r;
+  const m = schema.whatsappMessages;
+  const ultimas = await db
+    .selectDistinctOn([m.chatId], { chatId: m.chatId, mentions: m.mentions })
+    .from(m)
+    .where(and(inArray(m.chatId, alvo.map((i) => i.id)), sql`cardinality(${m.mentions}) > 0`))
+    .orderBy(m.chatId, desc(m.sentAt));
+  const porChat = new Map(ultimas.map((u) => [u.chatId, u.mentions]));
+  await Promise.all(
+    alvo.map(async (i) => {
+      const mentions = porChat.get(i.id);
+      if (!mentions?.length) return;
+      const ms = (await mencoesDasMensagens(db, i, [{ id: i.id, mentions, authorJid: null, authorName: null }], i.agenda, { esperarGrupo: false })).get(i.id) ?? [];
+      const nomes = new Map(ms.map((x) => [x.chave, x.nome]));
+      r.set(i.id, i.previa!.replace(/@(\d{5,20})/g, (todo, chave: string) => (nomes.has(chave) ? `@${nomes.get(chave)}` : todo)));
+    }),
+  );
   return r;
 }
