@@ -1128,7 +1128,7 @@ function Balao({
     ) : null;
   return (
     <div
-      className={`flex gap-2 ${m.deMim ? "justify-end" : "justify-start"} ${comAutor && !inicio ? "pl-10" : ""} ${m.pendente ? "motion-safe:animate-[omni-entrar_160ms_ease-out]" : ""} ${selecionando && m.waId ? "cursor-pointer" : ""} ${marcada ? "rounded-md bg-azul/10" : ""}`}
+      className={`group/linha flex gap-2 ${m.deMim ? "justify-end" : "justify-start"} ${comAutor && !inicio ? "pl-10" : ""} ${m.pendente ? "motion-safe:animate-[omni-entrar_160ms_ease-out]" : ""} ${selecionando && m.waId ? "cursor-pointer" : ""} ${marcada ? "rounded-md bg-azul/10" : ""}`}
       onClick={selecionando && m.waId ? () => acoes?.alternarSelecao(m) : undefined}
     >
       {selecionando && m.waId && <input type="checkbox" readOnly checked={marcada} aria-label="Selecionar mensagem" className={`mt-2 ${m.deMim ? "order-first mr-auto" : ""}`} />}
