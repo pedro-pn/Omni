@@ -6,66 +6,55 @@
  *
  * Timbres de instrumento por síntese: parciais com queda própria (o brilho da celesta, a madeira do
  * xilofone), batida da baqueta (ruído curto filtrado), trêmolo (o motor do vibrafone), corda
- * dedilhada (Karplus-Strong) e FM (piano elétrico).
+ * dedilhada (Karplus-Strong: violão, harpa) e FM (piano elétrico).
  */
 
 export type IdDoSom =
   | "celesta" | "vibrafone" | "xilofone" | "glockenspiel" | "marimba" | "caixinha" | "kalimba" | "sinos" | "steel"
-  | "violao" | "harpa" | "pizzicato" | "epiano"
-  | "duplo" | "gota" | "bolha" | "sino" | "cristal" | "acorde" | "discreto" | "ping" | "campainha" | "toctoc" | "assobio" | "moeda" | "sonar" | "recado" | "gotas" | "alerta";
+  | "violao" | "harpa" | "epiano"
+  | "duplo" | "gota" | "gotas" | "bolha" | "ping" | "recado" | "acorde" | "campainha" | "alerta" | "discreto";
 export type EscolhaDeSom = IdDoSom | "nenhum";
 export type Situacao = "whatsapp" | "email" | "aviso";
 export type Escolhas = Record<Situacao, EscolhaDeSom>;
-export type Familia = "Percussão afinada" | "Cordas e teclas" | "Sintéticos";
-
-export const FAMILIAS: Familia[] = ["Percussão afinada", "Cordas e teclas", "Sintéticos"];
-
-export const SONS: Array<{ id: IdDoSom; nome: string; descricao: string; familia: Familia }> = [
-  { id: "celesta", nome: "Celesta", descricao: "Plaquinhas de aço, brilhante e doce", familia: "Percussão afinada" },
-  { id: "vibrafone", nome: "Vibrafone", descricao: "Metal com o tremor do motor", familia: "Percussão afinada" },
-  { id: "xilofone", nome: "Xilofone", descricao: "Madeira seca, três notas", familia: "Percussão afinada" },
-  { id: "glockenspiel", nome: "Glockenspiel", descricao: "Metal agudo que ressoa", familia: "Percussão afinada" },
-  { id: "marimba", nome: "Marimba", descricao: "Madeira grave e redonda", familia: "Percussão afinada" },
-  { id: "caixinha", nome: "Caixinha de música", descricao: "Três notas de pente de metal", familia: "Percussão afinada" },
-  { id: "kalimba", nome: "Kalimba", descricao: "Lâminas tocadas com o polegar", familia: "Percussão afinada" },
-  { id: "sinos", nome: "Sinos tubulares", descricao: "Dois sinos longos", familia: "Percussão afinada" },
-  { id: "steel", nome: "Steel drum", descricao: "Tambor de aço do Caribe", familia: "Percussão afinada" },
-  { id: "violao", nome: "Violão", descricao: "Três cordas dedilhadas", familia: "Cordas e teclas" },
-  { id: "harpa", nome: "Harpa", descricao: "Arpejo de cordas subindo", familia: "Cordas e teclas" },
-  { id: "pizzicato", nome: "Pizzicato", descricao: "Corda beliscada, curta", familia: "Cordas e teclas" },
-  { id: "epiano", nome: "Piano elétrico", descricao: "Duas notas de piano de palco", familia: "Cordas e teclas" },
-  { id: "duplo", nome: "Duplo toque", descricao: "Dois toques curtos subindo", familia: "Sintéticos" },
-  { id: "gota", nome: "Gota", descricao: "Uma gota caindo, rápida", familia: "Sintéticos" },
-  { id: "gotas", nome: "Gotas", descricao: "Duas gotas seguidas", familia: "Sintéticos" },
-  { id: "bolha", nome: "Bolha", descricao: "Um estalo curto subindo", familia: "Sintéticos" },
-  { id: "ping", nome: "Ping", descricao: "Um ping limpo e brilhante", familia: "Sintéticos" },
-  { id: "recado", nome: "Recado", descricao: "Três notas agudas e ligeiras", familia: "Sintéticos" },
-  { id: "sino", nome: "Sino", descricao: "Um sino que ressoa", familia: "Sintéticos" },
-  { id: "cristal", nome: "Cristal", descricao: "Agudo e suave", familia: "Sintéticos" },
-  { id: "acorde", nome: "Acorde", descricao: "Três notas juntas, macio", familia: "Sintéticos" },
-  { id: "campainha", nome: "Campainha", descricao: "Ding-dong de porta", familia: "Sintéticos" },
-  { id: "toctoc", nome: "Toc-toc", descricao: "Duas batidas de madeira", familia: "Sintéticos" },
-  { id: "assobio", nome: "Assobio", descricao: "Sobe e desce, curto", familia: "Sintéticos" },
-  { id: "moeda", nome: "Moeda", descricao: "Duas notas de jogo", familia: "Sintéticos" },
-  { id: "sonar", nome: "Sonar", descricao: "Grave, com eco", familia: "Sintéticos" },
-  { id: "alerta", nome: "Alerta", descricao: "Dois tons alternando, pede atenção", familia: "Sintéticos" },
-  { id: "discreto", nome: "Discreto", descricao: "Um clique baixinho", familia: "Sintéticos" },
+export const SONS: Array<{ id: IdDoSom; nome: string; descricao: string }> = [
+  { id: "celesta", nome: "Celesta", descricao: "Plaquinhas de aço, brilhante e doce" },
+  { id: "vibrafone", nome: "Vibrafone", descricao: "Metal com o tremor do motor" },
+  { id: "xilofone", nome: "Xilofone", descricao: "Madeira seca, três notas" },
+  { id: "glockenspiel", nome: "Glockenspiel", descricao: "Metal agudo que ressoa" },
+  { id: "marimba", nome: "Marimba", descricao: "Madeira grave e redonda" },
+  { id: "caixinha", nome: "Caixinha de música", descricao: "Três notas de pente de metal" },
+  { id: "kalimba", nome: "Kalimba", descricao: "Lâminas tocadas com o polegar" },
+  { id: "sinos", nome: "Sinos tubulares", descricao: "Dois sinos longos" },
+  { id: "steel", nome: "Steel drum", descricao: "Tambor de aço do Caribe" },
+  { id: "violao", nome: "Violão", descricao: "Três cordas dedilhadas" },
+  { id: "harpa", nome: "Harpa", descricao: "Arpejo de cordas subindo" },
+  { id: "epiano", nome: "Piano elétrico", descricao: "Duas notas de piano de palco" },
+  { id: "duplo", nome: "Duplo toque", descricao: "Dois toques curtos subindo" },
+  { id: "gota", nome: "Gota", descricao: "Uma gota caindo, rápida" },
+  { id: "gotas", nome: "Gotas", descricao: "Duas gotas seguidas" },
+  { id: "bolha", nome: "Bolha", descricao: "Um estalo curto subindo" },
+  { id: "ping", nome: "Ping", descricao: "Um ping limpo e brilhante" },
+  { id: "recado", nome: "Recado", descricao: "Três notas agudas e ligeiras" },
+  { id: "acorde", nome: "Acorde", descricao: "Três notas juntas, macio" },
+  { id: "campainha", nome: "Campainha", descricao: "Ding-dong de porta" },
+  { id: "alerta", nome: "Alerta", descricao: "Dois tons alternando, pede atenção" },
+  { id: "discreto", nome: "Discreto", descricao: "Um clique baixinho" },
 ];
 
 /**
  * As situações: o som principal (o padrão de todo mundo) e as opções que cada pessoa pode escolher
- * em Notificações e app (curadoria feita nas prévias). Sem `opcoes`, todos os sons valem.
+ * em Notificações e app (curadoria de 01/12/2026, feita nas prévias:
+ * https://claude.ai/artifact/PZrPG1oWrJ7X7uEB53GLZx).
  */
-export const SITUACOES: Array<{ id: Situacao; nome: string; padrao: IdDoSom; opcoes?: IdDoSom[] }> = [
-  { id: "whatsapp", nome: "WhatsApp", padrao: "duplo" },
-  { id: "email", nome: "E-mail", padrao: "gota" },
-  { id: "aviso", nome: "Avisos do sino", padrao: "marimba" },
+export const SITUACOES: Array<{ id: Situacao; nome: string; padrao: IdDoSom; opcoes: IdDoSom[] }> = [
+  { id: "whatsapp", nome: "WhatsApp", padrao: "duplo", opcoes: ["gota", "gotas", "bolha", "ping", "recado", "acorde", "discreto"] },
+  { id: "email", nome: "E-mail", padrao: "vibrafone", opcoes: ["xilofone", "celesta", "glockenspiel", "marimba", "caixinha", "kalimba", "sinos", "steel", "alerta"] },
+  { id: "aviso", nome: "Avisos do sino", padrao: "campainha", opcoes: ["violao", "harpa", "epiano", "alerta", "discreto", "recado"] },
 ];
 
 /** Os sons que a pessoa pode escolher nesta situação: o principal primeiro e as opções. */
 export function sonsDaSituacao(s: Situacao): IdDoSom[] {
   const sit = SITUACOES.find((x) => x.id === s)!;
-  if (!sit.opcoes) return SONS.map((x) => x.id);
   return [sit.padrao, ...sit.opcoes.filter((id) => id !== sit.padrao)];
 }
 
@@ -208,7 +197,6 @@ const TIMBRES = {
   steel: { parciais: [[1, 1, 1], [2, 0.5, 0.6], [3, 0.25, 0.4], [4.1, 0.12, 0.25]], ataque: 0.004, queda: 0.8, batida: 0.04 },
   violao: { ataque: 0, queda: 1.1, corda: 0.996 },
   harpa: { ataque: 0, queda: 1.3, corda: 0.998 },
-  pizzicato: { ataque: 0, queda: 0.4, corda: 0.985 },
   epiano: { ataque: 0.003, queda: 1.2, fm: [1, 2.5] },
 } satisfies Record<string, Timbre>;
 type NomeDoTimbre = keyof typeof TIMBRES;
@@ -230,7 +218,6 @@ const NOTAS: Record<IdDoSom, Nota[]> = {
   steel: inst("steel", 0.22, [[0, 587], [0.13, 880]]),
   violao: inst("violao", 0.3, [[0, 330], [0.06, 494], [0.12, 659]]),
   harpa: inst("harpa", 0.24, [[0, 523], [0.05, 659], [0.1, 784], [0.15, 1047], [0.2, 1319]]),
-  pizzicato: inst("pizzicato", 0.32, [[0, 784], [0.12, 1175]]),
   epiano: inst("epiano", 0.2, [[0, 659], [0.13, 880]]),
   duplo: [
     { em: 0, freq: 784, dur: 0.12, ganho: 0.22 },
@@ -251,15 +238,6 @@ const NOTAS: Record<IdDoSom, Nota[]> = {
     { em: 0.07, freq: 1568, dur: 0.07, ganho: 0.14 },
     { em: 0.14, freq: 2093, dur: 0.2, ganho: 0.14 },
   ],
-  sino: [
-    { em: 0, freq: 880, dur: 1.3, ganho: 0.2 },
-    { em: 0, freq: 1760, dur: 0.7, ganho: 0.07 },
-    { em: 0, freq: 2640, dur: 0.4, ganho: 0.05 },
-  ],
-  cristal: [
-    { em: 0, freq: 1568, dur: 0.8, ganho: 0.12 },
-    { em: 0.07, freq: 2093, dur: 0.9, ganho: 0.1 },
-  ],
   acorde: [
     { em: 0, freq: 523, dur: 0.8, ganho: 0.12, ataque: 0.03 },
     { em: 0, freq: 659, dur: 0.8, ganho: 0.1, ataque: 0.03 },
@@ -268,24 +246,6 @@ const NOTAS: Record<IdDoSom, Nota[]> = {
   campainha: [
     { em: 0, freq: 659, dur: 0.55, ganho: 0.2 },
     { em: 0.32, freq: 523, dur: 0.8, ganho: 0.2 },
-  ],
-  toctoc: [
-    { em: 0, freq: 330, dur: 0.1, onda: "triangle", ganho: 0.38 },
-    { em: 0, freq: 990, dur: 0.03, ganho: 0.05 },
-    { em: 0.15, freq: 330, dur: 0.1, onda: "triangle", ganho: 0.38 },
-    { em: 0.15, freq: 990, dur: 0.03, ganho: 0.05 },
-  ],
-  assobio: [
-    { em: 0, freq: 700, ate: 1500, dur: 0.14, ganho: 0.16 },
-    { em: 0.14, freq: 1500, ate: 1000, dur: 0.18, ganho: 0.14 },
-  ],
-  moeda: [
-    { em: 0, freq: 988, dur: 0.08, onda: "triangle", ganho: 0.22 },
-    { em: 0.08, freq: 1319, dur: 0.38, onda: "triangle", ganho: 0.22 },
-  ],
-  sonar: [
-    { em: 0, freq: 520, dur: 0.9, ganho: 0.22, ataque: 0.01 },
-    { em: 0.38, freq: 520, dur: 0.6, ganho: 0.07, ataque: 0.01 },
   ],
   alerta: [
     { em: 0, freq: 880, dur: 0.14, ganho: 0.18 },
