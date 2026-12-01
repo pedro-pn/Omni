@@ -15,7 +15,7 @@ import { arquivarNoCelular, marcarLidaNoCelular } from "../server/whatsapp-celul
 import { enderecoDoProxy } from "../server/email-imagem.ts";
 import { previaDoEndereco, type PreviaDeLink } from "../server/link-previa.ts";
 import { montarAgenda, nomeDaConversa, nomeDoAutor, type Agenda, type Mencao } from "./nomes-whatsapp.ts";
-import { mencoesDasMensagens } from "../server/mencoes.ts";
+import { mencoesDasMensagens, previasComNomes } from "../server/mencoes.ts";
 import { ErroParaTela } from "./erros.ts";
 import { resumoDaChamada } from "./chamadas-fns.ts";
 import { exigirModulo } from "../server/modulos.ts";
@@ -223,6 +223,11 @@ async function resumir(db: Db, filtro: ReturnType<typeof and> | undefined, limit
         ).rows.map((r) => [r.chat_id, r.n]),
       )
     : new Map<string, number>();
+  // Marcações na prévia: "@<id>" vira o nome, como no balão.
+  const previas = await previasComNomes(
+    db,
+    linhas.map((l) => ({ id: l.c.id, numberId: l.numero.id, jid: l.c.jid, grupo: l.c.isGroup, previa: l.c.lastPreview, agenda: agendas.get(l.numero.id) ?? null })),
+  );
   return linhas.map(({ c: x, numero, podeResponder, podeLigar }) => ({
     id: x.id,
     jid: x.jid,
@@ -232,7 +237,7 @@ async function resumir(db: Db, filtro: ReturnType<typeof and> | undefined, limit
     telefone: x.phone,
     foto: x.photoUrl ? `/api/whatsapp/foto/${x.id}?v=${x.profileSyncAt?.getTime() ?? 0}` : null,
     ultimaEm: x.lastMessageAt?.toISOString() ?? null,
-    previa: x.lastPreview,
+    previa: previas.get(x.id) ?? x.lastPreview,
     podeResponder: Boolean(podeResponder),
     podeLigar: Boolean(podeLigar),
     missoes: ligacoes.filter((l) => l.chatId === x.id).map((l) => ({ id: l.id, titulo: tituloMissao(l.code, l.cliente) })),
