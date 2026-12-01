@@ -42,7 +42,16 @@ function PreviaDaImagem({ src, alt, nome, baixar, fechar }: { src: string; alt: 
   }, [fechar]);
   const botao = "flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-medium text-white hover:bg-white/15";
   return createPortal(
-    <div role="dialog" aria-modal="true" aria-label={nome ?? alt} className="fixed inset-0 z-[60] flex flex-col bg-black/90" onClick={fechar}>
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={nome ?? alt}
+      className="fixed inset-0 z-[60] flex flex-col bg-black/90"
+      onClick={fechar}
+      // A prévia é um portal: no React, o botão direito subiria até o balão da mensagem, que troca o
+      // menu do navegador pelo menu da mensagem. Aqui ele para — e vale o menu do navegador (copiar imagem…).
+      onContextMenu={(e) => e.stopPropagation()}
+    >
       <div className="flex shrink-0 items-center gap-2 px-3 py-2" onClick={(e) => e.stopPropagation()}>
         <p className="min-w-0 flex-1 truncate text-sm text-white/80">{nome ?? ""}</p>
         <button type="button" className={botao} onClick={() => setZoom(!zoom)} aria-label={zoom ? "Ajustar à tela" : "Ver no tamanho real"}>
