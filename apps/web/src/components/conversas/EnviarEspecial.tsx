@@ -7,6 +7,7 @@ import { createPortal } from "react-dom";
 import { coordenadasDoTexto } from "../../lib/coordenadas.ts";
 import { enviarContatoNaConversa, enviarEnqueteWhatsApp, enviarLocalizacaoWhatsApp, type ConversaResumo } from "../../lib/conversas-fns.ts";
 import { contatosDoWhatsApp } from "../../lib/whatsapp-aparelho-fns.ts";
+import { Avatar, fotoDoContato } from "./Avatar.tsx";
 
 /**
  * O clipe da caixa de escrever, como o "+" do WhatsApp Web (30/11/2026): fotos e documentos,
@@ -142,6 +143,7 @@ export function DialogoContato({ conversa, fechar }: { conversa: ConversaResumo;
                 <li key={c.jid}>
                   <label className="flex cursor-pointer items-center gap-2 px-3 py-2 hover:bg-superficie-2">
                     <input type="checkbox" checked={escolhido(c.telefone)} onChange={() => alternar({ nome: c.nome!, telefone: c.telefone })} className="accent-floresta" />
+                    <Avatar src={fotoDoContato(conversa.numero.id, c.telefone)} nome={c.nome ?? ""} tamanho="size-8" />
                     <span className="min-w-0 flex-1 truncate">{c.nome}</span>
                     <span className="shrink-0 text-xs text-muted">{formatarTelefone(c.telefone) ?? c.telefone}</span>
                   </label>

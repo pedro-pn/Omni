@@ -37,6 +37,7 @@ import {
   reagirMensagem,
   salvarContatoWhatsApp,
 } from "../../lib/whatsapp-acoes-fns.ts";
+import { EscolherConversas } from "./EscolherConversas.tsx";
 
 /**
  * Ações nas mensagens do WhatsApp, como no WhatsApp Web: o menu de cada mensagem (seta ao passar
@@ -397,79 +398,27 @@ export function BarraDeSelecao({ fechar }: { fechar: () => void }) {
 
 /** Encaminhar: escolher até 5 conversas. */
 export function DialogoEncaminhar({ mensagens, conversas, deChatId, fechar }: { mensagens: MensagemWhatsApp[]; conversas: ConversaResumo[]; deChatId: string; fechar: () => void }) {
-  const dialogo = useRef<HTMLDialogElement>(null);
-  const [busca, setBusca] = useState("");
-  const [escolhidas, setEscolhidas] = useState<string[]>([]);
   const qc = useQueryClient();
   const enviar = useMutation({
-    mutationFn: () =>
+    mutationFn: (paraChatIds: string[]) =>
       encaminharMensagens({
-        data: { deChatId, mensagens: mensagens.map((m) => ({ waId: m.waId!, tipo: m.tipo, texto: m.texto, arquivo: m.arquivo })), paraChatIds: escolhidas },
+        data: { deChatId, mensagens: mensagens.map((m) => ({ waId: m.waId!, tipo: m.tipo, texto: m.texto, arquivo: m.arquivo })), paraChatIds },
       }),
-    onSuccess: () => {
-      for (const id of escolhidas) void qc.invalidateQueries({ queryKey: ["whatsapp", "mensagens", id] });
+    onSuccess: (_r, paraChatIds) => {
+      for (const id of paraChatIds) void qc.invalidateQueries({ queryKey: ["whatsapp", "mensagens", id] });
       fechar();
     },
   });
-  useEffect(() => dialogo.current?.showModal(), []);
-  const termo = busca.trim().toLowerCase();
-  const lista = conversas.filter((c) => c.podeResponder && (!termo || c.nome.toLowerCase().includes(termo) || (c.telefone ?? "").includes(termo))).slice(0, 50);
   return (
-    <dialog
-      ref={dialogo}
-      onCancel={(e) => (e.preventDefault(), fechar())}
-      aria-label="Encaminhar"
-      className="m-auto max-h-[85dvh] w-[min(26rem,calc(100vw-2rem))] overflow-hidden rounded-lg border border-linha bg-superficie p-0 text-ink backdrop:bg-black/50"
-    >
-      <div className="flex max-h-[85dvh] flex-col">
-        <header className="flex items-center gap-2 border-b border-linha px-4 py-3">
-          <h2 className="flex-1 font-semibold">
-            Encaminhar {mensagens.length > 1 ? `${mensagens.length} mensagens` : "mensagem"}
-          </h2>
-          <button type="button" onClick={fechar} aria-label="Fechar" className="rounded p-1 hover:bg-superficie-2">
-            <X size={18} aria-hidden />
-          </button>
-        </header>
-        <input
-          type="search"
-          value={busca}
-          onChange={(e) => setBusca(e.target.value)}
-          placeholder="Buscar conversa…"
-          aria-label="Buscar conversa"
-          className="mx-4 mt-3 rounded-md border border-linha bg-superficie-2 px-3 py-2"
-        />
-        <ul className="min-h-0 flex-1 overflow-y-auto py-2">
-          {lista.map((c) => {
-            const marcada = escolhidas.includes(c.id);
-            return (
-              <li key={c.id}>
-                <label className="flex cursor-pointer items-center gap-3 px-4 py-2 hover:bg-superficie-2">
-                  <input
-                    type="checkbox"
-                    checked={marcada}
-                    disabled={!marcada && escolhidas.length >= 5}
-                    onChange={() => setEscolhidas(marcada ? escolhidas.filter((x) => x !== c.id) : [...escolhidas, c.id])}
-                  />
-                  <span className="min-w-0 flex-1 truncate">{c.nome}</span>
-                </label>
-              </li>
-            );
-          })}
-        </ul>
-        {enviar.isError && <p role="alert" className="px-4 text-sm text-vermelho">{erroDe(enviar.error)}</p>}
-        <footer className="flex items-center justify-between gap-2 border-t border-linha px-4 py-3">
-          <span className="text-xs text-muted">Até 5 conversas.</span>
-          <button
-            type="button"
-            disabled={!escolhidas.length || enviar.isPending}
-            onClick={() => enviar.mutate()}
-            className="flex items-center gap-1.5 rounded-md bg-floresta px-3 py-1.5 text-sm font-medium text-white hover:bg-floresta-escura disabled:opacity-60"
-          >
-            <Forward size={16} aria-hidden /> {enviar.isPending ? "Enviando…" : "Encaminhar"}
-          </button>
-        </footer>
-      </div>
-    </dialog>
+    <EscolherConversas
+      titulo={`Encaminhar ${mensagens.length > 1 ? `${mensagens.length} mensagens` : "mensagem"}`}
+      conversas={conversas}
+      botao={{ rotulo: "Encaminhar", ocupado: "Enviando…", icone: Forward }}
+      ocupado={enviar.isPending}
+      erro={enviar.isError ? erroDe(enviar.error) : null}
+      onEnviar={(ids) => enviar.mutate(ids)}
+      fechar={fechar}
+    />
   );
 }
 
