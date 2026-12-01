@@ -34,7 +34,7 @@ voz), S = scripts e testes. 🔒 = segredo.
 | `APP_ORIGIN` | W K C | worker: `https://omni.filtrovali.com.br` | Endereço público. Base dos links nos e-mails, origem aceita contra CSRF, retorno do login e dos avisos do Graph. `https` na produção. |
 | `OMNI_WEB_PORT` | C | 8084 (produção) | Porta local do web para o Caddy. Staging: 8085. |
 | `OMNI_AUDIO_PORT` | C | 8086 (produção) | Porta que só serve o áudio das chamadas (`/omni/audio`). Staging: 8087. |
-| `OMNI_VERSAO` | W K C | `desconhecida` | Commit publicado. O `deploy/publicar.sh` passa no build; aparece em `/api/saude`, em Saúde e nos erros. |
+| `OMNI_VERSAO` | W K C | `desconhecida` | Commit publicado. O `deploy/publicar.sh` passa no build; aparece em `/api/saude`, em Saúde e nos erros, e fica gravado no JS da tela (`__OMNI_VERSAO__`) para o aviso "Nova versão do Omni disponível". |
 | `TZ_EMPRESA` | K | `America/Sao_Paulo` | Fuso dos horários da empresa (janela útil da IA, lembretes). |
 | `CSP_MODO` | W | `relatorio` | CSP das páginas (E12): `relatorio` só registra violações como erro do sistema; `aplicar` bloqueia. |
 
