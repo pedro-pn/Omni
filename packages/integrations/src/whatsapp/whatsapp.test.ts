@@ -427,6 +427,26 @@ describe("ações nas mensagens pelo webhook (0087)", () => {
   const upsert = (message: Record<string, unknown>, key: Record<string, unknown> = {}) =>
     lerEventoWebhook({ event: "messages.upsert", instance: "omni-teste01", data: { key: { remoteJid: "5547900000078@s.whatsapp.net", fromMe: false, id: "M2", ...key }, pushName: "Bruno", message, messageTimestamp: 1764100000 } });
 
+  it("como a Evolution manda o texto (conversation + contextInfo por fora): citação de foto, marcações e encaminhada", () => {
+    const evolution = (message: Record<string, unknown>, contextInfo: Record<string, unknown>, key: Record<string, unknown> = {}) =>
+      lerEventoWebhook({ event: "messages.upsert", instance: "omni-teste01", data: { key: { remoteJid: "5547900000078@s.whatsapp.net", fromMe: false, id: "M3", ...key }, pushName: "Bruno", message, contextInfo, messageType: "conversation", messageTimestamp: 1764100000 } });
+    // Resposta em texto a uma foto: a citada vem só no contextInfo de fora.
+    const [r] = evolution({ conversation: "Ficou boa" }, { stanzaId: "FOTO1", participant: "5547900000011@s.whatsapp.net", quotedMessage: { imageMessage: { mimetype: "image/jpeg", caption: "" } } });
+    expect(r).toMatchObject({ tipo: "mensagem", texto: "Ficou boa", citada: { id: "FOTO1", texto: "Foto", autorJid: "5547900000011@s.whatsapp.net" } });
+    // Com legenda, a legenda; resposta a texto (a Evolution também já troca o citado por conversation).
+    expect(evolution({ conversation: "Ok" }, { stanzaId: "FOTO2", quotedMessage: { imageMessage: { caption: "Bomba nova" } } })[0]).toMatchObject({ citada: { id: "FOTO2", texto: "Bomba nova" } });
+    expect(evolution({ conversation: "Sim" }, { stanzaId: "TXT1", quotedMessage: { conversation: "Vamos?" } })[0]).toMatchObject({ citada: { id: "TXT1", texto: "Vamos?" } });
+    // Marcações no grupo (o "@<lid>" do texto) e encaminhada: também por fora.
+    const [g] = evolution(
+      { conversation: "@111222333444555 confere?" },
+      { mentionedJid: ["111222333444555@lid"], isForwarded: true },
+      { remoteJid: "120363000000000001@g.us", participant: "5547900000011@s.whatsapp.net" },
+    );
+    expect(g).toMatchObject({ mencoes: ["111222333444555@lid"], encaminhada: true, citada: null });
+    // Foto respondendo: o contextInfo de dentro da imageMessage continua valendo (e vem antes do de fora).
+    expect(evolution({ imageMessage: { caption: "Veja", contextInfo: { stanzaId: "IN1", quotedMessage: { conversation: "Manda foto" } } } }, { stanzaId: "FORA1" })[0]).toMatchObject({ citada: { id: "IN1", texto: "Manda foto" } });
+  });
+
   it("resposta citada e encaminhada", () => {
     const [e] = upsert({ extendedTextMessage: { text: "Pode", contextInfo: { stanzaId: "M1", participant: "5547900000011@s.whatsapp.net", quotedMessage: { conversation: "Posso ir amanhã?" }, isForwarded: true } } });
     expect(e).toMatchObject({ tipo: "mensagem", texto: "Pode", citada: { id: "M1", texto: "Posso ir amanhã?", autorJid: "5547900000011@s.whatsapp.net" }, encaminhada: true });

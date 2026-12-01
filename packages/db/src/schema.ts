@@ -1003,6 +1003,8 @@ export const whatsappNumbers = pgTable("whatsapp_numbers", {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   /** 0088: quando a agenda do celular foi lida pela última vez (com ela, quem não está salvo aparece pelo número). */
   contactsSyncedAt: timestamp("contacts_synced_at", { withTimezone: true }),
+  /** 0105: quando a citação/marcações das mensagens já gravadas foram completadas pela Evolution. */
+  contextoCompletadoEm: timestamp("contexto_completado_em", { withTimezone: true }),
 });
 
 export const whatsappNumberMembers = pgTable(

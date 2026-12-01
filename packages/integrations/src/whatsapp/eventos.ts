@@ -97,6 +97,9 @@ const mensagemSchema = z
     key: chaveSchema,
     pushName: z.string().nullable().optional(),
     message: z.record(z.string(), z.unknown()).nullable().optional(),
+    // A Evolution (prepareMessage) troca extendedTextMessage por conversation e apaga o original:
+    // o contextInfo do texto (citação, marcações, encaminhada, temporária) vem só aqui, por fora.
+    contextInfo: z.record(z.string(), z.unknown()).nullable().optional(),
     messageTimestamp: z.union([z.number(), z.string()]).optional(),
   })
   .loose();
@@ -288,7 +291,7 @@ function mensagem(instancia: string, dados: unknown): Extract<EventoWhatsApp, { 
   // Em grupo, o autor é o participante; em conversa com pessoa, a própria pessoa (ou eu).
   const pessoa = grupo ? null : jidsDaPessoa(k.remoteJid, k.remoteJidAlt, k.senderPn);
   const autorJid = k.fromMe ? null : grupo ? (pessoaValida(k.participantAlt) ?? pessoaValida(k.participant)) : (pessoa?.jid ?? k.remoteJid);
-  const ctx = contextoDaMensagem(p.data.message);
+  const ctx = contextoDaMensagem(p.data.message, p.data.contextInfo);
   const detalhe = detalheDaMensagem(p.data.message);
   // Visualização única: nem a legenda aparece fora do celular (como no WhatsApp Web).
   if (detalhe?.visualizacaoUnica) c.texto = null;
@@ -314,15 +317,16 @@ function mensagem(instancia: string, dados: unknown): Extract<EventoWhatsApp, { 
 }
 
 /** contextInfo de qualquer tipo de mensagem: a citada (resposta) e se foi encaminhada. */
-function contextoDaMensagem(bruta: Record<string, unknown>): {
+function contextoDaMensagem(bruta: Record<string, unknown>, deFora?: Record<string, unknown> | null): {
   citada: { id: string; texto: string | null; autorJid: string | null } | null;
   encaminhada: boolean;
   mencoes: string[];
   expiracao: number | null;
 } {
   const m = desembrulhar(bruta);
-  for (const v of Object.values(m)) {
-    const ctx = o(o(v).contextInfo);
+  // O de dentro da mensagem (imagem, vídeo… e o texto quando vem como extendedTextMessage) e, por
+  // último, o de fora (data.contextInfo): é onde a Evolution deixa o do texto que virou conversation.
+  for (const ctx of [...Object.values(m).map((v) => o(o(v).contextInfo)), o(deFora)]) {
     if (!Object.keys(ctx).length) continue;
     const id = s(ctx.stanzaId, 128);
     const citadaBruta = ctx.quotedMessage && typeof ctx.quotedMessage === "object" ? (ctx.quotedMessage as Record<string, unknown>) : null;

@@ -68,18 +68,91 @@ export async function guardarMensagens(db: Db, numberId: string, mensagens: Mens
             status: m.deMim ? ("enviada" as const) : null,
             detail: m.detalhe ?? null,
             expiresAt: m.expiracao ? new Date(m.em.getTime() + m.expiracao * 1000) : null,
+            // Citação, encaminhada e marcações (como o webhook grava).
+            quotedWaId: m.citada?.id ?? null,
+            quotedBody: m.citada?.texto?.slice(0, 300) ?? null,
+            quotedAuthor: m.citada?.autorJid ?? null,
+            forwarded: m.encaminhada ?? false,
+            mentions: m.mencoes ?? [],
           })),
         )
         .onConflictDoNothing({ target: [schema.whatsappMessages.chatId, schema.whatsappMessages.waId] })
         .returning({ id: schema.whatsappMessages.id });
       r.novas += inseridas.length;
     }
+    // As que já estavam gravadas sem a citação/marcações (o webhook e esta gravação liam o contextInfo
+    // só de dentro da mensagem): completa.
+    await completarContexto(db, numberId, lista);
     const ultima = lista.reduce((a, b) => (b.em > a.em ? b : a));
     await db
       .update(c)
       .set({ lastMessageAt: ultima.em, lastPreview: previa(ultima) })
       .where(and(eq(c.id, chatId), sql`(${c.lastMessageAt} IS NULL OR ${c.lastMessageAt} <= ${ultima.em})`));
     r.conversas.add(chatId);
+  }
+  return r;
+}
+
+/**
+ * Completa citação, encaminhada e marcações das mensagens já gravadas deste número que estão sem elas
+ * (só o que falta; quem já tem não muda). Devolve quantas mudaram.
+ */
+export async function completarContexto(db: Db, numberId: string, mensagens: Mensagem[]): Promise<number> {
+  const comContexto = mensagens
+    .filter((m) => m.citada || m.encaminhada || m.mencoes?.length)
+    .map((m) => ({
+      wa_id: m.id,
+      cit_id: m.citada?.id ?? null,
+      cit_texto: m.citada?.texto?.slice(0, 300) ?? null,
+      cit_autor: m.citada?.autorJid ?? null,
+      encaminhada: Boolean(m.encaminhada),
+      mencoes: m.mencoes ?? [],
+    }));
+  let mudaram = 0;
+  for (let i = 0; i < comContexto.length; i += 500) {
+    const lote = JSON.stringify(comContexto.slice(i, i + 500));
+    const r = await db.execute(sql`
+      UPDATE whatsapp_messages m
+         SET quoted_wa_id = coalesce(m.quoted_wa_id, x.cit_id),
+             quoted_body = coalesce(m.quoted_body, x.cit_texto),
+             quoted_author = coalesce(m.quoted_author, x.cit_autor),
+             forwarded = m.forwarded OR x.encaminhada,
+             mentions = CASE WHEN cardinality(m.mentions) = 0 THEN x.mencoes ELSE m.mentions END
+        FROM jsonb_to_recordset(${lote}::jsonb) AS x(wa_id text, cit_id text, cit_texto text, cit_autor text, encaminhada boolean, mencoes text[]),
+             whatsapp_chats c
+       WHERE m.chat_id = c.id AND c.number_id = ${numberId}::uuid AND m.wa_id = x.wa_id
+         AND ((m.quoted_wa_id IS NULL AND x.cit_id IS NOT NULL)
+              OR (cardinality(m.mentions) = 0 AND cardinality(x.mencoes) > 0)
+              OR (NOT m.forwarded AND x.encaminhada))`);
+    mudaram += r.rowCount ?? 0;
+  }
+  return mudaram;
+}
+
+export type ResultadoContexto = { numeros: number; completadas: number; erros: number };
+
+/**
+ * Uma vez por número (0105): relê na Evolution os últimos `dias` e completa a citação e as marcações
+ * das mensagens já gravadas (antes da correção do leitor, elas ficavam sem). Marca o número no fim;
+ * falhou, tenta na próxima rodada.
+ */
+export async function completarContextoAntigo(db: Db, fonte: FonteHistorico, opcoes: { dias?: number; now?: () => Date } = {}): Promise<ResultadoContexto> {
+  const agora = (opcoes.now ?? (() => new Date()))();
+  const desde = new Date(agora.getTime() - (opcoes.dias ?? 30) * 86_400_000);
+  const r: ResultadoContexto = { numeros: 0, completadas: 0, erros: 0 };
+  const n = schema.whatsappNumbers;
+  const pendentes = await db.select().from(n).where(and(eq(n.status, "conectado"), sql`${n.contextoCompletadoEm} IS NULL`));
+  for (const numero of pendentes) {
+    r.numeros += 1;
+    try {
+      const mensagens = await lerTudo(fonte, numero.instanceName, { desde }, 200);
+      r.completadas += await completarContexto(db, numero.id, mensagens);
+    } catch (error) {
+      if (!(error instanceof WhatsAppError)) throw error;
+      r.erros += 1;
+      continue;
+    }
+    await db.update(n).set({ contextoCompletadoEm: agora }).where(eq(n.id, numero.id));
   }
   return r;
 }
