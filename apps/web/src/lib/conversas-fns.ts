@@ -157,6 +157,8 @@ async function resumir(db: Db, filtro: ReturnType<typeof and> | undefined, limit
         .from(schema.whatsappChatMissions)
         .innerJoin(schema.missions, eq(schema.missions.id, schema.whatsappChatMissions.missionId))
         .where(inArray(schema.whatsappChatMissions.chatId, ids))
+        // Ordem fixa (a ligação mais antiga primeiro): a "missão do grupo" não muda a cada atualização.
+        .orderBy(schema.whatsappChatMissions.linkedAt, schema.missions.code)
     : [];
   // Sugestão grupo ↔ missão pelo número da missão no nome do grupo.
   const comNome = linhas.filter((l) => l.podeResponder && l.c.isGroup && l.c.name && /\d{4}/.test(l.c.name));
