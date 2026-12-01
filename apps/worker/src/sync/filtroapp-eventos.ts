@@ -11,7 +11,7 @@ import { pedeSemanas } from "./filtroapp-gestao.ts";
  * responsáveis → sincronização de missões; medição, notas, romaneios,
  * pendências, descargas e alocações → só o recurso correspondente; meta ou
  * revisão semanal → releitura das semanas (Gestão, B6). Cursor vencido (410 CURSOR_EXPIRED)
- * → conferência completa e recomeço do feed. Entrega "pelo menos uma vez":
+ * ou inválido (400 INVALID_CURSOR) → conferência completa e recomeço do feed. Entrega "pelo menos uma vez":
  * as sincronizações são idempotentes, então repetir um evento não faz mal.
  */
 
@@ -55,7 +55,9 @@ export async function processarEventos(db: Db, fonte: FonteEventos, acoes: Acoes
       if (!pagina.hasMore) break;
     }
   } catch (error) {
-    if (error instanceof FiltroAppError && error.status === 410) {
+    // Cursor vencido (410 CURSOR_EXPIRED) ou que o filtroAPP não reconhece mais (400 INVALID_CURSOR,
+    // ex.: troca da chave que assina os cursores): conferência completa e o feed recomeça.
+    if (error instanceof FiltroAppError && (error.status === 410 || (error.status === 400 && error.code === "INVALID_CURSOR"))) {
       await acoes.missoes();
       await acoes.relatorios({ forcarCompleta: true });
       await acoes.entregaB?.({ forcarCompleta: true });

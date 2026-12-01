@@ -148,3 +148,40 @@ export function avaliarOperacao(
   }
   return problemas;
 }
+
+type ErroSolto = { name?: unknown; message?: unknown; code?: unknown; status?: unknown; cause?: unknown; issues?: unknown } | null;
+const comoErro = (erro: unknown): ErroSolto => (erro && typeof erro === "object" ? (erro as ErroSolto) : null);
+
+/**
+ * Quem pediu desistiu (fechou a aba, trocou de tela, a conexão caiu do lado do navegador): a
+ * requisição para no meio com "aborted" (Node, ECONNRESET) ou AbortError. Não é falha do Omni e não
+ * vira erro do sistema.
+ */
+export function ehDesistenciaDoCliente(erro: unknown, requisicaoAbortada = false): boolean {
+  if (requisicaoAbortada) return true;
+  const e = comoErro(erro);
+  if (!e) return false;
+  return e.name === "AbortError" || (e.message === "aborted" && (e.code === undefined || e.code === "ECONNRESET"));
+}
+
+/**
+ * Falha passageira de outro sistema (502/503/504/429, rede, tempo esgotado): o job tenta de novo e
+ * normalmente passa. Só vira erro do sistema se repetir (worker: FALHAS_PASSAGEIRAS_PARA_AVISAR).
+ */
+export function ehFalhaPassageira(erro: unknown): boolean {
+  const e = comoErro(erro);
+  if (!e) return false;
+  if (typeof e.status === "number" && [429, 502, 503, 504].includes(e.status)) return true;
+  if (e.name === "TimeoutError" || e.name === "AbortError") return true;
+  const codigo = String(e.code ?? comoErro(e.cause)?.code ?? "");
+  if (/^(ECONNRESET|ETIMEDOUT|ECONNREFUSED|EAI_AGAIN|EPIPE|UND_ERR_[A-Z_]+)$/.test(codigo)) return true;
+  return e.name === "TypeError" && e.message === "fetch failed";
+}
+/** Seis falhas passageiras seguidas do mesmo job (duas rodadas com as novas tentativas do pg-boss). */
+export const FALHAS_PASSAGEIRAS_PARA_AVISAR = 6;
+
+/** Erro de validação (Zod), também quando vem de outra cópia da biblioteca (o instanceof falha). */
+export function ehErroDeValidacao(erro: unknown): boolean {
+  const e = comoErro(erro);
+  return Boolean(e && e.name === "ZodError" && Array.isArray(e.issues));
+}

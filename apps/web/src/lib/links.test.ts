@@ -38,5 +38,9 @@ describe("links no texto das mensagens", () => {
     expect(links("exemplo.com e de novo exemplo.com")).toEqual([["exemplo.com", "https://exemplo.com"]]);
     expect(primeiroLink("olha app.filtrovali.com.br/x")).toBe("https://app.filtrovali.com.br/x");
     expect(primeiroLink("sem link")).toBeNull();
+    // Link maior que o limite da prévia (o servidor recusaria): fica sem prévia, mas continua link.
+    const longo = `https://exemplo.com/${"a".repeat(2100)}`;
+    expect(primeiroLink(`veja ${longo}`)).toBeNull();
+    expect(links(`veja ${longo}`)).toHaveLength(1);
   });
 });

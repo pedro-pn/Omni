@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { avaliarOperacao, deveAvisarErro, limparTextoDeErro, normalizarCaminho, resumirErro } from "./erros.ts";
+import { avaliarOperacao, deveAvisarErro, ehDesistenciaDoCliente, ehErroDeValidacao, ehFalhaPassageira, limparTextoDeErro, normalizarCaminho, resumirErro } from "./erros.ts";
 
 describe("limparTextoDeErro", () => {
   it("tira e-mail, CPF, CNPJ, telefone e o valor citado pelo Postgres", () => {
@@ -111,5 +111,29 @@ describe("avaliarOperacao", () => {
         (x) => x.chave,
       ),
     ).toEqual(["backup:remoto-falhou", "ensaio:falhou"]);
+  });
+});
+
+describe("classificação dos erros", () => {
+  it("desistência do navegador: requisição abortada, AbortError, 'aborted' do Node", () => {
+    expect(ehDesistenciaDoCliente(new Error("qualquer"), true)).toBe(true);
+    expect(ehDesistenciaDoCliente(Object.assign(new Error("This operation was aborted"), { name: "AbortError" }))).toBe(true);
+    expect(ehDesistenciaDoCliente(Object.assign(new Error("aborted"), { code: "ECONNRESET" }))).toBe(true);
+    expect(ehDesistenciaDoCliente(new Error("aborted"))).toBe(true);
+    expect(ehDesistenciaDoCliente(new Error("relation does not exist"))).toBe(false);
+    expect(ehDesistenciaDoCliente(null)).toBe(false);
+  });
+  it("falha passageira: gateway, limite, rede e tempo esgotado; o resto não", () => {
+    for (const status of [429, 502, 503, 504]) expect(ehFalhaPassageira(Object.assign(new Error("x"), { status }))).toBe(true);
+    expect(ehFalhaPassageira(Object.assign(new Error("x"), { status: 400, code: "INVALID_CURSOR" }))).toBe(false);
+    expect(ehFalhaPassageira(Object.assign(new Error("x"), { status: 500 }))).toBe(false);
+    expect(ehFalhaPassageira(Object.assign(new Error("The operation was aborted due to timeout"), { name: "TimeoutError" }))).toBe(true);
+    expect(ehFalhaPassageira(Object.assign(new TypeError("fetch failed"), { cause: { code: "UND_ERR_CONNECT_TIMEOUT" } }))).toBe(true);
+    expect(ehFalhaPassageira(Object.assign(new Error("read ECONNRESET"), { code: "ECONNRESET" }))).toBe(true);
+    expect(ehFalhaPassageira(new TypeError("x is not a function"))).toBe(false);
+  });
+  it("erro de validação pelo formato (outra cópia do Zod)", () => {
+    expect(ehErroDeValidacao({ name: "ZodError", issues: [{ code: "too_big" }] })).toBe(true);
+    expect(ehErroDeValidacao(new Error("x"))).toBe(false);
   });
 });

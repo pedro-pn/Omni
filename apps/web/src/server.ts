@@ -5,6 +5,7 @@ import { conferirOrigem } from "./server/csrf.ts";
 import { medirRequisicao } from "./server/desempenho.ts";
 import { capturarErrosDoProcesso, localDaRequisicao, registrarErroDoWeb } from "./server/erros.ts";
 import { limitarRequisicao } from "./server/limites.ts";
+import { ehDesistenciaDoCliente } from "@omni/core";
 
 /**
  * Entrada do servidor (a padrão do TanStack Start, mais):
@@ -71,7 +72,8 @@ export default createServerEntry({
       return comCabecalhos(resposta, nonce);
     } catch (erro) {
       medirRequisicao(request.method, caminho, performance.now() - inicio, 500);
-      await registrarErroDoWeb(erro, localDaRequisicao(request));
+      // O navegador desistiu no meio (trocou de tela, fechou a aba): não é falha do Omni.
+      if (!ehDesistenciaDoCliente(erro, request.signal.aborted)) await registrarErroDoWeb(erro, localDaRequisicao(request));
       throw erro;
     }
   },
