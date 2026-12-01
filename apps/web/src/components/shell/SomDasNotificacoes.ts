@@ -3,7 +3,7 @@ import { useEffect, useRef } from "react";
 
 import { listarAvisos } from "../../lib/avisos-fns.ts";
 import type { ConversaResumo } from "../../lib/conversas-fns.ts";
-import { prepararSom, tocarSom } from "../../lib/som.ts";
+import { prepararSom, tocarNotificacao } from "../../lib/som.ts";
 import { silenciadaAgora } from "../conversas/ControleDaConversa.tsx";
 
 /** E-mail novo (tempo real, CamadaChamadas): avisa o som da tela principal. */
@@ -15,7 +15,7 @@ export const EVENTO_EMAIL_NOVO = "omni:email-novo";
  *   pessoa conta como não lida; a conversa aberta com a janela em foco não toca (já está lida);
  * - e-mail novo na caixa (o tempo real só avisa o recém-chegado e não lido);
  * - aviso novo no sino (perguntas da IA, tarefas, menções, alertas, ligação perdida).
- * O som e o "sem som" vêm da escolha deste aparelho (Notificações e app).
+ * Um som para cada situação, escolhido neste aparelho (Notificações e app → Som no Omni).
  */
 export function useSomDasNotificacoes(conversas: ConversaResumo[] | undefined, aberta: string | null, ativo: boolean) {
   useEffect(() => (ativo ? prepararSom() : undefined), [ativo]);
@@ -31,7 +31,7 @@ export function useSomDasNotificacoes(conversas: ConversaResumo[] | undefined, a
     antes.current = agora;
     if (!anterior || !ativo) return;
     const chegou = [...agora].some(([id, n]) => n > (anterior.get(id) ?? 0) && !(id === abertaRef.current && document.hasFocus()));
-    if (chegou) tocarSom();
+    if (chegou) tocarNotificacao("whatsapp");
   }, [conversas, ativo]);
 
   // Sino: o mesmo cache da lista de avisos.
@@ -42,13 +42,13 @@ export function useSomDasNotificacoes(conversas: ConversaResumo[] | undefined, a
     if (naoLidos === undefined) return;
     const anterior = avisosAntes.current;
     avisosAntes.current = naoLidos;
-    if (anterior !== null && naoLidos > anterior && ativo) tocarSom();
+    if (anterior !== null && naoLidos > anterior && ativo) tocarNotificacao("aviso");
   }, [naoLidos, ativo]);
 
   // E-mail novo.
   useEffect(() => {
     if (!ativo) return;
-    const aoEmail = () => tocarSom();
+    const aoEmail = () => tocarNotificacao("email");
     window.addEventListener(EVENTO_EMAIL_NOVO, aoEmail);
     return () => window.removeEventListener(EVENTO_EMAIL_NOVO, aoEmail);
   }, [ativo]);

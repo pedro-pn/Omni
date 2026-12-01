@@ -5,7 +5,7 @@ import { Fragment, useEffect, useState } from "react";
 import { criarAgenda, desativarAgenda, statusAgenda } from "../../lib/agenda-fns.ts";
 import { areasSeguras, iconeComBarraAntiga } from "../../lib/tela-iphone.ts";
 import { configPush, desinscreverAparelho, inscreverAparelho, preferenciasEmail, salvarPreferenciasEmail, salvarPreferenciasPush, testarNotificacao, type PreferenciasEmail } from "../../lib/push-fns.ts";
-import { escolherSom, somEscolhido, SONS, tocarSom, type EscolhaDeSom } from "../../lib/som.ts";
+import { escolhasDoAparelho, FAMILIAS, guardarEscolhas, ouvirSom, SITUACOES, SONS, type EscolhaDeSom, type Escolhas, type Situacao } from "../../lib/som.ts";
 
 /**
  * App instalável (PWA) e notificações no aparelho (Web Push). O service worker
@@ -209,44 +209,59 @@ export function NotificacoesApp({ fechar }: { fechar: () => void }) {
   );
 }
 
-/** Som de notificação com o Omni aberto (WhatsApp, e-mail novo e sino), escolhido neste aparelho. */
+/** Som de notificação com o Omni aberto: um para cada situação (WhatsApp, e-mail e sino), neste aparelho. */
 function SomNoOmni() {
-  const [escolha, setEscolha] = useState<EscolhaDeSom>(() => somEscolhido());
-  const escolher = (e: EscolhaDeSom) => {
-    setEscolha(e);
-    escolherSom(e);
-    if (e !== "nenhum") tocarSom(e, { previa: true });
+  const [escolhas, setEscolhas] = useState<Escolhas>(() => escolhasDoAparelho());
+  const escolher = (situacao: Situacao, e: EscolhaDeSom) => {
+    const novas = { ...escolhas, [situacao]: e };
+    setEscolhas(novas);
+    guardarEscolhas(novas);
+    if (e !== "nenhum") ouvirSom(e);
   };
   return (
     <section className="space-y-2 text-sm" aria-labelledby="titulo-som">
       <h3 id="titulo-som" className="flex items-center gap-2 font-medium">
         <Volume2 size={16} aria-hidden /> Som no Omni
       </h3>
-      <p className="text-muted">Toca com o Omni aberto quando chega mensagem do WhatsApp, e-mail novo ou aviso no sino. Vale para este aparelho.</p>
-      <div role="radiogroup" aria-labelledby="titulo-som" className="divide-y divide-linha rounded-md border border-linha">
-        {[...SONS, { id: "nenhum" as const, nome: "Sem som", descricao: "Só o número na aba e o sino" }].map((s) => (
-          <label key={s.id} className={`flex cursor-pointer items-center gap-3 px-3 py-2 ${escolha === s.id ? "bg-floresta-clara" : "hover:bg-superficie-2"}`}>
-            <input type="radio" name="som" checked={escolha === s.id} onChange={() => escolher(s.id)} className="accent-floresta" />
-            <span className="min-w-0 flex-1">
-              <span className="block font-medium">{s.nome}</span>
-              <span className="block text-xs text-muted">{s.descricao}</span>
-            </span>
-            {s.id !== "nenhum" && (
+      <p className="text-muted">Toca com o Omni aberto. Escolha um som para cada situação; vale para este aparelho.</p>
+      <div className="divide-y divide-linha rounded-md border border-linha">
+        {SITUACOES.map((s) => {
+          const atual = escolhas[s.id];
+          return (
+            <div key={s.id} className="flex items-center gap-2 px-3 py-2">
+              <label htmlFor={`som-${s.id}`} className="w-28 shrink-0 font-medium">
+                {s.nome}
+              </label>
+              <select
+                id={`som-${s.id}`}
+                value={atual}
+                onChange={(e) => escolher(s.id, e.target.value as EscolhaDeSom)}
+                className="min-w-0 flex-1 rounded-md border border-linha bg-superficie-2 px-2 py-1.5"
+              >
+                {FAMILIAS.map((f) => (
+                  <optgroup key={f} label={f}>
+                    {SONS.filter((x) => x.familia === f).map((x) => (
+                      <option key={x.id} value={x.id}>
+                        {x.nome}
+                      </option>
+                    ))}
+                  </optgroup>
+                ))}
+                <option value="nenhum">Sem som</option>
+              </select>
               <button
                 type="button"
-                onClick={(e) => {
-                  e.preventDefault();
-                  tocarSom(s.id, { previa: true });
-                }}
-                aria-label={`Ouvir ${s.nome}`}
+                disabled={atual === "nenhum"}
+                onClick={() => atual !== "nenhum" && ouvirSom(atual)}
+                aria-label={`Ouvir o som de ${s.nome}`}
                 title="Ouvir"
-                className="flex size-8 shrink-0 items-center justify-center rounded-full border border-linha hover:bg-superficie"
+                className="flex size-8 shrink-0 items-center justify-center rounded-full border border-linha hover:bg-superficie-2 disabled:opacity-40"
               >
                 <Play size={14} aria-hidden />
               </button>
-            )}
-          </label>
-        ))}
+            </div>
+          );
+        })}
       </div>
     </section>
   );
