@@ -12,6 +12,7 @@ import { getWhatsApp } from "../server/whatsapp.ts";
 import type { MensagemWhatsApp } from "./conversas-fns.ts";
 import { ErroParaTela } from "./erros.ts";
 import { exigirModulo } from "../server/modulos.ts";
+import { juntarContatosDoWhatsApp, type ContatoWhatsApp } from "./contatos-whatsapp.ts";
 
 /**
  * Histórico do WhatsApp no aparelho (como o WhatsApp Web) e conversa nova.
@@ -148,7 +149,7 @@ export const paginaDoHistorico = createServerFn({ method: "POST" })
     };
   });
 
-export type ContatoWhatsApp = { jid: string; telefone: string; nome: string | null };
+export type { ContatoWhatsApp };
 
 /** Contatos do WhatsApp do número (lidos na hora na Evolution, nada guardado no Omni). */
 export const contatosDoWhatsApp = createServerFn({ method: "POST" })
@@ -156,18 +157,21 @@ export const contatosDoWhatsApp = createServerFn({ method: "POST" })
   .handler(async ({ data }): Promise<ContatoWhatsApp[]> => {
     const personId = await pessoa();
     const n = await meuNumero(personId, data.numberId);
-    let lista;
+    // A agenda do celular (os contatos salvos, 0088): vale o nome salvo, como no WhatsApp.
+    const agenda = await withPerson(getPool(), personId, (db) =>
+      db
+        .select({ jid: schema.whatsappContacts.jid, phone: schema.whatsappContacts.phone, nome: schema.whatsappContacts.savedName })
+        .from(schema.whatsappContacts)
+        .where(eq(schema.whatsappContacts.numberId, data.numberId)),
+    );
+    let lista: Awaited<ReturnType<typeof n.whatsapp.contatos>> = [];
     try {
       lista = await n.whatsapp.contatos(n.instancia);
     } catch (error) {
-      erroDaEvolution(error);
+      // Sem a Evolution agora, a agenda guardada ainda serve.
+      if (!agenda.length) erroDaEvolution(error);
     }
-    // Só quem tem número (o @lid não dá para chamar sem a conversa já existir).
-    const vistos = new Set<string>();
-    return lista
-      .filter((c) => c.jid.endsWith("@s.whatsapp.net") && !vistos.has(c.jid) && Boolean(vistos.add(c.jid)))
-      .map((c) => ({ jid: c.jid, telefone: c.jid.split("@")[0]!, nome: c.nome }))
-      .sort((a, b) => (a.nome ?? "~").localeCompare(b.nome ?? "~", "pt-BR") || a.telefone.localeCompare(b.telefone));
+    return juntarContatosDoWhatsApp(lista, agenda);
   });
 
 /** Telefone digitado → só dígitos com DDI (sem DDI e com 10 ou 11 dígitos, é do Brasil). */

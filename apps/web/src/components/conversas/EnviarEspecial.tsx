@@ -128,7 +128,7 @@ export function DialogoContato({ conversa, fechar }: { conversa: ConversaResumo;
   const enviado = useEnviado(conversa.id, fechar);
   const enviar = useMutation({ mutationFn: () => enviarContatoNaConversa({ data: { chatId: conversa.id, contatos: escolhidos } }), onSuccess: enviado });
   const termo = busca.trim().toLowerCase();
-  const lista = (agenda.data ?? []).filter((c) => c.nome && (!termo || c.nome.toLowerCase().includes(termo) || c.telefone.includes(termo.replace(/\D/g, "") || "§"))).slice(0, 50);
+  const lista = (agenda.data ?? []).filter((c) => c.nome && (!termo || c.nome.toLowerCase().includes(termo) || c.telefone.includes(termo.replace(/\D/g, "") || "§"))).slice(0, 300);
   const escolhido = (t: string) => escolhidos.some((e) => e.telefone === t);
   const alternar = (c: { nome: string; telefone: string }) =>
     setEscolhidos((es) => (es.some((e) => e.telefone === c.telefone) ? es.filter((e) => e.telefone !== c.telefone) : es.length < 10 ? [...es, c] : es));

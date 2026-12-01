@@ -763,8 +763,7 @@ function EscolherPessoas({
   const termo = texto.trim().toLowerCase();
   const digitos = texto.replace(/\D/g, "");
   const lista = (contatos.data ?? [])
-    .filter((c) => !termo || (c.nome ?? "").toLowerCase().includes(termo) || (digitos.length >= 3 && c.telefone.includes(digitos)))
-    .slice(0, 200);
+    .filter((c) => !termo || (c.nome ?? "").toLowerCase().includes(termo) || (digitos.length >= 3 && c.telefone.includes(digitos)));
   const numero = telefoneComDdi(texto);
   const alternar = (telefone: string, nome: string) =>
     setEscolhidos((m) => {
@@ -812,7 +811,8 @@ function EscolherPessoas({
             </li>
           )}
           {lista.map((c) => (
-            <li key={c.jid}>
+            // Todos os contatos (sem corte): o navegador só desenha os que aparecem.
+            <li key={c.jid} style={{ contentVisibility: "auto", containIntrinsicSize: "auto 52px" }}>
               <label className="flex items-center gap-3 rounded-md px-2 py-2 hover:bg-superficie-2">
                 <input
                   type="checkbox"

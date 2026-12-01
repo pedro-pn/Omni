@@ -1,6 +1,6 @@
 import { schema, type Db } from "@omni/db";
 import { WhatsAppError, type WhatsApp } from "@omni/integrations/whatsapp";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 
 /**
  * Nome dos grupos, nome dos contatos e foto das conversas pelas listas de
@@ -15,7 +15,7 @@ import { eq, sql } from "drizzle-orm";
  */
 export type ResultadoPerfis = { numeros: number; atualizadas: number; erros: number };
 
-export async function atualizarPerfis(db: Db, fonte: Pick<WhatsApp, "conversas" | "contatos">): Promise<ResultadoPerfis> {
+export async function atualizarPerfis(db: Db, fonte: Pick<WhatsApp, "conversas" | "contatos"> & Partial<Pick<WhatsApp, "dadosDoGrupo">>): Promise<ResultadoPerfis> {
   const r: ResultadoPerfis = { numeros: 0, atualizadas: 0, erros: 0 };
   const numeros = await db.select().from(schema.whatsappNumbers).where(eq(schema.whatsappNumbers.status, "conectado"));
   for (const n of numeros) {
@@ -49,6 +49,21 @@ export async function atualizarPerfis(db: Db, fonte: Pick<WhatsApp, "conversas" 
         )
       ).rows;
       if (x?.mudou) r.atualizadas += 1;
+    }
+    // Grupo ainda sem nome (a lista de conversas da Evolution pode não trazer o de um grupo
+    // recém-criado): o nome pelos dados do próprio grupo, até 20 por rodada.
+    if (fonte.dadosDoGrupo) {
+      const semNome = await db
+        .select({ jid: schema.whatsappChats.jid })
+        .from(schema.whatsappChats)
+        .where(and(eq(schema.whatsappChats.numberId, n.id), eq(schema.whatsappChats.isGroup, true), isNull(schema.whatsappChats.name)))
+        .limit(20);
+      for (const g of semNome) {
+        const dados = await fonte.dadosDoGrupo(n.instanceName, g.jid).catch(() => null);
+        if (!dados?.nome) continue;
+        const [x] = (await db.execute<{ mudou: boolean | null }>(sql`SELECT app.whatsapp_perfil_conversa(${n.id}::uuid, ${g.jid}, ${dados.nome}, NULL, false, NULL) AS mudou`)).rows;
+        if (x?.mudou) r.atualizadas += 1;
+      }
     }
   }
   return r;
