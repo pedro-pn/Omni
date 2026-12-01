@@ -21,5 +21,8 @@ export default defineConfig(({ command, mode }) => {
       proxy: { "/omni/audio": { target: process.env.CHAMADAS_SERVICO_URL || "http://127.0.0.1:8098", ws: true, changeOrigin: true } },
     },
     plugins: [tanstackStart(), nitro(), viteReact(), tailwindcss()],
+    // Commit publicado (ARG do Dockerfile, passado pelo deploy/publicar.sh): a tela compara com o do
+    // servidor e avisa "Nova versão do Omni disponível" (AvisoNovaVersao). Fora do deploy, "desconhecida".
+    define: { __OMNI_VERSAO__: JSON.stringify(process.env.OMNI_VERSAO || "desconhecida") },
   };
 });

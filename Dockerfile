@@ -17,7 +17,9 @@ FROM deps AS build
 COPY tsconfig.base.json ./
 COPY packages packages
 COPY apps/web apps/web
-RUN npm run build -w @omni/web
+# Commit publicado, gravado também no JS da tela: com ele, a tela aberta avisa quando há versão nova.
+ARG OMNI_VERSAO=desconhecida
+RUN OMNI_VERSAO=${OMNI_VERSAO} npm run build -w @omni/web
 
 # ---- web: só a saída do nitro (servidor Node autocontido)
 FROM node:24-alpine AS web
