@@ -553,6 +553,29 @@ describe.skipIf(!available)("RLS e sessões", () => {
     });
   });
 
+  describe("excluir e-mail (0104)", () => {
+    it("só o dono apaga o cabeçalho do e-mail dele; o resumo do Tudo acompanha", async () => {
+      const eu = (await owner.query<{ email: string }>("select email from people where id = $1", [commonId])).rows[0]!.email;
+      const caixa = (await owner.query<{ id: string }>("insert into mail_mailboxes(email, active) values($1, false) returning id", [`caixa-${randomUUID().slice(0, 8)}@rls.invalid`])).rows[0]!.id;
+      const remetente = `rem-${randomUUID().slice(0, 8)}@cli.invalid`;
+      await owner.query(
+        `insert into mail_items(mailbox_id, owner_person_id, graph_id, folder, from_name, from_address, to_recipients, addresses, subject, received_at, is_read)
+         values($1, $2, $3, 'inbox', 'Cliente', $4, $5::jsonb, $6, 'Pedido', now(), false)`,
+        [caixa, commonId, `del-${randomUUID()}`, remetente, JSON.stringify([{ nome: "Eu", endereco: eu }]), [remetente, eu]],
+      );
+      const resumo = () => owner.query("select 1 from mail_correspondents where owner_person_id = $1 and address = $2", [commonId, remetente]).then((r) => r.rowCount);
+      expect(await resumo()).toBe(1);
+      // Outra pessoa não apaga (nem vê).
+      const porOutro = await withPerson(app, adminId, (db) => db.execute(sql`delete from mail_items where from_address = ${remetente} returning id`));
+      expect(porOutro.rows).toHaveLength(0);
+      // O dono apaga; o correspondente sai do resumo.
+      const meu = await withPerson(app, commonId, (db) => db.execute(sql`delete from mail_items where from_address = ${remetente} returning id`));
+      expect(meu.rows).toHaveLength(1);
+      expect(await resumo()).toBe(0);
+      await owner.query("delete from mail_mailboxes where id = $1", [caixa]);
+    });
+  });
+
   describe("figurinhas do WhatsApp (0095)", () => {
     it("cada pessoa vê, guarda e apaga só as dela", async () => {
       const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]);
