@@ -635,7 +635,7 @@ export function AppShell({ me }: { me: Me }) {
           <EmailsLista
             busca={busca}
             selecionado={centroEmail?.tipo === "ler" ? centroEmail.id : null}
-            onSelecionar={(id) => setCentroEmail({ tipo: "ler", id })}
+            onSelecionar={(id, o) => setCentroEmail({ tipo: "ler", id, lixeira: o?.lixeira })}
             onEscrever={() => setCentroEmail({ tipo: "escrever", rascunho: { para: "", cc: "", cco: "", assunto: "", texto: "" } })}
           />
         ) : revisaoDados ? (

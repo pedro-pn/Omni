@@ -1,8 +1,8 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, ExternalLink, Inbox, Mail, MailOpen, Paperclip, PenSquare, Reply, ReplyAll, Target, TriangleAlert, X } from "lucide-react";
+import { ArrowLeft, ExternalLink, Inbox, Mail, MailOpen, Paperclip, PenSquare, Reply, ReplyAll, Target, Trash2, TriangleAlert, X } from "lucide-react";
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 
-import { abrirDaMinhaCaixa, enviarDaMinhaCaixa, listarMinhaCaixa, marcarLidoNaMinhaCaixa, minhaCaixa } from "../../lib/caixa-fns.ts";
+import { abrirDaMinhaCaixa, enviarDaMinhaCaixa, excluirDaMinhaCaixa, listarMinhaCaixa, marcarLidoNaMinhaCaixa, minhaCaixa } from "../../lib/caixa-fns.ts";
 import type { ResumoDeEmail } from "@omni/integrations/graph";
 import { TentarDeNovo } from "../comum/TentarDeNovo.tsx";
 import { acaoLida, BotaoLida, useDeslizarLados, useMenuDeContexto } from "../comum/MarcarLida.tsx";
@@ -15,7 +15,11 @@ import { Carregando } from "../comum/Carregando.tsx";
  * continuam também em cada missão.
  */
 
-export type CentroEmail = { tipo: "ler"; id: string } | { tipo: "escrever"; rascunho: Rascunho };
+/** `lixeira`: aberto da pasta Itens Excluídos (lá, "Excluir de vez"). */
+export type CentroEmail = { tipo: "ler"; id: string; lixeira?: boolean } | { tipo: "escrever"; rascunho: Rascunho };
+
+/** "Excluir de vez" pergunta antes (como no Outlook); "Excluir" só move para os Itens Excluídos. */
+const podeExcluir = (deVez: boolean) => !deVez || window.confirm("Excluir este e-mail de vez? Ele sai dos Itens Excluídos (o Outlook ainda o guarda por um tempo em \"Recuperar itens excluídos\").");
 
 const quando = (iso: string | null) => {
   if (!iso) return "";
@@ -131,15 +135,30 @@ function ItemDaLista({
   m,
   selecionado,
   onSelecionar,
+  lixeira,
   children,
 }: {
   m: ResumoDeEmail;
   selecionado: boolean;
   onSelecionar: (id: string) => void;
+  /** Na pasta Itens Excluídos: "Excluir de vez". */
+  lixeira: boolean;
   children: (lida: boolean) => ReactNode;
 }) {
   const qc = useQueryClient();
   const [lida, setLida] = useState(m.lida);
+  const [excluido, setExcluido] = useState(false);
+  const excluir = useMutation({
+    mutationFn: () => excluirDaMinhaCaixa({ data: { id: m.id, deVez: lixeira } }),
+    onMutate: () => setExcluido(true),
+    onError: () => setExcluido(false),
+    onSuccess: () => {
+      void qc.invalidateQueries({ predicate: (x) => x.queryKey[0] === "caixa" && x.queryKey[1] !== "email" });
+      void qc.invalidateQueries({ queryKey: ["unica"] });
+      avisarCaixaMudou();
+    },
+  });
+  const acaoExcluir = { rotulo: lixeira ? "Excluir de vez" : "Excluir", icone: Trash2, acao: () => podeExcluir(lixeira) && excluir.mutate() };
   useEffect(() => setLida(m.lida), [m.lida]);
   const marcar = useMutation({
     mutationFn: (v: boolean) => marcarLidoNaMinhaCaixa({ data: { id: m.id, lido: v } }),
@@ -151,8 +170,10 @@ function ItemDaLista({
     },
   });
   const alternar = () => marcar.mutate(!lida);
-  const { dx, moveu, fundo, handlers } = useDeslizarLados({ direita: acaoLida(lida, alternar) });
-  const menu = useMenuDeContexto([acaoLida(lida, alternar), { rotulo: "Abrir numa janela à parte", icone: ExternalLink, acao: () => abrirEmailEmJanela(m.id) }]);
+  // Deslizar para a esquerda exclui (fora dos Itens Excluídos, onde precisa confirmar).
+  const { dx, moveu, fundo, handlers } = useDeslizarLados({ direita: acaoLida(lida, alternar), esquerda: lixeira ? undefined : acaoExcluir });
+  const menu = useMenuDeContexto([acaoLida(lida, alternar), { rotulo: "Abrir numa janela à parte", icone: ExternalLink, acao: () => abrirEmailEmJanela(m.id) }, acaoExcluir]);
+  if (excluido && !excluir.isError) return null;
   return (
     <li className="group relative" onContextMenu={menu.abrir}>
       {fundo}
@@ -177,9 +198,9 @@ function ItemDaLista({
           <BotaoLida lida={lida} alternar={alternar} />
         </div>
       )}
-      {marcar.isError && (
+      {(marcar.isError || excluir.isError) && (
         <p role="alert" className="px-4 pb-1 text-xs text-vermelho">
-          {erroDe(marcar.error)}
+          {erroDe(marcar.isError ? marcar.error : excluir.error)}
         </p>
       )}
       {menu.menu}
@@ -195,7 +216,7 @@ export function EmailsLista({
 }: {
   busca: string;
   selecionado: string | null;
-  onSelecionar: (id: string) => void;
+  onSelecionar: (id: string, opcoes?: { lixeira: boolean }) => void;
   onEscrever: () => void;
 }) {
   const caixa = useMinhaCaixa(true);
@@ -277,7 +298,13 @@ export function EmailsLista({
         {mensagens.map((m) => {
           const quem = pasta?.sistema === "sentitems" || pasta?.sistema === "drafts" ? m.para.map((p) => p.nome || p.endereco).join(", ") || "(sem destinatário)" : (m.de?.nome || m.de?.endereco || "(sem remetente)");
           return (
-            <ItemDaLista key={m.id} m={m} selecionado={m.id === selecionado} onSelecionar={onSelecionar}>
+            <ItemDaLista
+              key={m.id}
+              m={m}
+              selecionado={m.id === selecionado}
+              lixeira={pasta?.sistema === "deleteditems"}
+              onSelecionar={(id) => onSelecionar(id, { lixeira: pasta?.sistema === "deleteditems" })}
+            >
               {(lida) => (
                 <>
                 <span className="flex items-baseline justify-between gap-2">
@@ -369,7 +396,7 @@ function CentroDeEmail({
       </div>
     );
   }
-  return <Leitura id={estado.id} onFechar={onFechar} onEscrever={onEscrever} onAbrirMissao={onAbrirMissao} />;
+  return <Leitura id={estado.id} lixeira={estado.lixeira} onFechar={onFechar} onEscrever={onEscrever} onAbrirMissao={onAbrirMissao} />;
 }
 
 function Cabecalho({ titulo, onFechar, emJanela, avulsa = false }: { titulo: string; onFechar: () => void; emJanela?: () => void; avulsa?: boolean }) {
@@ -410,12 +437,15 @@ function Cabecalho({ titulo, onFechar, emJanela, avulsa = false }: { titulo: str
 
 function Leitura({
   id,
+  lixeira = false,
   onFechar,
   onEscrever,
   onAbrirMissao,
   avulsa = false,
 }: {
   id: string;
+  /** Aberto da pasta Itens Excluídos: "Excluir de vez". */
+  lixeira?: boolean;
   onFechar: () => void;
   onEscrever: (r: Rascunho) => void;
   onAbrirMissao: (id: string) => void;
@@ -446,6 +476,13 @@ function Leitura({
     },
   });
   const estaLido = lido ?? e?.lido ?? true;
+  const excluir = useMutation({
+    mutationFn: () => excluirDaMinhaCaixa({ data: { id, deVez: lixeira } }),
+    onSuccess: () => {
+      atualizarListas();
+      onFechar();
+    },
+  });
   // A resposta pelo Microsoft 365 já leva a mensagem original no fim (como no Outlook).
   const re = (assunto: string) => (/^re:/i.test(assunto) ? assunto : `RE: ${assunto}`);
   useEffect(() => {
@@ -516,10 +553,18 @@ function Leitura({
               >
                 {estaLido ? <Mail size={15} aria-hidden /> : <MailOpen size={15} aria-hidden />} {estaLido ? "Marcar como não lido" : "Marcar como lido"}
               </button>
+              <button
+                type="button"
+                disabled={excluir.isPending}
+                onClick={() => podeExcluir(lixeira) && excluir.mutate()}
+                className="flex items-center gap-1.5 rounded-md border border-linha px-3 py-1.5 text-sm hover:bg-superficie-2 hover:text-vermelho disabled:opacity-60"
+              >
+                <Trash2 size={15} aria-hidden /> {excluir.isPending ? "Excluindo…" : lixeira ? "Excluir de vez" : "Excluir"}
+              </button>
             </div>
-            {marcar.isError && (
+            {(marcar.isError || excluir.isError) && (
               <p role="alert" className="text-sm text-vermelho">
-                {erroDe(marcar.error)}
+                {erroDe(marcar.isError ? marcar.error : excluir.error)}
               </p>
             )}
             {e.anexos.length > 0 && (

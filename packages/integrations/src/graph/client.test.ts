@@ -41,6 +41,21 @@ describe("cliente do Graph", () => {
     await expect(negado.g.marcarComoLido("ana@x.com", "AAMkAAA111", true)).rejects.toMatchObject({ status: 403 });
   });
 
+  it("excluir: move para os Itens Excluídos; de vez, DELETE; id estranho recusado antes da chamada", async () => {
+    const { g, chamadas } = cliente([
+      [/\/messages\/AAMk[^/]+\/move$/, { status: 201, body: { id: "AAMkNOVO222" } }],
+      [/\/messages\/AAMk[^/]+$/, { status: 204 }],
+    ]);
+    await g.excluirEmail("ana@x.com", "AAMkAAA111");
+    const c = chamadas.at(-1)!;
+    expect([c.method, c.url, c.body]).toEqual(["POST", `${G}/users/ana%40x.com/messages/AAMkAAA111/move`, JSON.stringify({ destinationId: "deleteditems" })]);
+    await g.excluirEmail("ana@x.com", "AAMkAAA111", true);
+    expect([chamadas.at(-1)!.method, chamadas.at(-1)!.url]).toEqual(["DELETE", `${G}/users/ana%40x.com/messages/AAMkAAA111`]);
+    const antes = chamadas.length;
+    await expect(g.excluirEmail("ana@x.com", "../outra")).rejects.toThrow(/inválido/);
+    expect(chamadas.length).toBe(antes);
+  });
+
   it("avisos do Graph: assina a Entrada com o segredo, renova e apaga (404 conta como apagada); só HTTPS", async () => {
     const sub = "0f0e0d0c-0b0a-4000-8000-000000000001";
     const { g, chamadas } = cliente([

@@ -198,6 +198,31 @@ export const marcarLidoNaMinhaCaixa = createServerFn({ method: "POST" })
   });
 
 /**
+ * Excluir, como no Outlook (01/12/2026): o e-mail vai para os Itens Excluídos da própria caixa (dá
+ * para recuperar de lá); `deVez`, para quem já está nos Itens Excluídos. O cabeçalho guardado sai na
+ * hora (0104: o Tudo se refaz). Fica no audit_log só que houve a exclusão (sem assunto nem endereço).
+ */
+export const excluirDaMinhaCaixa = createServerFn({ method: "POST" })
+  .validator(z.object({ id: ID_GRAPH, deVez: z.boolean().default(false) }))
+  .handler(async ({ data }): Promise<{ ok: true }> => {
+    const { personId, graph, caixa } = await minhaCaixaEGraph();
+    if (!graph || !caixa) throw new ErroParaTela("Sua caixa de e-mail ainda não está conectada ao Omni.");
+    try {
+      await graph.excluirEmail(caixa, data.id, data.deVez);
+    } catch (error) {
+      if (error instanceof GraphError && error.status === 403)
+        throw new ErroParaTela('O Omni ainda não tem permissão para excluir e-mails no Microsoft 365 ("Application Mail.ReadWrite"). Avise a administração.');
+      // Já não está na caixa: para quem pediu, está excluído.
+      if (!(error instanceof GraphError && error.status === 404)) erroDoGraph(error);
+    }
+    await withPerson(getPool(), personId, async (db) => {
+      await db.delete(schema.mailItems).where(and(eq(schema.mailItems.graphId, data.id), eq(schema.mailItems.ownerPersonId, personId)));
+      await db.insert(schema.auditLog).values({ actorPersonId: personId, action: data.deVez ? "email.excluido_de_vez" : "email.excluido", entityType: "email", metadata: {} });
+    });
+    return { ok: true };
+  });
+
+/**
  * Caixa única: marca como lidos os e-mails não lidos da Entrada com estes endereços (até 50),
  * ou o mais recente como não lido. Só na própria caixa.
  */
