@@ -375,7 +375,7 @@ export const mensagensDaConversa = createServerFn({ method: "GET" })
         agenda = num?.lida ? ((await agendasDosNumeros(db, [conversa.numberId])).get(conversa.numberId) ?? null) : null;
         // Marcações (0089): o @lid ou @número do texto vira o nome.
         if (comMencao) {
-          const mencoes = await mencoesDasMensagens(db, conversa, linhas, agenda);
+          const mencoes = await mencoesDasMensagens(db, { ...conversa, id: data.chatId }, linhas, agenda);
           for (const msg of todas) {
             const ms = mencoes.get(msg.id);
             if (ms) msg.mencoes = ms;

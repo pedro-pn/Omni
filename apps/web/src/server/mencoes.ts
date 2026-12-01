@@ -1,8 +1,8 @@
 import { schema, type Db } from "@omni/db";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull } from "drizzle-orm";
 
 import { nomeDaMencao, type Agenda, type Mencao } from "../lib/nomes-whatsapp.ts";
-import { getPonteDeAcoes } from "./whatsapp.ts";
+import { getPonteDeAcoes, getWhatsApp } from "./whatsapp.ts";
 
 /**
  * Marcações nos grupos: o texto traz "@<id>", muitas vezes o @lid (um número que não é o
@@ -61,23 +61,65 @@ async function telefonesDosLids(db: Db, numero: { id: string; phone: string | nu
   return { mapa, eu };
 }
 
+/**
+ * O telefone de cada @lid pelos participantes do grupo (a Evolution manda o phoneNumber de cada
+ * um): cobre quem a sessão ainda não mapeou (01/12/2026). Cache de 10 min por grupo; a tela espera
+ * no máximo ESPERA_MS — se a Evolution demorar, a lista chega para a próxima abertura.
+ */
+const GRUPOS = new Map<string, { ate: number; mapa: Promise<Map<string, string>> }>();
+const ESPERA_MS = 2500;
+async function lidsDoGrupo(numero: { id: string; instancia: string }, grupoJid: string): Promise<Map<string, string>> {
+  const w = getWhatsApp();
+  if (!w) return new Map();
+  const chave = `${numero.id}|${grupoJid}`;
+  const agora = Date.now();
+  let c = GRUPOS.get(chave);
+  if (!c || c.ate < agora) {
+    const mapa = w.whatsapp.dadosDoGrupo(numero.instancia, grupoJid).then(
+      (g) => new Map((g?.participantes ?? []).flatMap((p) => (p.jid.endsWith("@lid") && p.telefone ? [[semAparelho(p.jid), p.telefone] as const] : []))),
+      () => {
+        // Evolution fora: tenta de novo em 2 minutos.
+        GRUPOS.set(chave, { ate: Date.now() + 2 * 60_000, mapa: Promise.resolve(new Map()) });
+        return new Map<string, string>();
+      },
+    );
+    c = { ate: agora + 10 * 60_000, mapa };
+    GRUPOS.set(chave, c);
+    if (GRUPOS.size > 2000) GRUPOS.clear();
+  }
+  return Promise.race([c.mapa, new Promise<Map<string, string>>((ok) => setTimeout(() => ok(new Map()), ESPERA_MS))]);
+}
+const semAparelho = (jid: string) => jid.replace(/:\d+@/, "@");
+
 /** As marcações de cada mensagem (pelo id da mensagem no Omni), com o nome a mostrar. */
 export async function mencoesDasMensagens(
   db: Db,
-  conversa: { numberId: string },
+  conversa: { id?: string; numberId: string; jid?: string; grupo?: boolean },
   linhas: Array<{ id: string; mentions: string[]; authorJid: string | null; authorName: string | null }>,
   agenda: Agenda | null,
 ): Promise<Map<string, Mencao[]>> {
   const r = new Map<string, Mencao[]>();
   const jids = [...new Set(linhas.flatMap((x) => x.mentions))];
   if (!jids.length) return r;
-  const [numero] = await db.select({ id: schema.whatsappNumbers.id, phone: schema.whatsappNumbers.phone }).from(schema.whatsappNumbers).where(eq(schema.whatsappNumbers.id, conversa.numberId));
+  const [numero] = await db
+    .select({ id: schema.whatsappNumbers.id, phone: schema.whatsappNumbers.phone, instancia: schema.whatsappNumbers.instanceName })
+    .from(schema.whatsappNumbers)
+    .where(eq(schema.whatsappNumbers.id, conversa.numberId));
   if (!numero) return r;
-  const { mapa, eu } = await telefonesDosLids(
-    db,
-    numero,
-    jids.filter((j) => j.endsWith("@lid")),
-  );
+  const lids = jids.filter((j) => j.endsWith("@lid"));
+  const { mapa, eu } = await telefonesDosLids(db, numero, lids);
+  // O que a sessão não sabe: pelos participantes do grupo.
+  const semTelefone = lids.filter((l) => !mapa.get(l) && l !== eu);
+  if (semTelefone.length && conversa.grupo && conversa.jid) {
+    const doGrupo = await lidsDoGrupo(numero, conversa.jid);
+    for (const lid of semTelefone) {
+      const tel = doGrupo.get(lid);
+      if (tel) {
+        mapa.set(lid, tel);
+        CACHE.set(`${numero.id}|${lid}`, { tel, ate: Date.now() + DIA });
+      }
+    }
+  }
   const telefoneDe = (jid: string) => (jid.endsWith("@lid") ? (mapa.get(jid) ?? null) : digitos(jid.split("@")[0]) || null);
   const telefones = [...new Set(jids.map(telefoneDe).filter((t): t is string => Boolean(t)))];
   const conversas = telefones.length
@@ -87,8 +129,19 @@ export async function mencoesDasMensagens(
         .where(and(eq(schema.whatsappChats.numberId, conversa.numberId), eq(schema.whatsappChats.isGroup, false), inArray(schema.whatsappChats.phone, telefones)))
     : [];
   const nomes = new Map(conversas.map((c) => [c.phone, c]));
-  // Nome de perfil de quem já escreveu nesta conversa.
+  // Nome de perfil de quem já escreveu nesta conversa (pelo telefone ou pelo @lid do autor), também
+  // fora das mensagens da página.
   const perfis = new Map<string, string>();
+  const autores = [...new Set([...telefones.map((t) => `${t}@s.whatsapp.net`), ...lids])];
+  if (conversa.id && autores.length) {
+    const m = schema.whatsappMessages;
+    const escritos = await db
+      .selectDistinctOn([m.authorJid], { jid: m.authorJid, nome: m.authorName })
+      .from(m)
+      .where(and(eq(m.chatId, conversa.id), inArray(m.authorJid, autores), isNotNull(m.authorName)))
+      .orderBy(m.authorJid, desc(m.sentAt));
+    for (const x of escritos) if (x.jid && x.nome) perfis.set(digitos(x.jid.split("@")[0]), x.nome);
+  }
   for (const x of linhas) if (x.authorJid && x.authorName) perfis.set(digitos(x.authorJid.split("@")[0]), x.authorName);
   const meu = digitos(numero.phone);
   const porJid = new Map<string, Mencao | null>();
@@ -98,7 +151,14 @@ export async function mencoesDasMensagens(
     porJid.set(
       jid,
       nomeDaMencao(
-        { jid, telefone, eu: jid === eu || (Boolean(meu) && telefone === meu), nomeDaConversa: c?.name ?? null, nomeManual: c?.manual ?? false, perfil: telefone ? (perfis.get(telefone) ?? null) : null },
+        {
+          jid,
+          telefone,
+          eu: jid === eu || (Boolean(meu) && telefone === meu),
+          nomeDaConversa: c?.name ?? null,
+          nomeManual: c?.manual ?? false,
+          perfil: (telefone ? perfis.get(telefone) : undefined) ?? perfis.get(digitos(jid.split("@")[0])) ?? null,
+        },
         agenda,
       ),
     );
