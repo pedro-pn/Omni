@@ -518,6 +518,17 @@ export class GraphClient {
     await this.escrever("PATCH", `${this.caixa(caixa)}/messages/${encodeURIComponent(mensagemId)}`, { isRead: lido });
   }
 
+  /**
+   * Excluir, como no Outlook: move para os Itens Excluídos (dá para recuperar de lá). `deVez` (quem
+   * já está nos Itens Excluídos): DELETE, que leva aos itens recuperáveis do Outlook. Mail.ReadWrite.
+   */
+  async excluirEmail(caixa: string, mensagemId: string, deVez = false): Promise<void> {
+    if (!ID_MENSAGEM.test(mensagemId)) throw new GraphError("Identificador do e-mail inválido", 400, "invalidId");
+    const url = `${this.caixa(caixa)}/messages/${encodeURIComponent(mensagemId)}`;
+    if (deVez) await this.escrever("DELETE", url, undefined);
+    else await this.escrever("POST", `${url}/move`, { destinationId: "deleteditems" });
+  }
+
   // ---------------------------------------------------------------- avisos do Graph (e-mail novo na hora)
 
   /**

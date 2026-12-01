@@ -2,24 +2,14 @@ import { useQuery } from "@tanstack/react-query";
 import { Fragment } from "react";
 
 import { previaDeLink } from "../../lib/conversas-fns.ts";
+import { pedacosDeLinks } from "../../lib/links.ts";
 import type { Mencao } from "../../lib/nomes-whatsapp.ts";
 
-/** Links nas mensagens do WhatsApp: clicáveis (abrem em outra aba) e, o primeiro, com prévia, como no WhatsApp Web. */
-
-const LINK = /\b((?:https?:\/\/|www\.)[^\s<>"]+[^\s<>".,;:!?)\]}'"])/gi;
-const endereco = (bruto: string) => (/^www\./i.test(bruto) ? `https://${bruto}` : bruto);
-
-/** Primeiro link do texto (para a prévia), já com https:// quando começa por www. */
-export function primeiroLink(texto: string | null): string | null {
-  const m = texto?.match(LINK)?.[0];
-  if (!m) return null;
-  try {
-    const u = new URL(endereco(m));
-    return u.protocol === "http:" || u.protocol === "https:" ? u.toString() : null;
-  } catch {
-    return null;
-  }
-}
+/**
+ * Links nas mensagens do WhatsApp: clicáveis (abrem em outra aba) e, o primeiro, com prévia, como no
+ * WhatsApp Web — também o domínio sozinho, sem https:// nem www. (regras em lib/links.ts).
+ */
+export { primeiroLink } from "../../lib/links.ts";
 
 const MENCAO = /@(\d{5,20})\b/g;
 
@@ -83,22 +73,21 @@ export function TextoComLinks({
 }
 
 function ComLinks({ texto, deMim }: { texto: string; deMim: boolean }) {
-  const partes = texto.split(LINK);
   return (
     <>
-      {partes.map((p, i) =>
-        i % 2 === 1 ? (
+      {pedacosDeLinks(texto).map((p, i) =>
+        p.href ? (
           <a
             key={i}
-            href={endereco(p)}
+            href={p.href}
             target="_blank"
             rel="noopener noreferrer nofollow"
             className={`underline underline-offset-2 ${deMim ? "text-white" : "text-azul"} break-all`}
           >
-            {p}
+            {p.texto}
           </a>
         ) : (
-          <Fragment key={i}>{p}</Fragment>
+          <Fragment key={i}>{p.texto}</Fragment>
         ),
       )}
     </>

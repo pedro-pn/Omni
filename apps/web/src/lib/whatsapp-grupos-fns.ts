@@ -13,6 +13,7 @@ import { personIdFromRequest } from "../server/session.ts";
 import { getWhatsApp } from "../server/whatsapp.ts";
 import { ErroParaTela } from "./erros.ts";
 import { montarAgenda, nomeDoAutor, type Agenda } from "./nomes-whatsapp.ts";
+import { LINK_POSTGRES } from "./links.ts";
 
 /**
  * Dados da conversa e grupos, como no WhatsApp Web (30/11/2026): o painel que abre ao tocar no nome
@@ -83,7 +84,8 @@ export type DadosDaConversa = {
   contagem: { midia: number; docs: number; links: number };
 };
 
-const LINK_SQL = sql.raw(`'(https?://|www\\.)'`);
+// Mensagens com link (também o domínio sozinho, como o WhatsApp): a mesma regra de lib/links.ts.
+const LINK_SQL = sql.raw(`'${LINK_POSTGRES}'`);
 
 export const dadosDaConversa = createServerFn({ method: "GET" })
   .validator(z.object({ chatId: z.uuid() }))
