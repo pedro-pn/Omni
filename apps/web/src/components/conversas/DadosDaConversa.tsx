@@ -27,6 +27,7 @@ import { Carregando } from "../comum/Carregando.tsx";
 import { ControleNosDados } from "./ControleDaConversa.tsx";
 import { Catalogo, EtiquetasNosDados } from "./Comercial.tsx";
 import { ImagemComPrevia } from "../comum/ImagemComPrevia.tsx";
+import { linksDoTexto } from "../../lib/links.ts";
 
 /**
  * Dados da conversa, como no WhatsApp Web (30/11/2026): toca no nome no alto da conversa (ou da
@@ -583,7 +584,6 @@ function AcoesDoGrupo({ conversa, dados, onSaiu }: { conversa: ConversaResumo; d
 
 // ---------------------------------------------------------------- mídia, links e docs
 
-const LINK = /\b((?:https?:\/\/|www\.)[^\s<>"]+[^\s<>".,;:!?)\]}'"])/gi;
 
 function MidiaLinksDocs({ conversa, voltar }: { conversa: ConversaResumo; voltar: () => void }) {
   const [aba, setAba] = useState<"midia" | "docs" | "links">("midia");
@@ -657,10 +657,10 @@ function MidiaLinksDocs({ conversa, voltar }: { conversa: ConversaResumo; voltar
         ) : (
           <ul className="space-y-2">
             {q.data.flatMap((m) =>
-              [...new Set(m.texto?.match(LINK) ?? [])].map((l) => (
-                <li key={`${m.id}-${l}`} className="rounded-md bg-superficie-2 px-3 py-2">
-                  <a href={/^www\./i.test(l) ? `https://${l}` : l} target="_blank" rel="noopener noreferrer nofollow" className="block break-all text-sm text-azul underline">
-                    {l}
+              linksDoTexto(m.texto).map((l) => (
+                <li key={`${m.id}-${l.href}`} className="rounded-md bg-superficie-2 px-3 py-2">
+                  <a href={l.href} target="_blank" rel="noopener noreferrer nofollow" className="block break-all text-sm text-azul underline">
+                    {l.texto}
                   </a>
                   <span className="text-xs text-muted">
                     {quandoCurto(m.em)}
