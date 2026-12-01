@@ -892,7 +892,7 @@ function AbasDoWhatsApp({ atual, onAba, conversas, missoes }: { atual: View; onA
         >
           {a.rotulo}
           {a.n > 0 && (
-            <span className="min-w-5 rounded-full bg-floresta px-1.5 text-center text-xs font-semibold leading-5 text-white" aria-label={`${a.n} com novidade`}>
+            <span className="min-w-5 rounded-full bg-contador px-1.5 text-center text-xs font-semibold leading-5 text-contador-texto" aria-label={`${a.n} com novidade`}>
               {a.n > 99 ? "99+" : a.n}
             </span>
           )}

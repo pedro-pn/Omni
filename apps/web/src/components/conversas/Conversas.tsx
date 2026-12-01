@@ -921,7 +921,7 @@ const ItemConversa = memo(function ItemConversa({
         <span className="min-w-0 flex-1">
           <span className="flex items-baseline justify-between gap-2">
             <span className={`truncate ${lida ? "font-medium" : "font-semibold"}`}>{c.nome}</span>
-            <span className={`flex shrink-0 items-center gap-1 text-xs ${lida || silenciada ? "text-muted" : "font-semibold text-floresta-texto"}`}>
+            <span className={`flex shrink-0 items-center gap-1 text-xs ${lida || silenciada ? "text-muted" : "font-semibold text-contador"}`}>
               <EtiquetasNaLinha chatId={c.id} />
               {silenciada && <BellOff size={12} aria-label="Silenciada" className="text-muted" />}
               {c.fixadaEm && <Pin size={12} aria-label="Fixada" className="rotate-45 text-muted" />}
@@ -936,14 +936,14 @@ const ItemConversa = memo(function ItemConversa({
             {!lida &&
               (c.naoLidas ? (
                 <span
-                  className={`shrink-0 rounded-full px-1.5 text-center text-[11px] font-semibold leading-5 text-white ${silenciada ? "bg-muted" : "bg-floresta"}`}
+                  className={`shrink-0 rounded-full px-1.5 text-center text-[11px] font-semibold leading-5 ${silenciada ? "bg-muted text-superficie" : "bg-contador text-contador-texto"}`}
                   style={{ minWidth: "1.25rem" }}
                   aria-label={`${c.naoLidas} mensagens não lidas`}
                 >
                   {c.naoLidas > 98 ? "99+" : c.naoLidas}
                 </span>
               ) : (
-                <span className="size-3 shrink-0 rounded-full bg-floresta-texto" aria-label="Marcada como não lida" />
+                <span className="size-3 shrink-0 rounded-full bg-contador" aria-label="Marcada como não lida" />
               ))}
           </span>
           <span className="block truncate text-xs text-muted">

@@ -297,7 +297,7 @@ export function ListaUnica({
                     </span>
                     {dePessoas > 0 ? (
                       <span
-                        className="min-w-5 rounded-full bg-floresta px-1.5 text-center text-xs font-semibold leading-5 text-white"
+                        className="min-w-5 rounded-full bg-contador px-1.5 text-center text-xs font-semibold leading-5 text-contador-texto"
                         aria-label={`${dePessoas} mensagens novas`}
                       >
                         {dePessoas > 99 ? "99+" : dePessoas}
@@ -401,11 +401,11 @@ const ItemContato = memo(function ItemContato({ c, selecionado, onSelecionar }: 
         </span>
         {!lida &&
           (naoLidas ? (
-            <span className="min-w-5 shrink-0 rounded-full bg-floresta px-1.5 text-center text-xs font-semibold leading-5 text-white" aria-label={`${naoLidas} não lidas`}>
+            <span className="min-w-5 shrink-0 rounded-full bg-contador px-1.5 text-center text-xs font-semibold leading-5 text-contador-texto" aria-label={`${naoLidas} não lidas`}>
               {naoLidas > 99 ? "99+" : naoLidas}
             </span>
           ) : (
-            <span className="size-3 shrink-0 rounded-full bg-floresta-texto" aria-label="Marcada como não lida" />
+            <span className="size-3 shrink-0 rounded-full bg-contador" aria-label="Marcada como não lida" />
           ))}
       </button>
       {dx === 0 && podeMarcar && (
