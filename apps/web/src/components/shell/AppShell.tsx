@@ -287,7 +287,7 @@ export function AppShell({ me }: { me: Me }) {
       if (id && id !== conversaId) selecionarConversa(id);
       return;
     }
-    if (acao === "pesquisar-na-conversa") return conversa ? abrirDados("busca") : undefined;
+    if (acao === "pesquisar-na-conversa") return conversa || missao ? abrirDados("busca") : undefined;
     // Arquivar, não lida, fixar, emojis e figurinhas: quem está na tela (a conversa aberta) faz.
     avisarAtalho(acao);
   };
@@ -321,10 +321,10 @@ export function AppShell({ me }: { me: Me }) {
   const missoes = useQuery({
     queryKey: ["missoes"],
     queryFn: () => listMissoes(),
-    enabled: view === "missoes" && !semAcesso && liberado("missoes"),
+    // Também nas Conversas: o grupo de uma missão abre a missão inteira (abaixo).
+    enabled: (view === "missoes" || view === "conversas") && !semAcesso && liberado("missoes"),
     refetchInterval: 60_000,
   });
-  const missao = view === "missoes" ? (missoes.data?.find((m) => m.id === missaoId) ?? null) : null;
   const naTudo = view === "tudo" && !semAcesso;
   // Sempre ligada (com o módulo): a contagem de não lidas vai para o título da aba (como no WhatsApp Web).
   const conversas = useConversas(!semAcesso && liberado("whatsapp"));
@@ -354,8 +354,17 @@ export function AppShell({ me }: { me: Me }) {
     setConversaId(id);
   }, []);
   const unico = naTudo ? acharContato(contatosUnicos, contatoUnico) : null;
-  const conversa =
+  const conversaAberta =
     view === "conversas" ? (conversas.data?.find((c) => c.id === conversaId) ?? null) : naTudo ? (unico?.conversa ?? null) : null;
+  // O grupo de uma missão aberto nas Conversas (01/12/2026) mostra a missão inteira, como em Missões
+  // (WhatsApp, Resumo, Tudo, Interno… conforme as permissões), sem sair das Conversas. Quem vê o grupo
+  // pelo próprio número, mas não a missão, fica com a conversa.
+  const missaoDoGrupo =
+    view === "conversas" && comMissoes && conversaAberta?.missoes.length
+      ? (conversaAberta.missoes.map((x) => missoes.data?.find((m) => m.id === x.id)).find(Boolean) ?? null)
+      : null;
+  const missao = view === "missoes" ? (missoes.data?.find((m) => m.id === missaoId) ?? null) : missaoDoGrupo;
+  const conversa = missaoDoGrupo ? null : conversaAberta;
   // A conversa aberta, com os e-mails do mesmo contato (agenda da empresa) na linha do tempo.
   const contatoDaConversa = conversa ? contatosUnicos.find((c) => c.conversa?.id === conversa.id) : undefined;
   const missoesTudo = useQuery({ queryKey: ["missoes"], queryFn: () => listMissoes(), enabled: naTudo && liberado("missoes"), staleTime: 60_000 });
@@ -766,10 +775,10 @@ export function AppShell({ me }: { me: Me }) {
       ) : missao ? (
         <main className="flex min-h-0 flex-col bg-fundo">
           <MissionDetail
-            key={`${missao.id}-${abaMissao}`}
-            abaInicial={abaMissao}
+            key={`${missao.id}-${missaoDoGrupo ? "conversas" : abaMissao}`}
+            abaInicial={missaoDoGrupo ? "whatsapp" : abaMissao}
             missao={missao}
-            onVoltar={() => setMissaoId(null)}
+            onVoltar={() => (missaoDoGrupo ? setConversaId(null) : setMissaoId(null))}
             meuId={me.id}
             souDiretoria={me.profiles.includes("diretoria")}
           />
