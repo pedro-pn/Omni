@@ -313,7 +313,7 @@ function BarraDoWhatsApp({ numero, onSelecionar, onFavoritas, onStatus }: { nume
           : null;
   return (
     <>
-      <div className="flex items-center gap-2 border-b border-linha px-4 py-2">
+      <div className="@container flex items-center gap-2 border-b border-linha px-4 py-2">
         <span className="min-w-0 flex-1 truncate text-xs text-muted" aria-live="polite" title={p.erro ?? undefined}>
           {andamento}
         </span>
@@ -322,9 +322,10 @@ function BarraDoWhatsApp({ numero, onSelecionar, onFavoritas, onStatus }: { nume
           onClick={() => setNova(true)}
           disabled={numero.status !== "conectado"}
           title={numero.status === "conectado" ? "Conversar com um contato ou um número" : "Conecte o seu WhatsApp primeiro"}
-          className="flex shrink-0 items-center gap-1.5 rounded-md border border-linha px-2.5 py-1 text-sm font-medium hover:bg-superficie-2 disabled:opacity-50"
+          aria-label="Nova conversa"
+          className="flex shrink-0 items-center gap-1.5 rounded-md border border-linha p-1.5 text-sm font-medium hover:bg-superficie-2 disabled:opacity-50 @md:px-2.5 @md:py-1"
         >
-          <MessageSquarePlus size={16} aria-hidden /> Nova conversa
+          <MessageSquarePlus size={16} aria-hidden /> <span className="hidden @md:inline">Nova conversa</span>
         </button>
         <button
           type="button"

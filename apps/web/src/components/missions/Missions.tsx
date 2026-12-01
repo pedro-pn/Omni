@@ -66,6 +66,7 @@ import {
   useOrganizacao,
 } from "../organizacao/Organizacao.tsx";
 import { Carregando } from "../comum/Carregando.tsx";
+import { FaixaRolavel } from "../comum/FaixaRolavel.tsx";
 
 const dataCurta = (iso: string | null) =>
   iso
@@ -623,10 +624,8 @@ export function MissionDetail({
           </span>
         </button>
       </header>
-      <nav
-        aria-label="Abas da missão"
-        className="flex gap-1 overflow-x-auto border-b border-linha bg-superficie px-3"
-      >
+      <nav aria-label="Abas da missão" className="border-b border-linha bg-superficie">
+        <FaixaRolavel ativa={aba} classeFaixa="gap-1 px-3">
         {abas.map((a) => (
           <button
             key={a.id}
@@ -644,6 +643,7 @@ export function MissionDetail({
             <Badge n={a.n ?? 0} />
           </button>
         ))}
+        </FaixaRolavel>
       </nav>
 
       {aba === "tudo" ? (
