@@ -1,10 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { BellRing, Download, Smartphone, X } from "lucide-react";
+import { BellRing, Download, Play, Smartphone, Volume2, X } from "lucide-react";
 import { Fragment, useEffect, useState } from "react";
 
 import { criarAgenda, desativarAgenda, statusAgenda } from "../../lib/agenda-fns.ts";
 import { areasSeguras, iconeComBarraAntiga } from "../../lib/tela-iphone.ts";
 import { configPush, desinscreverAparelho, inscreverAparelho, preferenciasEmail, salvarPreferenciasEmail, salvarPreferenciasPush, testarNotificacao, type PreferenciasEmail } from "../../lib/push-fns.ts";
+import { escolherSom, somEscolhido, SONS, tocarSom, type EscolhaDeSom } from "../../lib/som.ts";
 
 /**
  * App instalável (PWA) e notificações no aparelho (Web Push). O service worker
@@ -200,10 +201,54 @@ export function NotificacoesApp({ fechar }: { fechar: () => void }) {
           {aviso && <p className="text-floresta-texto">{aviso}</p>}
           {erro && <p className="text-vermelho">{erro.message}</p>}
         </section>
+        <SomNoOmni />
         <PreferenciasDeEmail />
         <AgendaPorLink />
       </div>
     </div>
+  );
+}
+
+/** Som de notificação com o Omni aberto (WhatsApp, e-mail novo e sino), escolhido neste aparelho. */
+function SomNoOmni() {
+  const [escolha, setEscolha] = useState<EscolhaDeSom>(() => somEscolhido());
+  const escolher = (e: EscolhaDeSom) => {
+    setEscolha(e);
+    escolherSom(e);
+    if (e !== "nenhum") tocarSom(e, { previa: true });
+  };
+  return (
+    <section className="space-y-2 text-sm" aria-labelledby="titulo-som">
+      <h3 id="titulo-som" className="flex items-center gap-2 font-medium">
+        <Volume2 size={16} aria-hidden /> Som no Omni
+      </h3>
+      <p className="text-muted">Toca com o Omni aberto quando chega mensagem do WhatsApp, e-mail novo ou aviso no sino. Vale para este aparelho.</p>
+      <div role="radiogroup" aria-labelledby="titulo-som" className="divide-y divide-linha rounded-md border border-linha">
+        {[...SONS, { id: "nenhum" as const, nome: "Sem som", descricao: "Só o número na aba e o sino" }].map((s) => (
+          <label key={s.id} className={`flex cursor-pointer items-center gap-3 px-3 py-2 ${escolha === s.id ? "bg-floresta-clara" : "hover:bg-superficie-2"}`}>
+            <input type="radio" name="som" checked={escolha === s.id} onChange={() => escolher(s.id)} className="accent-floresta" />
+            <span className="min-w-0 flex-1">
+              <span className="block font-medium">{s.nome}</span>
+              <span className="block text-xs text-muted">{s.descricao}</span>
+            </span>
+            {s.id !== "nenhum" && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.preventDefault();
+                  tocarSom(s.id, { previa: true });
+                }}
+                aria-label={`Ouvir ${s.nome}`}
+                title="Ouvir"
+                className="flex size-8 shrink-0 items-center justify-center rounded-full border border-linha hover:bg-superficie"
+              >
+                <Play size={14} aria-hidden />
+              </button>
+            )}
+          </label>
+        ))}
+      </div>
+    </section>
   );
 }
 

@@ -27,6 +27,7 @@ import { emailDoAviso } from "../../lib/caixa-fns.ts";
 import { ContatoEPrisma } from "../unica/Sugestoes.tsx";
 import { acharContato, FiltrosDaCaixa, juntarContatos, ListaUnica, PainelContatoEmail, useAgenda, useCorrespondentes, type FiltroCaixa, type MissaoNaCaixa } from "../unica/CaixaUnica.tsx";
 import { eConversaPrivada, grupoDeCadaMissao } from "../../lib/missoes-whatsapp.ts";
+import { useSomDasNotificacoes } from "./SomDasNotificacoes.ts";
 import { AbrirDadosContexto, PainelDeBusca, PainelDeDados } from "../conversas/DadosDaConversa.tsx";
 import { DialogoAtalhos } from "../conversas/Atalhos.tsx";
 import { acaoDoAtalho, vizinhaNaLista, type AcaoDeAtalho } from "../../lib/atalhos.ts";
@@ -425,6 +426,8 @@ export function AppShell({ me }: { me: Me }) {
 
   // Pesquisa: na conversa aberta (na missão, no grupo dela).
   const conversaDaBusca = painelLado === "busca" ? (missao ? (gruposDasMissoes.get(missao.id) ?? null) : conversa) : null;
+  // Som de notificação (WhatsApp, e-mail novo e sino), com a conversa aberta como já lida.
+  useSomDasNotificacoes(conversas.data, conversa?.id ?? (missao ? (gruposDasMissoes.get(missao.id)?.id ?? null) : null), !semAcesso);
   const temDados = (painelLado === "dados" && Boolean(missao || conversa || unico)) || Boolean(conversaDaBusca);
   // relative + overflow-hidden: nada posicionado lá dentro (ex.: rótulo sr-only no fim de um
   // painel comprido) pode aumentar a página e criar uma rolagem da página inteira.

@@ -47,7 +47,8 @@ export async function enviarPush(db: Db, enviar: Enviador, pessoas: string[], ti
   }
   if (!alvo.length) return r;
   const assinaturas = await db.select().from(schema.pushSubscriptions).where(inArray(schema.pushSubscriptions.personId, alvo));
-  const carga = JSON.stringify({ titulo: curto(n.titulo, 80), corpo: curto(n.corpo, 120), url: n.url, tag: n.tag });
+  // tipo: com o Omni aberto, o service worker deixa o som para o Omni (WhatsApp, e-mail e avisos).
+  const carga = JSON.stringify({ titulo: curto(n.titulo, 80), corpo: curto(n.corpo, 120), url: n.url, tag: n.tag, tipo });
   for (const a of assinaturas) {
     try {
       await enviar({ endpoint: a.endpoint, keys: { p256dh: a.p256dh, auth: a.auth } }, carga);
