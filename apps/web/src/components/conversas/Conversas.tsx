@@ -1528,7 +1528,7 @@ export function PainelConversa({
           </button>
         )}
       </header>
-      {!naMissao && <MissoesDaConversa conversa={conversa} />}
+      {naMissao ? <VinculoNaMissao conversa={conversa} /> : <MissoesDaConversa conversa={conversa} />}
       {aba === "mensagens" && selecionadas && <BarraDeSelecao fechar={() => setSelecionadas(null)} />}
       {aba === "mensagens" && !selecionadas && <BarraDeFixadas />}
       {temLigacoes && (
@@ -1651,6 +1651,43 @@ function useLigacoesDaConversa(chatId: string, ativo: boolean) {
   return useQuery({ queryKey: ["chamadas", "conversa", chatId], queryFn: () => ligacoesDaConversa({ data: { chatId } }), enabled: ativo, refetchInterval: 60_000 });
 }
 
+const confirmarDesvincular = (grupo: string, missao: string) =>
+  window.confirm(
+    `Desvincular "${grupo}" da ${missao}?\n\nO grupo sai da aba WhatsApp da missão e não volta a se ligar sozinho pelo nome. Dá para ligar de novo em "Ligar à missão".`,
+  );
+
+/**
+ * Dentro da missão (aba WhatsApp, também aberta pelas Conversas): desvincular o grupo da missão,
+ * para quem responde pelo número (o banco só deixa ele). Fora da missão, a barra MissoesDaConversa.
+ */
+function VinculoNaMissao({ conversa }: { conversa: ConversaResumo }) {
+  const qc = useQueryClient();
+  const desligar = useMutation({
+    mutationFn: (missionId: string) => ligarConversaMissao({ data: { chatId: conversa.id, missionId, ligar: false } }),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ["whatsapp"] }),
+  });
+  if (!conversa.podeResponder || !conversa.missoes.length) return null;
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-linha bg-superficie px-5 py-1.5 text-xs text-muted">
+      <Link2 size={13} aria-hidden />
+      {conversa.missoes.map((m) => (
+        <span key={m.id} className="flex items-center gap-1.5">
+          Ligado à {m.titulo}
+          <button
+            type="button"
+            disabled={desligar.isPending}
+            onClick={() => confirmarDesvincular(conversa.nome, m.titulo) && desligar.mutate(m.id)}
+            className="rounded border border-linha px-1.5 py-0.5 font-medium text-ink hover:border-vermelho hover:text-vermelho disabled:opacity-60"
+          >
+            Desvincular
+          </button>
+        </span>
+      ))}
+      {desligar.isError && <span className="text-vermelho">{(desligar.error as Error).message}</span>}
+    </div>
+  );
+}
+
 /** Missões ligadas à conversa (normalmente o grupo da missão); liga e desliga quem acompanha o número. */
 function MissoesDaConversa({ conversa }: { conversa: ConversaResumo }) {
   const qc = useQueryClient();
@@ -1714,8 +1751,9 @@ function MissoesDaConversa({ conversa }: { conversa: ConversaResumo }) {
             {conversa.podeResponder && (
               <button
                 type="button"
-                aria-label={`Desligar de ${m.titulo}`}
-                onClick={() => ligar.mutate({ missionId: m.id, ligar: false })}
+                aria-label={`Desvincular de ${m.titulo}`}
+                title="Desvincular da missão"
+                onClick={() => confirmarDesvincular(conversa.nome, m.titulo) && ligar.mutate({ missionId: m.id, ligar: false })}
                 className="text-muted hover:text-vermelho"
               >
                 <X size={12} />

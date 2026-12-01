@@ -468,6 +468,7 @@ export const ligarConversaMissao = createServerFn({ method: "POST" })
         if (!tiradas.length) throw new ErroParaTela("Só quem acompanha o número pode desligar a conversa da missão.");
         // Grupo "Missão XXXX" se liga sozinho (0093): desligado à mão, não religa.
         await db.insert(schema.whatsappLinkDismissals).values({ chatId: data.chatId, missionId: data.missionId, dismissedBy: personId }).onConflictDoNothing();
+        await db.insert(schema.auditLog).values({ actorPersonId: personId, action: "whatsapp.conversa_desligada", entityType: "whatsapp_chat", entityId: data.chatId, metadata: { missionId: data.missionId } });
         return { ok: true };
       }
       try {
