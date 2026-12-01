@@ -126,6 +126,7 @@ import {
 import { useListaProgressiva } from "../comum/ListaProgressiva.tsx";
 import { Carregando } from "../comum/Carregando.tsx";
 import { Avatar, fotoDoContato } from "./Avatar.tsx";
+import { avisar, confirmar } from "../comum/Confirmacao.tsx";
 
 /**
  * Conversas do WhatsApp (Fase 7). As conversas e as mensagens vêm do webhook da
@@ -789,7 +790,7 @@ export function useFavoritarConversa() {
     onMutate: (v) => {
       qc.setQueryData<ConversaResumo[]>(["whatsapp", "conversas"], (l) => l?.map((c) => (c.id === v.chatId ? { ...c, favorita: v.favorita } : c)));
     },
-    onError: (e) => alert(e instanceof Error ? e.message : "Não foi possível mudar as favoritas."),
+    onError: (e) => void avisar(e instanceof Error ? e.message : "Não foi possível mudar as favoritas."),
     onSettled: () => void qc.invalidateQueries({ queryKey: ["whatsapp", "conversas"] }),
   });
 }
@@ -885,7 +886,7 @@ const ItemConversa = memo(function ItemConversa({
   // Fixar no topo da lista (até 3, como no WhatsApp; 0087).
   const fixar = useMutation({
     mutationFn: () => fixarConversa({ data: { chatId: c.id, fixar: !c.fixadaEm } }),
-    onError: (e) => alert(e instanceof Error ? e.message : "Não foi possível fixar."),
+    onError: (e) => void avisar(e instanceof Error ? e.message : "Não foi possível fixar."),
     onSettled: () => void qc.invalidateQueries({ queryKey: ["whatsapp", "conversas"] }),
   });
   const fixarOuDesafixar = { rotulo: c.fixadaEm ? "Desafixar conversa" : "Fixar conversa", icone: c.fixadaEm ? PinOff : Pin, acao: () => fixar.mutate() };
@@ -1088,7 +1089,7 @@ async function abrirConversaDaMencao(numberId: string, m: Mencao) {
     const r = await abrirConversaNova({ data: { numberId, telefone: m.telefone, nome: null } });
     window.dispatchEvent(new CustomEvent("omni:abrir-conversa", { detail: r.chatId }));
   } catch (e) {
-    window.alert(e instanceof Error && e.message ? e.message : "Não deu para abrir a conversa. Tente de novo.");
+    void avisar(e instanceof Error && e.message ? e.message : "Não deu para abrir a conversa. Tente de novo.");
   }
 }
 
@@ -1652,9 +1653,11 @@ function useLigacoesDaConversa(chatId: string, ativo: boolean) {
 }
 
 const confirmarDesvincular = (grupo: string, missao: string) =>
-  window.confirm(
-    `Desvincular "${grupo}" da ${missao}?\n\nO grupo sai da aba WhatsApp da missão e não volta a se ligar sozinho pelo nome. Dá para ligar de novo em "Ligar à missão".`,
-  );
+  confirmar(`Desvincular "${grupo}" da ${missao.replace(/\.+$/, "")}?`, {
+    detalhe: 'O grupo sai da aba WhatsApp da missão e não volta a se ligar sozinho pelo nome. Dá para ligar de novo em "Ligar à missão".',
+    confirmar: "Desvincular",
+    perigo: true,
+  });
 
 /**
  * Dentro da missão (aba WhatsApp, também aberta pelas Conversas): desvincular o grupo da missão,
@@ -1676,7 +1679,7 @@ function VinculoNaMissao({ conversa }: { conversa: ConversaResumo }) {
           <button
             type="button"
             disabled={desligar.isPending}
-            onClick={() => confirmarDesvincular(conversa.nome, m.titulo) && desligar.mutate(m.id)}
+            onClick={async () => (await confirmarDesvincular(conversa.nome, m.titulo)) && desligar.mutate(m.id)}
             className="rounded border border-linha px-1.5 py-0.5 font-medium text-ink hover:border-vermelho hover:text-vermelho disabled:opacity-60"
           >
             Desvincular
@@ -1753,7 +1756,7 @@ function MissoesDaConversa({ conversa }: { conversa: ConversaResumo }) {
                 type="button"
                 aria-label={`Desvincular de ${m.titulo}`}
                 title="Desvincular da missão"
-                onClick={() => confirmarDesvincular(conversa.nome, m.titulo) && ligar.mutate({ missionId: m.id, ligar: false })}
+                onClick={async () => (await confirmarDesvincular(conversa.nome, m.titulo)) && ligar.mutate({ missionId: m.id, ligar: false })}
                 className="text-muted hover:text-vermelho"
               >
                 <X size={12} />

@@ -5,6 +5,7 @@ import type { ReactNode } from "react";
 
 import { CamadaChamadas } from "../components/chamadas/CamadaChamadas.tsx";
 import { AvisoNovaVersao } from "../components/comum/AvisoNovaVersao.tsx";
+import { Confirmacoes } from "../components/comum/Confirmacao.tsx";
 import { SCRIPT_INICIAL } from "../lib/script-inicial.ts";
 import appCss from "../styles.css?url";
 
@@ -65,6 +66,8 @@ function RootComponent() {
       </CamadaChamadas>
       {/* Depois de um deploy, a tela aberta avisa e oferece Atualizar. */}
       <AvisoNovaVersao />
+      {/* Confirmações e avisos com o visual do Omni (no lugar do confirm/alert do navegador). */}
+      <Confirmacoes />
     </QueryClientProvider>
   );
 }

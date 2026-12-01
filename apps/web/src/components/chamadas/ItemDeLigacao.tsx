@@ -5,6 +5,7 @@ import { useState } from "react";
 
 import { compartilharGravacao, excluirGravacao, type LigacaoNaLista } from "../../lib/chamadas-fns.ts";
 import { ResumoChamada } from "./ResumoChamada.tsx";
+import { confirmar } from "../comum/Confirmacao.tsx";
 
 /**
  * Uma ligação na lista: quem, quando, duração, gravação (ouvir, compartilhar,
@@ -97,7 +98,7 @@ export function ItemDeLigacao({
                 type="button"
                 className={botao}
                 disabled={remover.isPending}
-                onClick={() => confirm("Excluir esta gravação, a transcrição e o resumo, e revogar os compartilhamentos?") && remover.mutate({ data: { callId: c.id } })}
+                onClick={async () => (await confirmar("Excluir esta gravação, a transcrição e o resumo, e revogar os compartilhamentos?", { confirmar: "Excluir", perigo: true })) && remover.mutate({ data: { callId: c.id } })}
               >
                 Excluir gravação
               </button>

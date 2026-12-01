@@ -6,6 +6,7 @@ import { z } from "zod";
 
 import { minhaContaInterna, pedirConfirmacaoDeEmail, tirarEmailDeRecuperacao, trocarMinhaSenha } from "../../lib/senha-fns.ts";
 import { getMe } from "../../lib/session-fns.ts";
+import { confirmar } from "../../components/comum/Confirmacao.tsx";
 
 /** Senha e e-mail pessoal de recuperação do login interno (0078). */
 export const Route = createFileRoute("/conta/senha")({
@@ -163,7 +164,8 @@ function EmailDeRecuperacao({ email, carregando }: { email: string | null; carre
             <button
               type="button"
               disabled={tirar.isPending || !senha}
-              onClick={() => confirm("Tirar o e-mail pessoal? Sem ele, só a Administração consegue gerar um link de senha.") && tirar.mutate()}
+              onClick={async () =>
+                (await confirmar("Tirar o e-mail pessoal?", { detalhe: "Sem ele, só a Administração consegue gerar um link de senha.", confirmar: "Tirar", perigo: true })) && tirar.mutate()}
               className="rounded-md border border-linha px-4 py-2 font-medium hover:bg-superficie-2 disabled:opacity-60"
               title={senha ? undefined : "Digite a senha atual"}
             >

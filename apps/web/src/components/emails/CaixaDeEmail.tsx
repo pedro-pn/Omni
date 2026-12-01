@@ -8,6 +8,7 @@ import { TentarDeNovo } from "../comum/TentarDeNovo.tsx";
 import { acaoLida, BotaoLida, useDeslizarLados, useMenuDeContexto } from "../comum/MarcarLida.tsx";
 import { CorpoEmail, Escrever, type Rascunho } from "../missions/EmailsMissao.tsx";
 import { Carregando } from "../comum/Carregando.tsx";
+import { confirmar } from "../comum/Confirmacao.tsx";
 
 /**
  * Aba E-mails: a caixa da própria pessoa, lida na hora no Microsoft 365 (pastas,
@@ -19,7 +20,9 @@ import { Carregando } from "../comum/Carregando.tsx";
 export type CentroEmail = { tipo: "ler"; id: string; lixeira?: boolean } | { tipo: "escrever"; rascunho: Rascunho };
 
 /** "Excluir de vez" pergunta antes (como no Outlook); "Excluir" só move para os Itens Excluídos. */
-const podeExcluir = (deVez: boolean) => !deVez || window.confirm("Excluir este e-mail de vez? Ele sai dos Itens Excluídos (o Outlook ainda o guarda por um tempo em \"Recuperar itens excluídos\").");
+const podeExcluir = async (deVez: boolean) =>
+  !deVez ||
+  (await confirmar("Excluir este e-mail de vez?", { detalhe: 'Ele sai dos Itens Excluídos (o Outlook ainda o guarda por um tempo em "Recuperar itens excluídos").', confirmar: "Excluir de vez", perigo: true }));
 
 const quando = (iso: string | null) => {
   if (!iso) return "";
@@ -158,7 +161,7 @@ function ItemDaLista({
       avisarCaixaMudou();
     },
   });
-  const acaoExcluir = { rotulo: lixeira ? "Excluir de vez" : "Excluir", icone: Trash2, acao: () => podeExcluir(lixeira) && excluir.mutate() };
+  const acaoExcluir = { rotulo: lixeira ? "Excluir de vez" : "Excluir", icone: Trash2, acao: () => void podeExcluir(lixeira).then((ok) => ok && excluir.mutate()) };
   useEffect(() => setLida(m.lida), [m.lida]);
   const marcar = useMutation({
     mutationFn: (v: boolean) => marcarLidoNaMinhaCaixa({ data: { id: m.id, lido: v } }),
@@ -556,7 +559,7 @@ function Leitura({
               <button
                 type="button"
                 disabled={excluir.isPending}
-                onClick={() => podeExcluir(lixeira) && excluir.mutate()}
+                onClick={() => void podeExcluir(lixeira).then((ok) => ok && excluir.mutate())}
                 className="flex items-center gap-1.5 rounded-md border border-linha px-3 py-1.5 text-sm hover:bg-superficie-2 hover:text-vermelho disabled:opacity-60"
               >
                 <Trash2 size={15} aria-hidden /> {excluir.isPending ? "Excluindo…" : lixeira ? "Excluir de vez" : "Excluir"}

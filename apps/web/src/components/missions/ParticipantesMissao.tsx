@@ -6,6 +6,7 @@ import { useState, type FormEvent } from "react";
 import { completarParticipante, participantesDaMissao, type Participante } from "../../lib/participantes-fns.ts";
 import { enviarParticipanteAoPrisma, tirarParticipanteDoPrisma } from "../../lib/prisma-fase6-fns.ts";
 import { NoPrismaInfo } from "../prisma/NoPrisma.tsx";
+import { confirmar } from "../comum/Confirmacao.tsx";
 
 /**
  * Participantes da missão (INSTRUCOES §6.7): quem aparece nos e-mails e nos
@@ -94,7 +95,7 @@ function PrismaDoParticipante({ p, missionId }: { p: Participante; missionId: st
             <span className="flex items-center gap-1 text-floresta-texto">
               <Check size={13} aria-hidden /> Participante no Prisma
             </span>
-            <button type="button" disabled={tirar.isPending} onClick={() => confirm("Tirar esta pessoa dos participantes da missão no Prisma? O contato continua lá.") && tirar.mutate()} className="text-muted underline">
+            <button type="button" disabled={tirar.isPending} onClick={async () => (await confirmar("Tirar esta pessoa dos participantes da missão no Prisma? O contato continua lá.", { confirmar: "Tirar", perigo: true })) && tirar.mutate()} className="text-muted underline">
               Tirar do Prisma
             </button>
           </>

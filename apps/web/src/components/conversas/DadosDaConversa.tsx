@@ -31,6 +31,7 @@ import { linksDoTexto } from "../../lib/links.ts";
 import { Avatar, fotoDoContato } from "./Avatar.tsx";
 import { EscolherConversas } from "./EscolherConversas.tsx";
 import { compartilharContato, listarConversas } from "../../lib/conversas-fns.ts";
+import { confirmar } from "../comum/Confirmacao.tsx";
 
 /**
  * Dados da conversa, como no WhatsApp Web (30/11/2026): toca no nome no alto da conversa (ou da
@@ -541,7 +542,7 @@ function Participantes({ conversa, dados, carregando }: { conversa: ConversaResu
                   type="button"
                   role="menuitem"
                   disabled={acao.isPending}
-                  onClick={() => window.confirm(`Remover ${p.nome} do grupo?`) && acao.mutate({ acao: "remover", participantes: [p.jid] })}
+                  onClick={async () => (await confirmar(`Remover ${p.nome} do grupo?`, { confirmar: "Remover", perigo: true })) && acao.mutate({ acao: "remover", participantes: [p.jid] })}
                   className="block w-full rounded px-2 py-1.5 text-left text-vermelho hover:bg-superficie-2"
                 >
                   Remover do grupo
@@ -612,7 +613,7 @@ function AcoesDoGrupo({ conversa, dados, onSaiu }: { conversa: ConversaResumo; d
                 {dados.real && (
                   <button
                     type="button"
-                    onClick={() => window.confirm("Redefinir o link? O link atual deixa de funcionar.") && pegarLink.mutate(true)}
+                    onClick={async () => (await confirmar("Redefinir o link do grupo?", { detalhe: "O link atual deixa de funcionar.", confirmar: "Redefinir" })) && pegarLink.mutate(true)}
                     className="rounded-md border border-linha px-2 py-1 text-xs hover:bg-superficie"
                   >
                     Redefinir link
@@ -629,7 +630,7 @@ function AcoesDoGrupo({ conversa, dados, onSaiu }: { conversa: ConversaResumo; d
           <button
             type="button"
             disabled={sair.isPending}
-            onClick={() => window.confirm(`Sair do grupo "${conversa.nome}"?`) && sair.mutate()}
+            onClick={async () => (await confirmar(`Sair do grupo "${conversa.nome}"?`, { confirmar: "Sair do grupo", perigo: true })) && sair.mutate()}
             className="flex w-full items-center gap-3 text-left text-vermelho"
           >
             <LogOut size={18} aria-hidden /> Sair do grupo

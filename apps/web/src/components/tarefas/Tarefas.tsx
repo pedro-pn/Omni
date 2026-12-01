@@ -25,6 +25,7 @@ import { QuadroTarefas } from "./QuadroTarefas.tsx";
 import { DetalheTarefa } from "./DetalheTarefa.tsx";
 import { LoteTarefas } from "./LoteTarefas.tsx";
 import { Carregando } from "../comum/Carregando.tsx";
+import { avisar, confirmar } from "../comum/Confirmacao.tsx";
 
 /**
  * Tarefas (Fase 3): o Foco dentro do Omni. Captura rápida com a mesma sintaxe
@@ -299,7 +300,7 @@ function CabecalhoFiltro({ ctx, id, aoApagar }: { ctx: ContextoTarefas; id: stri
       <code className="min-w-0 flex-1 truncate text-muted" title={f.consulta}>
         {f.consulta}
       </code>
-      <button type="button" disabled={apagar.isPending} onClick={() => confirm(`Apagar o filtro "${f.nome}"?`) && apagar.mutate()} className="shrink-0 text-vermelho hover:underline">
+      <button type="button" disabled={apagar.isPending} onClick={async () => (await confirmar(`Apagar o filtro "${f.nome}"?`, { confirmar: "Apagar", perigo: true })) && apagar.mutate()} className="shrink-0 text-vermelho hover:underline">
         Apagar filtro
       </button>
     </div>

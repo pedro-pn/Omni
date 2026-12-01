@@ -6,6 +6,7 @@ import { corDaEtiqueta, CORES_ETIQUETA } from "../../lib/comercial.ts";
 import { apagarRespostaRapida, catalogoDoWhatsApp, contaComercial, criarEtiqueta, etiquetarConversa, salvarRespostaRapida, type ContaComercialNaTela } from "../../lib/comercial-fns.ts";
 import type { ConversaResumo } from "../../lib/conversas-fns.ts";
 import { Carregando } from "../comum/Carregando.tsx";
+import { confirmar } from "../comum/Confirmacao.tsx";
 
 /**
  * WhatsApp Business como no WhatsApp Web (30/11/2026): etiquetas nas conversas (marca na lista,
@@ -250,7 +251,7 @@ export function RespostasRapidas() {
                 <button type="button" onClick={() => setEditando({ ...r })} aria-label={`Editar /${r.atalho}`} className="rounded p-1 text-muted hover:text-ink">
                   <Pencil size={15} />
                 </button>
-                <button type="button" onClick={() => window.confirm(`Apagar a resposta /${r.atalho}?`) && apagar.mutate(r.id)} aria-label={`Apagar /${r.atalho}`} className="rounded p-1 text-muted hover:text-vermelho">
+                <button type="button" onClick={async () => (await confirmar(`Apagar a resposta /${r.atalho}?`, { confirmar: "Apagar", perigo: true })) && apagar.mutate(r.id)} aria-label={`Apagar /${r.atalho}`} className="rounded p-1 text-muted hover:text-vermelho">
                   <Trash2 size={15} />
                 </button>
               </>
