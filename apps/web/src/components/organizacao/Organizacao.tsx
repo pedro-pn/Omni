@@ -20,6 +20,7 @@ import {
   type Organizacao,
   type TipoOrganizado,
 } from "../../lib/organizacao-fns.ts";
+import { FaixaRolavel } from "../comum/FaixaRolavel.tsx";
 
 /**
  * Abas pessoais das listas de Missões e Conversas (0059): Todas, as pastas da pessoa
@@ -125,12 +126,12 @@ export function AbasOrganizacao({
   return (
     <div className="border-b border-linha">
       <div className="flex items-center gap-1 pr-2">
-        <div
+        <FaixaRolavel
           role="tablist"
-          aria-label={
-            tipo === "missao" ? "Pastas das missões" : "Pastas das conversas"
-          }
-          className="flex min-w-0 flex-1 gap-1.5 overflow-x-auto py-2 pl-4 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+          rotulo={tipo === "missao" ? "Pastas das missões" : "Pastas das conversas"}
+          ativa={aba}
+          className="flex-1"
+          classeFaixa="gap-1.5 py-2 pl-4 pr-2"
         >
           <button
             type="button"
@@ -170,7 +171,7 @@ export function AbasOrganizacao({
               <Archive size={13} aria-hidden /> Arquivadas
             </button>
           )}
-        </div>
+        </FaixaRolavel>
         <button
           type="button"
           onClick={() => setNova(true)}
