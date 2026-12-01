@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { fotoDoMeuPerfil, meuPerfilWhatsApp, minhaPrivacidade, mudarPrivacidade, salvarMeuPerfil, salvarPerfilComercial } from "../../lib/perfil-whatsapp-fns.ts";
 import { Carregando } from "../comum/Carregando.tsx";
 import { Catalogo, RespostasRapidas } from "../conversas/Comercial.tsx";
+import { avisar, confirmar } from "../comum/Confirmacao.tsx";
 
 /**
  * Meu perfil no WhatsApp, como no WhatsApp Web (30/11/2026): foto, nome e recado; na conta
@@ -96,7 +97,7 @@ export function PerfilWhatsApp() {
         </div>
         <div className="space-y-1 text-sm">
           {p.real && p.foto && (
-            <button type="button" onClick={() => window.confirm("Tirar a sua foto do WhatsApp?") && foto.mutate(null)} className="flex items-center gap-1 text-vermelho">
+            <button type="button" onClick={async () => (await confirmar("Tirar a sua foto do WhatsApp?", { confirmar: "Tirar a foto", perigo: true })) && foto.mutate(null)} className="flex items-center gap-1 text-vermelho">
               <Trash2 size={14} aria-hidden /> Tirar a foto
             </button>
           )}

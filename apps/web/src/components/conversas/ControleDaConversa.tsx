@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 
 import type { ConversaResumo } from "../../lib/conversas-fns.ts";
 import { bloquearContato, mudarTemporarias, silenciarConversa } from "../../lib/whatsapp-acoes-fns.ts";
+import { avisar, confirmar } from "../comum/Confirmacao.tsx";
 
 /**
  * Controle da conversa como no WhatsApp Web (30/11/2026): silenciar (8 horas, 1 semana, sempre),
@@ -171,7 +172,10 @@ export function ControleNosDados({ conversa }: { conversa: ConversaResumo }) {
         <button
           type="button"
           disabled={bloquear.isPending}
-          onClick={() => (conversa.bloqueada || window.confirm(`Bloquear ${conversa.nome}? Contatos bloqueados não podem ligar nem mandar mensagens para você.`)) && bloquear.mutate(!conversa.bloqueada)}
+          onClick={async () =>
+            (conversa.bloqueada || (await confirmar(`Bloquear ${conversa.nome}?`, { detalhe: "Contatos bloqueados não podem ligar nem mandar mensagens para você.", confirmar: "Bloquear", perigo: true }))) &&
+            bloquear.mutate(!conversa.bloqueada)
+          }
           className={`${linha} ${conversa.bloqueada ? "" : "text-vermelho"}`}
         >
           <Ban size={18} aria-hidden /> {conversa.bloqueada ? `Desbloquear ${conversa.nome}` : `Bloquear ${conversa.nome}`}

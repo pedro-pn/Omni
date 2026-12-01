@@ -4,6 +4,7 @@ import { useRef, useState } from "react";
 
 import { anexosDaTarefa } from "../../lib/tarefas-fns.ts";
 import { ImagemComPrevia } from "../comum/ImagemComPrevia.tsx";
+import { confirmar } from "../comum/Confirmacao.tsx";
 
 /** Anexos da tarefa (0077): imagem em miniatura com prévia, o resto em cartão; anexar pelo clipe ou arrastando. */
 
@@ -94,7 +95,7 @@ export function AnexosDaTarefa({ tarefaId }: { tarefaId: string }) {
                 {a.meu && (
                   <button
                     type="button"
-                    onClick={() => confirm(`Apagar o anexo "${a.nome}"?`) && apagar.mutate(a.id)}
+                    onClick={async () => (await confirmar(`Apagar o anexo "${a.nome}"?`, { confirmar: "Apagar", perigo: true })) && apagar.mutate(a.id)}
                     aria-label={`Apagar ${a.nome}`}
                     title="Apagar"
                     className="mt-1 rounded p-1 text-muted hover:bg-superficie-2 hover:text-vermelho"

@@ -6,6 +6,7 @@ import { apagarFigurinha, enviarFigurinha, guardarFigurinha, minhasFigurinhas } 
 import { buscarGifs, enviarGif } from "../../lib/gifs-fns.ts";
 import { ouvirAtalho } from "../../lib/whatsapp-tela.ts";
 import { Carregando } from "../comum/Carregando.tsx";
+import { confirmar } from "../comum/Confirmacao.tsx";
 
 /**
  * Figurinhas na caixa de escrever, como no WhatsApp Web (30/11/2026): as minhas (criadas de uma
@@ -200,7 +201,7 @@ export function BotaoFigurinhas({ chatId, comAtalho = false }: { chatId: string;
                     </button>
                     <button
                       type="button"
-                      onClick={() => window.confirm("Apagar esta figurinha das suas?") && apagar.mutate(f.id)}
+                      onClick={async () => (await confirmar("Apagar esta figurinha das suas?", { confirmar: "Apagar", perigo: true })) && apagar.mutate(f.id)}
                       aria-label="Apagar esta figurinha"
                       className="absolute right-0 top-0 hidden rounded-full bg-superficie p-0.5 shadow group-hover:block"
                     >

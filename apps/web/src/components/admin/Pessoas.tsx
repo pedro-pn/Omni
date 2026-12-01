@@ -6,6 +6,7 @@ import { criarAcessoInterno, definirAtivo, definirPerfis, listPessoas, novoLinkD
 import { definirPermissaoGravacao } from "../../lib/whatsapp-fns.ts";
 import { Aviso, mensagemDeErro } from "./ui.tsx";
 import { Carregando } from "../comum/Carregando.tsx";
+import { confirmar } from "../comum/Confirmacao.tsx";
 
 const ultimoAcesso = (iso: string | null) =>
   iso
@@ -154,7 +155,7 @@ export function Pessoas({ meuId, souAdmin }: { meuId: string; souAdmin: boolean 
               <button
                 type="button"
                 disabled={redefinir.isPending || !p.active}
-                onClick={() => confirm(`Gerar um link novo para ${p.displayName} criar a senha? A senha atual deixa de valer e as sessões abertas saem.`) && redefinir.mutate(p)}
+                onClick={async () => (await confirmar(`Gerar um link novo para ${p.displayName} criar a senha? A senha atual deixa de valer e as sessões abertas saem.`, { confirmar: "Gerar link" })) && redefinir.mutate(p)}
                 className="mt-3 rounded-md border border-linha px-3 py-1.5 text-sm font-medium hover:bg-superficie-2 disabled:opacity-60"
               >
                 Gerar link de senha

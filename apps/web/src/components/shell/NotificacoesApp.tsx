@@ -6,6 +6,7 @@ import { criarAgenda, desativarAgenda, statusAgenda } from "../../lib/agenda-fns
 import { areasSeguras, iconeComBarraAntiga } from "../../lib/tela-iphone.ts";
 import { configPush, desinscreverAparelho, inscreverAparelho, preferenciasEmail, salvarPreferenciasEmail, salvarPreferenciasPush, testarNotificacao, type PreferenciasEmail } from "../../lib/push-fns.ts";
 import { escolhasDoAparelho, guardarEscolhas, ouvirSom, SITUACOES, SONS, sonsDaSituacao, type EscolhaDeSom, type Escolhas, type Situacao } from "../../lib/som.ts";
+import { avisar, confirmar } from "../comum/Confirmacao.tsx";
 
 /**
  * App instalável (PWA) e notificações no aparelho (Web Push). O service worker
@@ -356,10 +357,10 @@ function AgendaPorLink() {
             {a.ultimoAcesso ? `Último acesso: ${new Date(a.ultimoAcesso).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })}.` : "Ainda não foi aberto."}
           </p>
           <div className="flex flex-wrap gap-3 text-xs">
-            <button type="button" disabled={ocupado} onClick={() => confirm("Trocar o link? O atual para de funcionar e será preciso assinar de novo.") && criar.mutate(true)} className="text-floresta-texto underline">
+            <button type="button" disabled={ocupado} onClick={async () => (await confirmar("Trocar o link? O atual para de funcionar e será preciso assinar de novo.", { confirmar: "Trocar o link" })) && criar.mutate(true)} className="text-floresta-texto underline">
               Trocar link
             </button>
-            <button type="button" disabled={ocupado} onClick={() => confirm("Desativar a agenda por link? As agendas que assinaram param de atualizar.") && desativar.mutate()} className="text-vermelho underline">
+            <button type="button" disabled={ocupado} onClick={async () => (await confirmar("Desativar a agenda por link? As agendas que assinaram param de atualizar.", { confirmar: "Desativar", perigo: true })) && desativar.mutate()} className="text-vermelho underline">
               Desativar
             </button>
           </div>

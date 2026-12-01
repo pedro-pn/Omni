@@ -21,6 +21,7 @@ import {
   type TipoOrganizado,
 } from "../../lib/organizacao-fns.ts";
 import { FaixaRolavel } from "../comum/FaixaRolavel.tsx";
+import { confirmar } from "../comum/Confirmacao.tsx";
 
 /**
  * Abas pessoais das listas de Missões e Conversas (0059): Todas, as pastas da pessoa
@@ -302,10 +303,8 @@ function EditarPasta({
       </button>
       <button
         type="button"
-        onClick={() =>
-          confirm(
-            `Apagar a pasta "${pasta.nome}"? O que está nela volta para Todas.`,
-          ) && apagar.mutate()
+        onClick={async () =>
+          (await confirmar(`Apagar a pasta "${pasta.nome}"?`, { detalhe: "O que está nela volta para Todas.", confirmar: "Apagar pasta", perigo: true })) && apagar.mutate()
         }
         className="flex items-center gap-1 hover:text-vermelho"
       >

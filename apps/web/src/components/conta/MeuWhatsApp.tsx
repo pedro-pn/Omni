@@ -22,6 +22,7 @@ import {
 } from "../admin/ui.tsx";
 import { apagarHistoricoDoAparelho, sincronizarHistorico, useProgressoDoHistorico } from "../../lib/whatsapp-aparelho.ts";
 import { Carregando } from "../comum/Carregando.tsx";
+import { confirmar } from "../comum/Confirmacao.tsx";
 
 const STATUS: Record<NumeroWhatsApp["status"], { texto: string; cor: string }> =
   {
@@ -164,10 +165,12 @@ function CartaoNumero({
     <button
       type="button"
       disabled={ocupado}
-      onClick={() =>
-        confirm(
-          "Remover o seu WhatsApp do Omni? As mensagens novas param de chegar; as conversas já recebidas continuam guardadas. O histórico baixado neste aparelho é apagado. Para voltar, conecte de novo.",
-        ) &&
+      onClick={async () =>
+        (await confirmar("Remover o seu WhatsApp do Omni?", {
+          detalhe: "As mensagens novas param de chegar; as conversas já recebidas continuam guardadas. O histórico baixado neste aparelho é apagado. Para voltar, conecte de novo.",
+          confirmar: "Remover",
+          perigo: true,
+        })) &&
         acao(async () => {
           const r = await removerNumero({ data: { id: n.id } });
           await apagarHistoricoDoAparelho();
@@ -246,10 +249,9 @@ function CartaoNumero({
               <button
                 type="button"
                 disabled={ocupado}
-                onClick={() =>
-                  confirm(
-                    "Desconectar o seu WhatsApp do Omni? Para voltar, será preciso ler o QR code de novo.",
-                  ) && acao(() => desconectarNumero({ data: { id: n.id } }))
+                onClick={async () =>
+                  (await confirmar("Desconectar o seu WhatsApp do Omni?", { detalhe: "Para voltar, será preciso ler o QR code de novo.", confirmar: "Desconectar", perigo: true })) &&
+                  acao(() => desconectarNumero({ data: { id: n.id } }))
                 }
                 className={botaoSecundario}
               >

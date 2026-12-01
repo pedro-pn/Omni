@@ -38,6 +38,7 @@ import {
   salvarContatoWhatsApp,
 } from "../../lib/whatsapp-acoes-fns.ts";
 import { EscolherConversas } from "./EscolherConversas.tsx";
+import { confirmar } from "../comum/Confirmacao.tsx";
 
 /**
  * Ações nas mensagens do WhatsApp, como no WhatsApp Web: o menu de cada mensagem (seta ao passar
@@ -228,14 +229,14 @@ export function MenuDaMensagem({ m, children }: { m: MensagemWhatsApp; children:
       ? { rotulo: "Adicionar contato", icone: UserPlus, fazer: () => setContato(true) }
       : null,
     responde && m.deMim && m.tipo === "texto" && !m.apagada && recente < 15 * 60_000 ? { rotulo: "Editar", icone: Pencil, fazer: () => a.editar(m) } : null,
-    { rotulo: "Apagar para mim", icone: Trash2, perigo: true, fazer: () => confirm("Apagar esta mensagem só para você?") && acao.mutate(() => apagarMensagem({ data: { chatId: c.id, waId, deMim: m.deMim, autorId: m.autorId ?? null, paraTodos: false } })) },
+    { rotulo: "Apagar para mim", icone: Trash2, perigo: true, fazer: async () => (await confirmar("Apagar esta mensagem só para você?", { confirmar: "Apagar", perigo: true })) && acao.mutate(() => apagarMensagem({ data: { chatId: c.id, waId, deMim: m.deMim, autorId: m.autorId ?? null, paraTodos: false } })) },
     responde && m.deMim && !m.apagada && recente < 2 * 24 * 3600_000
       ? {
           rotulo: "Apagar para todos",
           icone: Ban,
           perigo: true,
-          fazer: () =>
-            confirm("Apagar esta mensagem para todos na conversa?") &&
+          fazer: async () =>
+            (await confirmar("Apagar esta mensagem para todos na conversa?", { confirmar: "Apagar para todos", perigo: true })) &&
             acao.mutate(() => apagarMensagem({ data: { chatId: c.id, waId, deMim: true, autorId: null, paraTodos: true, em: m.em } })),
         }
       : null,
@@ -384,8 +385,8 @@ export function BarraDeSelecao({ fechar }: { fechar: () => void }) {
       <button
         type="button"
         disabled={!ms.length}
-        onClick={() =>
-          confirm(`Apagar ${ms.length} ${ms.length === 1 ? "mensagem" : "mensagens"} só para você?`) &&
+        onClick={async () =>
+          (await confirmar(`Apagar ${ms.length} ${ms.length === 1 ? "mensagem" : "mensagens"} só para você?`, { confirmar: "Apagar", perigo: true })) &&
           acao.mutate(() => Promise.all(ms.map((m) => apagarMensagem({ data: { chatId: c.id, waId: m.waId!, deMim: m.deMim, autorId: m.autorId ?? null, paraTodos: false } }))))
         }
         className={`${botao} text-vermelho`}
