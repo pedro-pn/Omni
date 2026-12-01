@@ -12,8 +12,8 @@ export type Correspondente = {
 };
 
 /**
- * Caixa única: com quem a pessoa trocou e-mails nos últimos `dias` (recebidos: remetente;
- * enviados: destinatários). Lê o resumo por correspondente (mail_correspondents, 0073),
+ * Caixa única: quem mandou e-mail para a pessoa nos últimos `dias` (só recebidos, com ela no Para:
+ * 0092 e 0102 — os Enviados não entram). Lê o resumo por correspondente (mail_correspondents, 0073),
  * mantido por gatilho a cada cabeçalho que entra, muda ou sai; só o dono lê (RLS).
  * Também usado pelo teste de carga.
  */

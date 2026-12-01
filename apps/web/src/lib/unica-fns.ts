@@ -31,7 +31,7 @@ async function pessoa(): Promise<string> {
 }
 
 
-/** Endereços com quem a pessoa trocou e-mails nos últimos 90 dias (recebidos: remetente; enviados: destinatários). */
+/** Quem mandou e-mail para a pessoa nos últimos 90 dias (só recebidos; os Enviados não entram, 0102). */
 export const correspondentesDeEmail = createServerFn({ method: "GET" }).handler(async (): Promise<Correspondente[]> => {
   const personId = await pessoa();
   // Sem o módulo de e-mail, a caixa única mostra só o WhatsApp.
