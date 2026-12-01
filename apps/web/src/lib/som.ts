@@ -52,12 +52,22 @@ export const SONS: Array<{ id: IdDoSom; nome: string; descricao: string; familia
   { id: "discreto", nome: "Discreto", descricao: "Um clique baixinho", familia: "Sintéticos" },
 ];
 
-/** As situações e o som de cada uma até a pessoa escolher. */
-export const SITUACOES: Array<{ id: Situacao; nome: string; padrao: IdDoSom }> = [
+/**
+ * As situações: o som principal (o padrão de todo mundo) e as opções que cada pessoa pode escolher
+ * em Notificações e app (curadoria feita nas prévias). Sem `opcoes`, todos os sons valem.
+ */
+export const SITUACOES: Array<{ id: Situacao; nome: string; padrao: IdDoSom; opcoes?: IdDoSom[] }> = [
   { id: "whatsapp", nome: "WhatsApp", padrao: "duplo" },
   { id: "email", nome: "E-mail", padrao: "gota" },
   { id: "aviso", nome: "Avisos do sino", padrao: "marimba" },
 ];
+
+/** Os sons que a pessoa pode escolher nesta situação: o principal primeiro e as opções. */
+export function sonsDaSituacao(s: Situacao): IdDoSom[] {
+  const sit = SITUACOES.find((x) => x.id === s)!;
+  if (!sit.opcoes) return SONS.map((x) => x.id);
+  return [sit.padrao, ...sit.opcoes.filter((id) => id !== sit.padrao)];
+}
 
 const CHAVE = "omni-som";
 const CHAVE_ULTIMO = "omni-som-em";
@@ -65,16 +75,18 @@ const CHAVE_ULTIMO = "omni-som-em";
 const INTERVALO_MINIMO_MS = 1500;
 
 const valida = (v: unknown): EscolhaDeSom | null => (v === "nenhum" || SONS.some((s) => s.id === v) ? (v as EscolhaDeSom) : null);
+// Fora das opções da situação (a curadoria mudou), volta ao principal.
+const naSituacao = (s: Situacao, v: EscolhaDeSom | null): EscolhaDeSom | null => (v === "nenhum" || (v && sonsDaSituacao(s).includes(v)) ? v : null);
 
 /** As escolhas guardadas (JSON por situação; a de antes, um som só, vale para as três), com o padrão no que faltar. */
 export function lerEscolhas(valor: string | null): Escolhas {
   const r = Object.fromEntries(SITUACOES.map((s) => [s.id, s.padrao])) as Escolhas;
   if (!valor) return r;
   const antiga = valida(valor);
-  if (antiga) return Object.fromEntries(SITUACOES.map((s) => [s.id, antiga])) as Escolhas;
+  if (antiga) return Object.fromEntries(SITUACOES.map((s) => [s.id, naSituacao(s.id, antiga) ?? s.padrao])) as Escolhas;
   try {
     const obj = JSON.parse(valor) as Record<string, unknown>;
-    for (const s of SITUACOES) r[s.id] = valida(obj?.[s.id]) ?? s.padrao;
+    for (const s of SITUACOES) r[s.id] = naSituacao(s.id, valida(obj?.[s.id])) ?? s.padrao;
   } catch {
     // guardado estragado: fica o padrão
   }

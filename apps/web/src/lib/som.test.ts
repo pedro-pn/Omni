@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { lerEscolhas, SITUACOES, SONS } from "./som.ts";
+import { lerEscolhas, SITUACOES, SONS, sonsDaSituacao } from "./som.ts";
 
 const padrao = Object.fromEntries(SITUACOES.map((s) => [s.id, s.padrao]));
 
@@ -20,5 +20,13 @@ describe("som de notificação", () => {
     for (const s of SITUACOES) expect(SONS.map((x) => x.id)).toContain(s.padrao);
     expect(new Set(SONS.map((s) => s.id)).size).toBe(SONS.length);
     expect(SONS.every((s) => s.nome && s.descricao)).toBe(true);
+  });
+  it("cada situação oferece o principal primeiro e as opções (sem curadoria, todos)", () => {
+    for (const s of SITUACOES) {
+      const lista = sonsDaSituacao(s.id);
+      expect(lista[0] === s.padrao || !s.opcoes).toBe(true);
+      expect(lista).toContain(s.padrao);
+      expect(new Set(lista).size).toBe(lista.length);
+    }
   });
 });

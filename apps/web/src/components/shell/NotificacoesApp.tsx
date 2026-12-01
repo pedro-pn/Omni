@@ -5,7 +5,7 @@ import { Fragment, useEffect, useState } from "react";
 import { criarAgenda, desativarAgenda, statusAgenda } from "../../lib/agenda-fns.ts";
 import { areasSeguras, iconeComBarraAntiga } from "../../lib/tela-iphone.ts";
 import { configPush, desinscreverAparelho, inscreverAparelho, preferenciasEmail, salvarPreferenciasEmail, salvarPreferenciasPush, testarNotificacao, type PreferenciasEmail } from "../../lib/push-fns.ts";
-import { escolhasDoAparelho, FAMILIAS, guardarEscolhas, ouvirSom, SITUACOES, SONS, type EscolhaDeSom, type Escolhas, type Situacao } from "../../lib/som.ts";
+import { escolhasDoAparelho, FAMILIAS, guardarEscolhas, ouvirSom, SITUACOES, SONS, sonsDaSituacao, type EscolhaDeSom, type Escolhas, type Situacao } from "../../lib/som.ts";
 
 /**
  * App instalável (PWA) e notificações no aparelho (Web Push). O service worker
@@ -238,15 +238,22 @@ function SomNoOmni() {
                 onChange={(e) => escolher(s.id, e.target.value as EscolhaDeSom)}
                 className="min-w-0 flex-1 rounded-md border border-linha bg-superficie-2 px-2 py-1.5"
               >
-                {FAMILIAS.map((f) => (
-                  <optgroup key={f} label={f}>
-                    {SONS.filter((x) => x.familia === f).map((x) => (
-                      <option key={x.id} value={x.id}>
-                        {x.nome}
+                {s.opcoes
+                  ? sonsDaSituacao(s.id).map((id) => (
+                      <option key={id} value={id}>
+                        {SONS.find((x) => x.id === id)!.nome}
+                        {id === s.padrao ? " (padrão)" : ""}
                       </option>
+                    ))
+                  : FAMILIAS.map((f) => (
+                      <optgroup key={f} label={f}>
+                        {SONS.filter((x) => x.familia === f).map((x) => (
+                          <option key={x.id} value={x.id}>
+                            {x.nome}
+                          </option>
+                        ))}
+                      </optgroup>
                     ))}
-                  </optgroup>
-                ))}
                 <option value="nenhum">Sem som</option>
               </select>
               <button
