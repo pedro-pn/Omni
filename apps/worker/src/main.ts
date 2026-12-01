@@ -45,6 +45,7 @@ import { aplicarRetencao } from "./operacao/retencao.ts";
 import { registrarSaude } from "./operacao/saude.ts";
 import { avisarErros, conferirOperacao, registrarErroDoWorker } from "./operacao/erros.ts";
 import { conferidorDoTeto, openAiComTeto } from "./operacao/teto-ia.ts";
+import { ehFalhaPassageira, FALHAS_PASSAGEIRAS_PARA_AVISAR } from "@omni/core";
 
 /**
  * Worker do Omni. Filas pg-boss com política `exclusive` (nunca duas execuções
@@ -127,6 +128,9 @@ async function liberarOrfas(nome: string): Promise<number> {
   return rows.length;
 }
 
+// Falhas passageiras seguidas por job (502 do filtroAPP, rede, tempo esgotado): só viram erro do
+// sistema se repetirem; a contagem zera quando o job passa.
+const passageiras = new Map<string, number>();
 async function tarefa(nome: string, cron: string, fn: () => Promise<object>, iniciarAgora = true) {
   await boss.createQueue(nome, { policy: "exclusive", retryLimit: 2, retryDelay: 60, expireInSeconds: 15 * 60 });
   const orfas = await liberarOrfas(nome);
@@ -134,9 +138,15 @@ async function tarefa(nome: string, cron: string, fn: () => Promise<object>, ini
   await boss.work(nome, async () => {
     try {
       log(nome, await fn());
+      passageiras.delete(nome);
     } catch (error) {
       // Erro do sistema (E09): fica registrado e avisa quem administra; o pg-boss tenta de novo.
-      await registrarErroDoWorker(db, error, nome);
+      if (ehFalhaPassageira(error)) {
+        const vezes = (passageiras.get(nome) ?? 0) + 1;
+        passageiras.set(nome, vezes);
+        if (vezes >= FALHAS_PASSAGEIRAS_PARA_AVISAR) await registrarErroDoWorker(db, error, nome);
+        else log(nome, { falhaPassageira: vezes, motivo: String((error as Error)?.message ?? error).slice(0, 160) });
+      } else await registrarErroDoWorker(db, error, nome);
       throw error;
     }
   });

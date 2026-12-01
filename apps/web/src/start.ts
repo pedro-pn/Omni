@@ -1,6 +1,7 @@
 import { isNotFound, isRedirect } from "@tanstack/react-router";
 import { createMiddleware, createStart } from "@tanstack/react-start";
 import { getRequest, setResponseHeader, setResponseStatus } from "@tanstack/react-start/server";
+import { ehDesistenciaDoCliente, ehErroDeValidacao } from "@omni/core";
 import { ZodError } from "zod";
 
 import { ErroParaTela } from "./lib/erros.ts";
@@ -29,10 +30,15 @@ const errosSeguros = createMiddleware({ type: "function" }).server(async ({ next
     return r;
   } catch (error) {
     // Tempo por função (E19): só o erro inesperado conta como erro.
-    const esperado = error instanceof ErroParaTela || isRedirect(error) || isNotFound(error) || error instanceof ZodError;
+    // Validação também pelo formato: o instanceof falha quando o erro vem de outra cópia do Zod.
+    const validacao = error instanceof ZodError || ehErroDeValidacao(error);
+    // Quem pediu desistiu (trocou de tela, fechou a aba): não é falha do Omni.
+    const desistiu = ehDesistenciaDoCliente(error, getRequest()?.signal?.aborted ?? false);
+    const esperado = error instanceof ErroParaTela || isRedirect(error) || isNotFound(error) || validacao || desistiu;
     medirFuncao(serverFnMeta?.name, performance.now() - inicio, !esperado);
     if (error instanceof ErroParaTela || isRedirect(error) || isNotFound(error)) throw error;
-    if (error instanceof ZodError) throw new ErroParaTela(error.issues[0]?.message ?? "Confira os dados e tente de novo.");
+    if (validacao) throw new ErroParaTela((error as ZodError).issues[0]?.message ?? "Confira os dados e tente de novo.");
+    if (desistiu) throw new ErroParaTela("A requisição foi interrompida.");
     const causa = (error as { cause?: { message?: string; code?: string } }).cause;
     console.error("[servidor] erro inesperado:", causa?.code ?? "", causa?.message ?? (error as Error)?.name ?? "erro");
     // Erro do sistema (E09): registrado já limpo, com a função e o arquivo; o worker avisa quem administra.

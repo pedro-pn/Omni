@@ -420,6 +420,24 @@ describe.skipIf(!available)("eventos e relatórios do filtroAPP", () => {
     expect(chamadas).toEqual(["missoes", "relatorios:true"]);
   });
 
+  it("cursor que o filtroAPP não reconhece (400 INVALID_CURSOR): mesmo tratamento do vencido", async () => {
+    const db = createWorkerDb(worker);
+    const chamadas: string[] = [];
+    const r = await processarEventos(
+      db,
+      { listEventos: async () => { throw new FiltroAppError("400", 400, "INVALID_CURSOR"); } },
+      { missoes: async () => chamadas.push("missoes"), relatorios: async (o) => chamadas.push(`relatorios:${o?.forcarCompleta}`) },
+    );
+    expect(r.reiniciado).toBe(true);
+    expect(chamadas).toEqual(["missoes", "relatorios:true"]);
+    const [estado] = await db.select().from(schema.syncState).where(eq(schema.syncState.resource, "eventos"));
+    expect(estado?.cursor).toBeNull();
+    // Outro 400 continua sendo erro.
+    await expect(
+      processarEventos(db, { listEventos: async () => { throw new FiltroAppError("400", 400, "VALIDATION_ERROR"); } }, { missoes: async () => 0, relatorios: async () => 0 }),
+    ).rejects.toThrow();
+  });
+
   it("sincroniza relatórios ligados às missões e ignora projeto desconhecido", async () => {
     const db = createWorkerDb(worker);
     const relatorio = (id: string, projectId: string, status: Relatorio["status"]): Relatorio => ({

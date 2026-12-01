@@ -51,10 +51,13 @@ export function linksDoTexto(texto: string | null | undefined): Array<{ texto: s
   return pedacosDeLinks(texto).flatMap((p) => (p.href && !vistos.has(p.href) && vistos.add(p.href) ? [{ texto: p.texto, href: p.href }] : []));
 }
 
-/** Primeiro link do texto (para a prévia), só http(s) e com endereço válido. */
+/** Até onde o servidor busca a prévia (previaDeLink): link maior fica sem prévia. */
+export const MAX_LINK_PREVIA = 2000;
+
+/** Primeiro link do texto (para a prévia), só http(s), com endereço válido e dentro do limite. */
 export function primeiroLink(texto: string | null): string | null {
   const l = linksDoTexto(texto)[0];
-  if (!l) return null;
+  if (!l || l.href.length > MAX_LINK_PREVIA) return null;
   try {
     const u = new URL(l.href);
     return u.protocol === "http:" || u.protocol === "https:" ? u.toString() : null;
