@@ -206,7 +206,7 @@ export function SetaParaBaixo({ visivel, naoLidas, onClick }: { visivel: boolean
         onClick={onClick}
         aria-label={`Faltam ${naoLidas} ${naoLidas === 1 ? "mensagem não lida" : "mensagens não lidas"}: ir para a próxima`}
         title="Ir para a próxima não lida"
-        className="absolute bottom-3 right-4 z-10 flex items-center gap-1 rounded-full bg-floresta py-1.5 pl-3 pr-2 text-xs font-semibold text-white shadow-lg hover:opacity-90"
+        className="absolute bottom-3 right-4 z-10 flex items-center gap-1 rounded-full bg-contador py-1.5 pl-3 pr-2 text-xs font-semibold text-contador-texto shadow-lg hover:opacity-90"
       >
         <span aria-live="polite">
           {naoLidas > 99 ? "99+" : naoLidas} {naoLidas === 1 ? "não lida" : "não lidas"}

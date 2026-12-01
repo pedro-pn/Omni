@@ -25,6 +25,9 @@
   --linha: #dcdcdc;
   --ink: #1b211d;
   --muted: #5f6661;
+  /* Contador de não lidas (bolinha ao lado da conversa): verde vivo, destacado nos dois temas. */
+  --contador: #1a7f45;
+  --contador-texto: #ffffff;
   /* Plano de fundo das conversas (0061): cores da lista, com versão escura. */
   --fundo-areia: #efe7dc;
   --fundo-menta: #dcefe3;
@@ -50,6 +53,8 @@
     --linha: #2c332e;
     --ink: #e8e8e8;
     --muted: #a0a7a2;
+    --contador: #4cc47a;
+    --contador-texto: #0f1210;
     --fundo-areia: #26221c;
     --fundo-menta: #17271d;
     --fundo-ceu: #16222e;
@@ -74,6 +79,8 @@
   --linha: #2c332e;
   --ink: #e8e8e8;
   --muted: #a0a7a2;
+  --contador: #4cc47a;
+  --contador-texto: #0f1210;
   --fundo-areia: #26221c;
   --fundo-menta: #17271d;
   --fundo-ceu: #16222e;
@@ -93,6 +100,8 @@
   --color-floresta-escura: var(--floresta-escura);
   --color-floresta-clara: var(--floresta-clara);
   --color-floresta-texto: var(--floresta-texto);
+  --color-contador: var(--contador);
+  --color-contador-texto: var(--contador-texto);
   --color-azul: var(--azul);
   --color-vermelho: var(--vermelho);
   --color-lilas: var(--lilas);

@@ -195,7 +195,7 @@ export function MissionList({
                               {tituloMissao(m.code, m.clientName)}
                             </span>
                             {grupo?.ultimaEm && (
-                              <span className={`shrink-0 text-xs ${naoLidasGrupo ? "font-semibold text-floresta-texto" : "text-muted"}`}>
+                              <span className={`shrink-0 text-xs ${naoLidasGrupo ? "font-semibold text-contador" : "text-muted"}`}>
                                 {quandoCurto(grupo.ultimaEm)}
                               </span>
                             )}
@@ -226,7 +226,7 @@ export function MissionList({
                               {naoLidasGrupo > 0 && (
                                 <span
                                   title="Mensagens novas no grupo do WhatsApp"
-                                  className="min-w-5 rounded-full bg-floresta px-1.5 text-center text-xs font-semibold leading-5 text-white"
+                                  className="min-w-5 rounded-full bg-contador px-1.5 text-center text-xs font-semibold leading-5 text-contador-texto"
                                 >
                                   {naoLidasGrupo > 99 ? "99+" : naoLidasGrupo}
                                 </span>
@@ -234,7 +234,7 @@ export function MissionList({
                               {(naoLidas[m.id]?.interno ?? 0) > 0 && (
                                 <span
                                   title="Mensagens novas no Interno"
-                                  className="flex items-center gap-0.5 rounded-full bg-lilas px-1.5 text-xs font-semibold text-white"
+                                  className="flex items-center gap-0.5 rounded-full bg-lilas px-1.5 text-xs font-semibold text-black"
                                 >
                                   <Lock size={11} aria-hidden />{" "}
                                   {naoLidas[m.id]!.interno}
@@ -243,7 +243,7 @@ export function MissionList({
                               {(naoLidas[m.id]?.gerencial ?? 0) > 0 && (
                                 <span
                                   title="Mensagens novas no Gerencial"
-                                  className="flex items-center gap-0.5 rounded-full bg-azul px-1.5 text-xs font-semibold text-white"
+                                  className="flex items-center gap-0.5 rounded-full bg-azul px-1.5 text-xs font-semibold text-contador-texto"
                                 >
                                   <Shield size={11} aria-hidden />{" "}
                                   {naoLidas[m.id]!.gerencial}
@@ -503,7 +503,7 @@ function PosCampoBloco({ missionId }: { missionId: string }) {
 function Badge({ n }: { n: number }) {
   if (!n) return null;
   return (
-    <span className="ml-1.5 rounded-full bg-floresta px-1.5 text-xs font-semibold text-white">
+    <span className="ml-1.5 rounded-full bg-contador px-1.5 text-xs font-semibold text-contador-texto">
       {n}
     </span>
   );
