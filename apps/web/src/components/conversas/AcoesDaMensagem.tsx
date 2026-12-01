@@ -266,6 +266,27 @@ export function MenuDaMensagem({ m, children }: { m: MensagemWhatsApp; children:
       >
         <ChevronDown size={16} aria-hidden />
       </button>
+      {/* Reagir ao lado do balão ao passar o mouse, como no WhatsApp Web: à direita da recebida, à
+          esquerda da minha (encostada na borda). A faixa transparente cobre o espaço até o botão,
+          para ele não sumir no caminho do mouse. */}
+      {responde && !m.apagada && (
+        <span className={`absolute inset-y-0 hidden items-center group-hover/msg:flex has-[:focus-visible]:flex ${m.deMim ? "right-full pr-1.5" : "left-full pl-1.5"}`}>
+          <button
+            type="button"
+            aria-label="Reagir"
+            title="Reagir"
+            onClick={(e) => {
+              e.stopPropagation();
+              const r = e.currentTarget.getBoundingClientRect();
+              setEmojis(true);
+              abrir(m.deMim ? r.right - 240 : r.left, r.bottom + 6);
+            }}
+            className="flex size-7 items-center justify-center rounded-full bg-superficie text-muted shadow-sm ring-1 ring-linha hover:text-ink focus-visible:flex"
+          >
+            <SmilePlus size={16} aria-hidden />
+          </button>
+        </span>
+      )}
       {pos &&
         createPortal(
           <div role="menu" onClick={(e) => e.stopPropagation()} className="fixed z-50 w-60 rounded-md border border-linha bg-superficie py-1 text-sm shadow-xl" style={{ left: pos.x, top: pos.y }}>
