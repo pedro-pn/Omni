@@ -169,12 +169,23 @@ export function AppShell({ me }: { me: Me }) {
   // Resposta enviada por uma janela avulsa de e-mail: atualiza a caixa aqui.
   useAvisosDaCaixa();
   const [view, setView] = useState<View>("tudo");
+  const viewAtual = useRef(view);
+  viewAtual.current = view;
+  /** Abre a conversa vinda de fora. Quem já está nas Conversas continua nelas; senão, o grupo de uma missão abre a missão. */
+  const abrirConversaDeFora = (id: string) => {
+    if (viewAtual.current !== "conversas") setDeFora(id);
+    setView("conversas");
+    setCentroEmail(null);
+    setConversaId(id);
+  };
   const [contatoUnico, setContatoUnico] = useState<string | null>(null);
   const [profileOpen, setProfileOpen] = useState(false);
   const [notificacoesAbertas, setNotificacoesAbertas] = useState(false);
   const [busca, setBusca] = useState("");
   const [missaoId, setMissaoId] = useState<string | null>(null);
   const [conversaId, setConversaId] = useState<string | null>(null);
+  // Conversa aberta de fora (aviso, link, ligação), à espera da lista para saber se é o grupo de uma missão.
+  const [deFora, setDeFora] = useState<string | null>(null);
   const [centroEmail, setCentroEmail] = useState<CentroEmail | null>(null);
   const qcShell = useQueryClient();
   // "" = a aba padrão da missão (o grupo do WhatsApp; sem grupo, o Resumo).
@@ -198,10 +209,8 @@ export function AppShell({ me }: { me: Me }) {
       const email = busca.get("email");
       if (tarefa && uuid.test(tarefa)) setTarefaDoAviso(tarefa.toLowerCase());
       else if (missao && uuid.test(missao)) abrirMissao(missao.toLowerCase(), busca.get("aba") ?? "");
-      else if (conversa && uuid.test(conversa)) {
-        setView("conversas");
-        setConversaId(conversa.toLowerCase());
-      } else if (email && uuid.test(email)) {
+      else if (conversa && uuid.test(conversa)) abrirConversaDeFora(conversa.toLowerCase());
+      else if (email && uuid.test(email)) {
         // Aviso de e-mail novo: abre o e-mail na aba E-mails.
         setView("emails");
         void emailDoAviso({ data: { itemId: email.toLowerCase() } }).then((r) => r && setCentroEmail({ tipo: "ler", id: r.graphId })).catch(() => undefined);
@@ -237,10 +246,7 @@ export function AppShell({ me }: { me: Me }) {
     camada.registrar({
       abrir: () => setView("chamadas"),
       fechar: () => setView("tudo"),
-      abrirConversa: (chatId) => {
-        setView("conversas");
-        setConversaId(chatId);
-      },
+      abrirConversa: (chatId) => abrirConversaDeFora(chatId),
     });
     return () => camada.registrar(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -342,9 +348,7 @@ export function AppShell({ me }: { me: Me }) {
     setContatoUnico(chave);
   }, []);
   // Escolhida na lista (ou pelos atalhos): abre a conversa ali mesmo, também a do grupo de uma missão.
-  const daLista = useRef(false);
   const selecionarConversa = useCallback((id: string) => {
-    daLista.current = true;
     setCentroEmail(null);
     setConversaId(id);
   }, []);
@@ -388,17 +392,16 @@ export function AppShell({ me }: { me: Me }) {
     setAbaMissao(aba);
     setBusca("");
   };
-  // O grupo de uma missão aberto de fora (notificação, ligação, link): abre a missão, no grupo. Tocado
-  // na lista de Conversas (que mostra tudo), abre a conversa ali mesmo.
-  const grupoAberto = view === "conversas" && conversaId && comMissoes ? conversas.data?.find((c) => c.id === conversaId)?.missoes[0] : undefined;
+  // O grupo de uma missão aberto de fora (aviso, link, ligação) por quem não está nas Conversas: abre
+  // a missão, no grupo. Nas Conversas (clicar na lista, arquivar e abrir a próxima, atalhos, a lista se
+  // atualizar), a conversa abre ali mesmo e o app nunca troca de aba sozinho (01/12/2026).
   useEffect(() => {
-    if (daLista.current) {
-      daLista.current = false;
-      return;
-    }
-    if (grupoAberto) abrirMissao(grupoAberto.id, "whatsapp");
+    if (!deFora || !conversas.data) return;
+    setDeFora(null);
+    const m = comMissoes ? conversas.data.find((c) => c.id === deFora)?.missoes[0] : undefined;
+    if (m) abrirMissao(m.id, "whatsapp");
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [grupoAberto?.id]);
+  }, [deFora, conversas.data, comMissoes]);
   const tarefasCtx = view === "tarefas" && !semAcesso ? tarefas.data : undefined;
   // No celular, a lista some quando algo está aberto no centro.
   const centroAberto =
