@@ -3,6 +3,7 @@ import { and, desc, eq, sql } from "drizzle-orm";
 import pg from "pg";
 
 import { enviarPush, type Enviador } from "./enviar.ts";
+import { trocarMencoes } from "./mencoes.ts";
 
 /**
  * Transforma os avisos que o banco já emite em notificações:
@@ -42,6 +43,11 @@ export async function aoMensagemDeCanal(db: Db, enviar: Enviador, aviso: { missi
   });
 }
 
+async function numeroDaConversa(db: Db, chatId: string): Promise<string | null> {
+  const [c] = await db.select({ n: schema.whatsappChats.numberId }).from(schema.whatsappChats).where(eq(schema.whatsappChats.id, chatId));
+  return c?.n ?? null;
+}
+
 export async function aoWhatsApp(db: Db, enviar: Enviador, aviso: { chatId: string }) {
   const [m] = await db
     .select({
@@ -60,7 +66,10 @@ export async function aoWhatsApp(db: Db, enviar: Enviador, aviso: { chatId: stri
   // Só o que acabou de chegar de outra pessoa (a importação do histórico e as minhas não avisam).
   if (!m || m.m.fromMe || m.silenciada || Date.now() - m.m.createdAt.getTime() > 120_000 || Date.now() - m.m.sentAt.getTime() > 30 * 60_000) return null;
   const pessoas = (await db.execute<{ id: string }>(sql`SELECT app.destinatarios_whatsapp(${aviso.chatId}::uuid) AS id`)).rows.map((r) => r.id);
-  const previa = m.m.body ?? (m.m.kind === "documento" && m.m.fileName ? `[arquivo] ${m.m.fileName}` : `[${m.m.kind}]`);
+  // "@<id>" das marcações vira o nome (o @lid sozinho não diz nada a quem lê).
+  const numero = m.m.body && m.m.mentions?.length ? await numeroDaConversa(db, aviso.chatId) : null;
+  const texto = m.m.body && numero ? await trocarMencoes(db, numero, aviso.chatId, m.m.body, m.m.mentions) : m.m.body;
+  const previa = texto ?? (m.m.kind === "documento" && m.m.fileName ? `[arquivo] ${m.m.fileName}` : `[${m.m.kind}]`);
   return enviarPush(db, enviar, pessoas, "whatsapp", {
     titulo: m.nome ?? (m.grupo ? "Grupo do WhatsApp" : (m.telefone ?? "WhatsApp")),
     corpo: m.grupo && m.m.authorName ? `${m.m.authorName.split(" ")[0]}: ${previa}` : previa,
