@@ -92,8 +92,8 @@ export type EmailDoContato = {
 
 /**
  * Cabeçalhos dos e-mails da própria caixa trocados com estes endereços (linha do tempo do contato):
- * só os que a pessoa mandou para mim (eu no Para) e os que eu mandei para ela (ela no Para). Cópia
- * não conta — e-mail de terceiro com os dois em cópia não é da conversa entre eles (0092).
+ * os que a pessoa mandou para mim (eu no Para ou em cópia, 0103) e os que eu mandei para ela (ela no
+ * Para). E-mail de terceiro com os dois em cópia não é da conversa entre eles (0092).
  */
 export const emailsDoContato = createServerFn({ method: "POST" })
   .validator(z.object({ enderecos: z.array(z.string().max(254)).min(1).max(20) }))
