@@ -179,6 +179,14 @@ export function MenuDaMensagem({ m, children }: { m: MensagemWhatsApp; children:
   const recente = Date.now() - Date.parse(m.em);
   const telefoneDoAutor = m.autorId?.match(/^(\d{8,15})@s\.whatsapp\.net$/)?.[1] ?? null;
   const abrir = (x: number, y: number) => setPos({ x: Math.min(x, window.innerWidth - 250), y: Math.min(y, window.innerHeight - 420) });
+  // A fileira de reações (só ela, ~48 px) abre ao lado do botão, na altura da mensagem: à direita
+  // da recebida, à esquerda da minha. O ajuste à tela usa a altura dela, não a do menu inteiro.
+  const abrirReacoes = (r: DOMRect) => {
+    const largura = 248;
+    const x = m.deMim ? r.left - 8 - largura : r.right + 8;
+    setPos({ x: Math.max(8, Math.min(x, window.innerWidth - largura - 8)), y: Math.max(8, Math.min(r.top + r.height / 2 - 24, window.innerHeight - 56)) });
+    setEmojis(true);
+  };
   const itens: Array<{ rotulo: string; icone: typeof Reply; fazer: () => void; perigo?: boolean } | null> = [
     responde && !m.apagada ? { rotulo: "Responder", icone: Reply, fazer: () => a.responder(m) } : null,
     responde && !m.apagada ? { rotulo: "Reagir", icone: SmilePlus, fazer: () => setEmojis(true) } : null,
@@ -266,22 +274,20 @@ export function MenuDaMensagem({ m, children }: { m: MensagemWhatsApp; children:
       >
         <ChevronDown size={16} aria-hidden />
       </button>
-      {/* Reagir ao lado do balão ao passar o mouse, como no WhatsApp Web: à direita da recebida, à
-          esquerda da minha (encostada na borda). A faixa transparente cobre o espaço até o botão,
-          para ele não sumir no caminho do mouse. */}
+      {/* Reagir ao lado do balão, como no WhatsApp Web: à direita da recebida, à esquerda da minha
+          (encostada na borda). Aparece com o mouse em qualquer ponto da linha da mensagem (group/linha,
+          em Conversas.tsx) — chegando perto, já está lá; invisível, não recebe clique. */}
       {responde && !m.apagada && (
-        <span className={`absolute inset-y-0 hidden items-center group-hover/msg:flex has-[:focus-visible]:flex ${m.deMim ? "right-full pr-1.5" : "left-full pl-1.5"}`}>
+        <span className={`absolute inset-y-0 flex items-center ${m.deMim ? "right-full pr-1.5" : "left-full pl-1.5"}`}>
           <button
             type="button"
             aria-label="Reagir"
             title="Reagir"
             onClick={(e) => {
               e.stopPropagation();
-              const r = e.currentTarget.getBoundingClientRect();
-              setEmojis(true);
-              abrir(m.deMim ? r.right - 240 : r.left, r.bottom + 6);
+              abrirReacoes(e.currentTarget.getBoundingClientRect());
             }}
-            className="flex size-7 items-center justify-center rounded-full bg-superficie text-muted shadow-sm ring-1 ring-linha hover:text-ink focus-visible:flex"
+            className="pointer-events-none flex size-7 items-center justify-center rounded-full bg-superficie text-muted opacity-0 shadow-sm ring-1 ring-linha transition-opacity hover:text-ink focus-visible:pointer-events-auto focus-visible:opacity-100 group-hover/linha:pointer-events-auto group-hover/linha:opacity-100 group-hover/msg:pointer-events-auto group-hover/msg:opacity-100"
           >
             <SmilePlus size={16} aria-hidden />
           </button>
