@@ -241,7 +241,7 @@ export const marcarEmailsDoContato = createServerFn({ method: "POST" })
             eq(schema.mailItems.ownerPersonId, personId),
             eq(schema.mailItems.folder, "inbox"),
             sql`${schema.mailItems.addresses} && ${lista}::text[]`,
-            // Só os que a pessoa mandou para mim (eu no Para): cópia não é da conversa (0092).
+            // Só os que a pessoa mandou para mim (eu no Para ou em cópia, 0103).
             daConversa(lista),
             data.lido ? eq(schema.mailItems.isRead, false) : sql`true`,
           ),

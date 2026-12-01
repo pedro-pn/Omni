@@ -31,7 +31,7 @@ async function pessoa(): Promise<string> {
 }
 
 
-/** Endereços com quem a pessoa trocou e-mails nos últimos 90 dias (recebidos: remetente; enviados: destinatários). */
+/** Quem mandou e-mail para a pessoa nos últimos 90 dias (só recebidos; os Enviados não entram, 0102). */
 export const correspondentesDeEmail = createServerFn({ method: "GET" }).handler(async (): Promise<Correspondente[]> => {
   const personId = await pessoa();
   // Sem o módulo de e-mail, a caixa única mostra só o WhatsApp.
@@ -92,8 +92,8 @@ export type EmailDoContato = {
 
 /**
  * Cabeçalhos dos e-mails da própria caixa trocados com estes endereços (linha do tempo do contato):
- * só os que a pessoa mandou para mim (eu no Para) e os que eu mandei para ela (ela no Para). Cópia
- * não conta — e-mail de terceiro com os dois em cópia não é da conversa entre eles (0092).
+ * os que a pessoa mandou para mim (eu no Para ou em cópia, 0103) e os que eu mandei para ela (ela no
+ * Para). E-mail de terceiro com os dois em cópia não é da conversa entre eles (0092).
  */
 export const emailsDoContato = createServerFn({ method: "POST" })
   .validator(z.object({ enderecos: z.array(z.string().max(254)).min(1).max(20) }))

@@ -8,8 +8,9 @@ import { migrate } from "./migrate.ts";
 
 /**
  * Resumo por correspondente (0073): o gatilho em mail_items mantém o mesmo resultado da
- * consulta antiga da caixa única (remetente na Entrada, destinatários nos Enviados, sem o
- * próprio endereço), ao inserir, marcar como lido e apagar.
+ * consulta de referência da caixa única ao inserir, marcar como lido e apagar. Desde a 0102,
+ * só os e-mails RECEBIDOS (remetente na Entrada, com o dono no Para ou em cópia, 0103); os
+ * Enviados não entram.
  */
 const urls = { owner: process.env.TEST_DATABASE_URL_OWNER ?? "postgres://omni_owner:omni_owner_dev@localhost:5433/omni_test" };
 async function disponivel() {
@@ -25,16 +26,15 @@ async function disponivel() {
 }
 const available = await disponivel();
 
-/** A consulta da caixa única antes do resumo (0067), para comparar — com a regra da 0092 (recebido só com o dono no Para). */
+/** A consulta de referência da caixa única: só recebidos (0102), com o dono no Para ou em cópia (0103). */
 const ANTIGA = `
   WITH base AS (
-    SELECT folder, from_address, from_name, to_recipients, subject, preview, coalesce(received_at, sent_at, created_at) AS em, is_read
+    SELECT folder, from_address, from_name, to_recipients, cc_recipients, subject, preview, coalesce(received_at, sent_at, created_at) AS em, is_read
       FROM mail_items WHERE owner_person_id = $1
   ), pares AS (
     SELECT from_address AS endereco, from_name AS nome, em, subject, preview, (NOT is_read) AS nao_lido FROM base
-     WHERE folder = 'inbox' AND from_address IS NOT NULL AND EXISTS (SELECT 1 FROM jsonb_array_elements(to_recipients) r WHERE lower(r->>'endereco') = $2)
-    UNION ALL
-    SELECT lower(r->>'endereco'), r->>'nome', em, subject, preview, false FROM base, jsonb_array_elements(to_recipients) r WHERE folder = 'sentitems'
+     WHERE folder = 'inbox' AND from_address IS NOT NULL
+       AND EXISTS (SELECT 1 FROM jsonb_array_elements(to_recipients || cc_recipients) r WHERE lower(r->>'endereco') = $2)
   )
   SELECT endereco AS address,
          (array_agg(nome ORDER BY em DESC) FILTER (WHERE nome IS NOT NULL AND nome <> ''))[1] AS name,
@@ -74,54 +74,63 @@ describe.skipIf(!available)("resumo por correspondente (caixa única)", () => {
     (await owner.query("SELECT address, name, last_subject, unread, total FROM mail_correspondents WHERE owner_person_id = $1 ORDER BY address", [dono])).rows;
   const antiga = async () => (await owner.query(ANTIGA, [dono, email])).rows;
 
-  it("igual à consulta antiga ao receber, enviar, marcar como lido e apagar; o próprio endereço não entra", async () => {
+  it("igual à consulta de referência ao receber, enviar, marcar como lido e apagar; só os recebidos; o próprio endereço não entra", async () => {
     const eu: [string, string] = ["Dono", email];
     await item("1", "inbox", ["Ana Cliente", "ana@cli.exemplo"], [["Dono", email]], "2026-11-20T10:00:00Z", false);
     await item("2", "sentitems", eu, [["Ana", "ana@cli.exemplo"], ["Bruno", "bruno@cli.exemplo"]], "2026-11-21T10:00:00Z");
     await item("3", "inbox", ["", "ana@cli.exemplo"], [["Dono", email]], "2026-11-22T10:00:00Z", false); // sem nome: fica o último com nome
     await item("4", "inbox", ["Carla", "carla@forn.exemplo"], [["Dono", email], ["Ana", "ana@cli.exemplo"]], "2026-11-19T10:00:00Z"); // Ana em cópia/para não conta como recebido dela
+    await item("6", "inbox", ["Diego", "diego@forn.exemplo"], [["Fulano", "fulano@forn.exemplo"]], "2026-11-18T10:00:00Z", true, [eu]); // o dono só em cópia: conta (0103)
     expect(await resumo()).toEqual(await antiga());
+    // Bruno só recebeu um e-mail do dono (Enviados): não aparece (0102). O enviado à Ana não conta no total.
     expect((await resumo()).map((r) => [r.address, r.unread, r.total, r.last_subject])).toEqual([
-      ["ana@cli.exemplo", 2, 3, "assunto 3"],
-      ["bruno@cli.exemplo", 0, 1, "assunto 2"],
+      ["ana@cli.exemplo", 2, 2, "assunto 3"],
       ["carla@forn.exemplo", 0, 1, "assunto 4"],
+      ["diego@forn.exemplo", 0, 1, "assunto 6"],
     ]);
     // Marcar como lido (como a tela faz) atualiza o não lido.
     await owner.query("UPDATE mail_items SET is_read = true WHERE graph_id = $1", [`${tag}-1`]);
     expect(await resumo()).toEqual(await antiga());
     // Apagar o último e-mail de um correspondente volta para o anterior; o único, tira o correspondente.
-    await owner.query("DELETE FROM mail_items WHERE graph_id IN ($1, $2)", [`${tag}-3`, `${tag}-4`]);
+    await owner.query("DELETE FROM mail_items WHERE graph_id IN ($1, $2, $3)", [`${tag}-3`, `${tag}-4`, `${tag}-6`]);
     expect(await resumo()).toEqual(await antiga());
-    expect((await resumo()).map((r) => r.address)).toEqual(["ana@cli.exemplo", "bruno@cli.exemplo"]);
+    expect((await resumo()).map((r) => r.address)).toEqual(["ana@cli.exemplo"]);
+    // Um e-mail enviado mais novo não muda a hora nem a prévia do correspondente.
+    await item("5", "sentitems", eu, [["Ana", "ana@cli.exemplo"]], "2026-11-23T10:00:00Z");
+    expect((await resumo()).map((r) => [r.address, r.total, r.last_subject])).toEqual([["ana@cli.exemplo", 1, "assunto 1"]]);
+    expect(await resumo()).toEqual(await antiga());
   });
 
-  it("e-mail na conversa entre duas pessoas: um mandou e o outro está no Para; cópia não conta (0092)", async () => {
+  it("e-mail na conversa entre duas pessoas: recebido dele com o dono no Para ou em cópia (0103); enviado pelo dono com ele no Para", async () => {
     const eu: [string, string] = ["Dono", email];
     const jo: [string, string] = ["Joel Colega", `joel-${tag}@correspondentes.invalid`];
     const terceiro: [string, string] = ["Terceiro", `terceiro-${tag}@cli.exemplo`];
-    // De terceiro, com o dono e o colega em cópia: não é da conversa com o colega (o caso relatado).
+    // De terceiro, com o dono e o colega em cópia: não é da conversa com o colega (o caso da 0092),
+    // mas é do terceiro (o dono em cópia conta, 0103).
     await item("c1", "inbox", terceiro, [["Fulano", "fulano@cli.exemplo"]], "2026-11-25T10:00:00Z", false, [eu, jo]);
-    // Do colega, com o dono só em cópia: também não.
-    await item("c2", "inbox", jo, [["Fulano", "fulano@cli.exemplo"]], "2026-11-25T11:00:00Z", false, [eu]);
     // Do dono para outra pessoa, com o colega em cópia: também não.
     await item("c3", "sentitems", eu, [["Fulano", "fulano@cli.exemplo"]], "2026-11-25T12:00:00Z", true, [jo]);
     expect((await resumo()).map((r) => r.address)).not.toContain(jo[1]);
+    expect((await resumo()).map((r) => r.address)).toContain(terceiro[1]);
+    // Do colega, com o dono só em cópia: é (0103).
+    await item("c2", "inbox", jo, [["Fulano", "fulano@cli.exemplo"]], "2026-11-25T11:00:00Z", false, [eu]);
+    expect((await resumo()).find((r) => r.address === jo[1])).toMatchObject({ unread: 1, total: 1, last_subject: "assunto c2" });
     // Do colega PARA o dono (com outros no Para): é.
     await item("c4", "inbox", jo, [eu, ["Fulano", "fulano@cli.exemplo"]], "2026-11-25T13:00:00Z", false);
-    // Do dono PARA o colega: é.
+    // Do dono PARA o colega: é da conversa (linha do tempo), mas não conta no resumo do Tudo (0102).
     await item("c5", "sentitems", eu, [jo], "2026-11-25T14:00:00Z");
     const doColega = (await resumo()).find((r) => r.address === jo[1]);
-    expect(doColega).toMatchObject({ unread: 1, total: 2, last_subject: "assunto c5" });
+    expect(doColega).toMatchObject({ unread: 2, total: 2, last_subject: "assunto c4" });
     expect(await resumo()).toEqual(await antiga());
 
     // A mesma regra que a tela usa na linha do tempo e ao marcar como lido (app.email_da_conversa).
     const daConversa = (
       await owner.query(
-        "SELECT graph_id FROM mail_items WHERE owner_person_id = $1 AND graph_id LIKE $2 AND app.email_da_conversa(folder, from_address, to_recipients, $3::text[], $4) ORDER BY graph_id",
+        "SELECT graph_id FROM mail_items WHERE owner_person_id = $1 AND graph_id LIKE $2 AND app.email_da_conversa(folder, from_address, to_recipients, cc_recipients, $3::text[], $4) ORDER BY graph_id",
         [dono, `${tag}-c%`, [jo[1]], email.toUpperCase()],
       )
     ).rows.map((r) => r.graph_id);
-    expect(daConversa).toEqual([`${tag}-c4`, `${tag}-c5`]);
+    expect(daConversa).toEqual([`${tag}-c2`, `${tag}-c4`, `${tag}-c5`]);
   });
 });
 
