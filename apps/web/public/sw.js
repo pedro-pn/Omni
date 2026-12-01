@@ -17,15 +17,29 @@ self.addEventListener("push", (event) => {
   // Só endereços do próprio Omni.
   const url = typeof dados.url === "string" && dados.url.startsWith("/") && !dados.url.startsWith("//") ? dados.url : "/";
   event.waitUntil(
-    self.registration.showNotification(titulo, {
-      body: typeof dados.corpo === "string" ? dados.corpo : "",
-      icon: "/icones/omni-192.png",
-      badge: "/icones/omni-192.png",
-      tag: typeof dados.tag === "string" ? dados.tag : undefined,
-      renotify: Boolean(dados.tag),
-      lang: "pt-BR",
-      data: { url },
-    }),
+    (async () => {
+      // Com a tela principal do Omni aberta, o som é o que a pessoa escolheu no Omni (Notificações e
+      // app → Som no Omni): a notificação do sistema sai sem som para WhatsApp, e-mail e avisos.
+      const abertas = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+      const naTelaPrincipal = abertas.some((c) => {
+        try {
+          return new URL(c.url).pathname === "/";
+        } catch {
+          return false;
+        }
+      });
+      const silenciosa = naTelaPrincipal && ["whatsapp", "email", "aviso"].includes(dados.tipo);
+      await self.registration.showNotification(titulo, {
+        body: typeof dados.corpo === "string" ? dados.corpo : "",
+        icon: "/icones/omni-192.png",
+        badge: "/icones/omni-192.png",
+        tag: typeof dados.tag === "string" ? dados.tag : undefined,
+        renotify: Boolean(dados.tag),
+        silent: silenciosa,
+        lang: "pt-BR",
+        data: { url },
+      });
+    })(),
   );
 });
 

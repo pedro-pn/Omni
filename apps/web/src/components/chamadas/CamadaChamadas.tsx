@@ -80,6 +80,8 @@ function useEventosAoVivo(ativo: boolean) {
     fonte.addEventListener("email", () => {
       void queryClient.invalidateQueries({ queryKey: ["caixa"] });
       void queryClient.invalidateQueries({ queryKey: ["unica"] });
+      // O som de notificação (tela principal) toca.
+      window.dispatchEvent(new Event("omni:email-novo"));
     });
     fonte.addEventListener("aviso", () => {
       void queryClient.invalidateQueries({ queryKey: ["avisos"] });

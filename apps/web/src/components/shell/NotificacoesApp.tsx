@@ -1,10 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { BellRing, Download, Smartphone, X } from "lucide-react";
+import { BellRing, Download, Play, Smartphone, Volume2, X } from "lucide-react";
 import { Fragment, useEffect, useState } from "react";
 
 import { criarAgenda, desativarAgenda, statusAgenda } from "../../lib/agenda-fns.ts";
 import { areasSeguras, iconeComBarraAntiga } from "../../lib/tela-iphone.ts";
 import { configPush, desinscreverAparelho, inscreverAparelho, preferenciasEmail, salvarPreferenciasEmail, salvarPreferenciasPush, testarNotificacao, type PreferenciasEmail } from "../../lib/push-fns.ts";
+import { escolhasDoAparelho, guardarEscolhas, ouvirSom, SITUACOES, SONS, sonsDaSituacao, type EscolhaDeSom, type Escolhas, type Situacao } from "../../lib/som.ts";
 
 /**
  * App instalável (PWA) e notificações no aparelho (Web Push). O service worker
@@ -200,10 +201,66 @@ export function NotificacoesApp({ fechar }: { fechar: () => void }) {
           {aviso && <p className="text-floresta-texto">{aviso}</p>}
           {erro && <p className="text-vermelho">{erro.message}</p>}
         </section>
+        <SomNoOmni />
         <PreferenciasDeEmail />
         <AgendaPorLink />
       </div>
     </div>
+  );
+}
+
+/** Som de notificação com o Omni aberto: um para cada situação (WhatsApp, e-mail e sino), neste aparelho. */
+function SomNoOmni() {
+  const [escolhas, setEscolhas] = useState<Escolhas>(() => escolhasDoAparelho());
+  const escolher = (situacao: Situacao, e: EscolhaDeSom) => {
+    const novas = { ...escolhas, [situacao]: e };
+    setEscolhas(novas);
+    guardarEscolhas(novas);
+    if (e !== "nenhum") ouvirSom(e);
+  };
+  return (
+    <section className="space-y-2 text-sm" aria-labelledby="titulo-som">
+      <h3 id="titulo-som" className="flex items-center gap-2 font-medium">
+        <Volume2 size={16} aria-hidden /> Som no Omni
+      </h3>
+      <p className="text-muted">Toca com o Omni aberto. Escolha um som para cada situação; vale para este aparelho.</p>
+      <div className="divide-y divide-linha rounded-md border border-linha">
+        {SITUACOES.map((s) => {
+          const atual = escolhas[s.id];
+          return (
+            <div key={s.id} className="flex items-center gap-2 px-3 py-2">
+              <label htmlFor={`som-${s.id}`} className="w-28 shrink-0 font-medium">
+                {s.nome}
+              </label>
+              <select
+                id={`som-${s.id}`}
+                value={atual}
+                onChange={(e) => escolher(s.id, e.target.value as EscolhaDeSom)}
+                className="min-w-0 flex-1 rounded-md border border-linha bg-superficie-2 px-2 py-1.5"
+              >
+                {sonsDaSituacao(s.id).map((id) => (
+                  <option key={id} value={id}>
+                    {SONS.find((x) => x.id === id)!.nome}
+                    {id === s.padrao ? " (padrão)" : ""}
+                  </option>
+                ))}
+                <option value="nenhum">Sem som</option>
+              </select>
+              <button
+                type="button"
+                disabled={atual === "nenhum"}
+                onClick={() => atual !== "nenhum" && ouvirSom(atual)}
+                aria-label={`Ouvir o som de ${s.nome}`}
+                title="Ouvir"
+                className="flex size-8 shrink-0 items-center justify-center rounded-full border border-linha hover:bg-superficie-2 disabled:opacity-40"
+              >
+                <Play size={14} aria-hidden />
+              </button>
+            </div>
+          );
+        })}
+      </div>
+    </section>
   );
 }
 
