@@ -1,6 +1,6 @@
 import { formatarTelefone } from "@omni/core";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, Camera, Check, ChevronRight, Copy, FileText, Heart, HeartOff, Link2, LogOut, MoreVertical, Pencil, Play, Search, Settings2, Star, Store, UserPlus, Users, X } from "lucide-react";
+import { ArrowLeft, Camera, Send, Share2, Check, ChevronRight, Copy, FileText, Heart, HeartOff, Link2, LogOut, MoreVertical, Pencil, Play, Search, Settings2, Star, Store, UserPlus, Users, X } from "lucide-react";
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 
 import type { ConversaResumo } from "../../lib/conversas-fns.ts";
@@ -28,6 +28,9 @@ import { ControleNosDados } from "./ControleDaConversa.tsx";
 import { Catalogo, EtiquetasNosDados } from "./Comercial.tsx";
 import { ImagemComPrevia } from "../comum/ImagemComPrevia.tsx";
 import { linksDoTexto } from "../../lib/links.ts";
+import { Avatar, fotoDoContato } from "./Avatar.tsx";
+import { EscolherConversas } from "./EscolherConversas.tsx";
+import { compartilharContato, listarConversas } from "../../lib/conversas-fns.ts";
 
 /**
  * Dados da conversa, como no WhatsApp Web (30/11/2026): toca no nome no alto da conversa (ou da
@@ -105,6 +108,7 @@ export function PainelDeDados({
             <ChevronRight size={16} aria-hidden className="text-muted" />
           </button>
         )}
+        {conversa && !conversa.grupo && conversa.telefone && <CompartilharContato conversa={conversa} />}
         {extra && <div className="bg-superficie">{extra}</div>}
         {conversa?.grupo && <Participantes conversa={conversa} dados={dados.data} carregando={dados.isPending} />}
         {conversa && !conversa.grupo && dados.data?.perfil?.comercial && conversa.telefone && (
@@ -121,6 +125,61 @@ export function PainelDeDados({
         {conversa?.grupo && dados.data?.minha && <AcoesDoGrupo conversa={conversa} dados={dados.data} onSaiu={onFechar} />}
       </div>
     </div>
+  );
+}
+
+/** Compartilhar contato (como no WhatsApp): o cartão desta pessoa vai para as conversas escolhidas. */
+function CompartilharContato({ conversa }: { conversa: ConversaResumo }) {
+  const [aberto, setAberto] = useState(false);
+  const [aviso, setAviso] = useState<string | null>(null);
+  const qc = useQueryClient();
+  // O mesmo cache da lista de conversas.
+  const conversas = useQuery({ queryKey: ["whatsapp", "conversas"], queryFn: () => listarConversas(), enabled: aberto });
+  const telefone = formatarTelefone(conversa.telefone) ?? conversa.telefone ?? "";
+  const enviar = useMutation({
+    mutationFn: (paraChatIds: string[]) => compartilharContato({ data: { deChatId: conversa.id, nome: conversa.nome, paraChatIds } }),
+    onSuccess: (r, paraChatIds) => {
+      for (const id of paraChatIds) void qc.invalidateQueries({ queryKey: ["whatsapp", "mensagens", id] });
+      setAberto(false);
+      setAviso(r.modo === "ensaio" ? "Registrado no Omni (modo de ensaio: não sai pelo WhatsApp)." : r.enviadas === 1 ? "Contato enviado." : `Contato enviado para ${r.enviadas} conversas.`);
+      setTimeout(() => setAviso(null), 4000);
+    },
+  });
+  return (
+    <>
+      <button type="button" onClick={() => setAberto(true)} disabled={!conversa.podeResponder} className="flex w-full items-center justify-between bg-superficie px-4 py-3 text-left hover:bg-superficie-2 disabled:opacity-60">
+        <span className="flex items-center gap-2 text-sm text-muted">
+          <Share2 size={16} aria-hidden /> Compartilhar contato
+        </span>
+        <ChevronRight size={16} aria-hidden className="text-muted" />
+      </button>
+      {aviso && (
+        <p role="status" className="bg-superficie px-4 pb-2 text-xs text-floresta-texto">
+          {aviso}
+        </p>
+      )}
+      {aberto && conversas.data && (
+        <EscolherConversas
+          titulo="Compartilhar contato"
+          conversas={conversas.data}
+          excluir={[conversa.id]}
+          botao={{ rotulo: "Enviar", ocupado: "Enviando…", icone: Send }}
+          ocupado={enviar.isPending}
+          erro={enviar.isError ? erroDe(enviar.error, "O contato não saiu.") : null}
+          onEnviar={(ids) => enviar.mutate(ids)}
+          fechar={() => setAberto(false)}
+          topo={
+            <div className="mx-4 mt-3 flex items-center gap-3 rounded-md border border-linha bg-superficie-2 px-3 py-2">
+              <Avatar src={conversa.foto} nome={conversa.nome} />
+              <span className="min-w-0">
+                <span className="block truncate font-medium">{conversa.nome}</span>
+                <span className="block text-xs text-muted">{telefone}</span>
+              </span>
+            </div>
+          }
+        />
+      )}
+    </>
   );
 }
 
@@ -761,6 +820,7 @@ function EscolherPessoas({
                   onChange={() => alternar(c.telefone, c.nome ?? formatarTelefone(c.telefone) ?? c.telefone)}
                   className="size-4 accent-floresta"
                 />
+                <Avatar src={fotoDoContato(numberId, c.telefone)} nome={c.nome ?? ""} />
                 <span className="min-w-0">
                   <span className="block truncate">{c.nome ?? formatarTelefone(c.telefone) ?? c.telefone}</span>
                   {c.nome && <span className="block text-xs text-muted">{formatarTelefone(c.telefone) ?? c.telefone}</span>}

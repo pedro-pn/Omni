@@ -531,6 +531,38 @@ export const enviarContatoNaConversa = createServerFn({ method: "POST" })
     return enviarPeloWhatsApp(await pessoa(), data.chatId, resumo, undefined, { especial: { tipo: "contato", contatos } });
   });
 
+/**
+ * Compartilhar contato (dados da conversa, 01/12/2026): o cartão de quem está na conversa vista vai
+ * para as conversas escolhidas (até 5). O telefone vem do banco (a conversa que a pessoa vê), não da
+ * tela; cada envio passa pelas mesmas regras do "Enviar contato".
+ */
+export const compartilharContato = createServerFn({ method: "POST" })
+  .validator(z.object({ deChatId: z.uuid(), nome: z.string().trim().min(1, "Escreva o nome.").max(120), paraChatIds: z.array(z.uuid()).min(1).max(5) }))
+  .handler(async ({ data }): Promise<{ enviadas: number; modo: "ensaio" | "real" }> => {
+    const personId = await pessoa();
+    const [c] = await withPerson(getPool(), personId, (db) =>
+      db.select({ grupo: schema.whatsappChats.isGroup, telefone: schema.whatsappChats.phone }).from(schema.whatsappChats).where(eq(schema.whatsappChats.id, data.deChatId)),
+    );
+    const telefone = c && !c.grupo && c.telefone ? (telefoneComDdi(c.telefone) ?? null) : null;
+    if (!telefone) throw new ErroParaTela("Este contato não tem número para compartilhar.");
+    const contatos = [{ nome: data.nome, telefone }];
+    const resumo = `👤 ${data.nome} · ${formatarTelefone(telefone) ?? telefone}`;
+    let modo: "ensaio" | "real" = "ensaio";
+    let enviadas = 0;
+    const falhas: string[] = [];
+    for (const para of [...new Set(data.paraChatIds)].filter((id) => id !== data.deChatId)) {
+      try {
+        modo = (await enviarPeloWhatsApp(personId, para, resumo, undefined, { especial: { tipo: "contato", contatos } })).modo;
+        enviadas += 1;
+      } catch (error) {
+        if (!(error instanceof ErroParaTela)) throw error;
+        falhas.push(error.message);
+      }
+    }
+    if (!enviadas) throw new ErroParaTela(falhas[0] ?? "O contato não saiu.");
+    return { enviadas, modo };
+  });
+
 /** Localização: o ponto (da localização atual do aparelho, de um link de mapa ou de coordenadas) e um nome. */
 export const enviarLocalizacaoWhatsApp = createServerFn({ method: "POST" })
   .validator(

@@ -125,6 +125,7 @@ import {
 } from "./AcoesDaMensagem.tsx";
 import { useListaProgressiva } from "../comum/ListaProgressiva.tsx";
 import { Carregando } from "../comum/Carregando.tsx";
+import { Avatar, fotoDoContato } from "./Avatar.tsx";
 
 /**
  * Conversas do WhatsApp (Fase 7). As conversas e as mensagens vêm do webhook da
@@ -531,9 +532,7 @@ function NovaConversa({ numberId, fechar, onAberta }: { numberId: string; fechar
                         onClick={() => abrir.mutate({ telefone: c.telefone, nome: c.nome })}
                         className="flex w-full items-center gap-3 rounded-md px-2 py-2 text-left hover:bg-superficie-2 disabled:opacity-60"
                       >
-                        <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-superficie-2 text-sm font-semibold">
-                          {letra === "#" ? "#" : letra}
-                        </span>
+                        <Avatar src={fotoDoContato(numberId, c.telefone)} nome={c.nome ?? ""} />
                         <span className="min-w-0">
                           <span className="block truncate">{c.nome ?? formatarTelefone(c.telefone) ?? c.telefone}</span>
                           {c.nome && <span className="block text-sm text-muted">{formatarTelefone(c.telefone) ?? c.telefone}</span>}
@@ -1831,30 +1830,7 @@ export function FotoConversa({
   c: { foto: string | null; grupo: boolean; nome: string };
   tamanho: string;
 }) {
-  const [falhou, setFalhou] = useState<string | null>(null);
-  const comFoto = c.foto && falhou !== c.foto;
-  return (
-    <span
-      className={`flex ${tamanho} shrink-0 items-center justify-center overflow-hidden rounded-full bg-floresta text-white`}
-    >
-      {comFoto ? (
-        <img
-          src={c.foto!}
-          alt=""
-          loading="lazy"
-          decoding="async"
-          onError={() => setFalhou(c.foto)}
-          className="size-full object-cover"
-        />
-      ) : c.grupo ? (
-        <Users size={18} aria-hidden />
-      ) : (
-        <span className="text-sm font-semibold">
-          {/^\p{L}/u.test(c.nome) ? c.nome.slice(0, 2).toUpperCase() : <User size={18} aria-hidden />}
-        </span>
-      )}
-    </span>
-  );
+  return <Avatar src={c.foto} nome={c.nome} grupo={c.grupo} tamanho={tamanho} />;
 }
 
 /**
