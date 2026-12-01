@@ -335,14 +335,18 @@ export const criarGrupo = createServerFn({ method: "POST" })
     if (!n || n.dono !== personId) throw new ErroParaTela("Só o dono do número cria grupos por ele.");
     const w = noWhatsApp(n);
     const jid = await noWhatsAppOuErro(() => w.criarGrupo(n.instancia, data.nome, data.participantes, data.descricao?.trim() || undefined));
-    const [c] = await withPerson(getPool(), personId, async (db) =>
-      (
+    const [c] = await withPerson(getPool(), personId, async (db) => {
+      const linhas = (
         await db.execute<{ id: string }>(
-          // Entra na lista agora; o nome "Missão XXXX" liga à missão (0093).
-          sql`SELECT app.whatsapp_conversa_do_dono(${data.numberId}::uuid, ${jid}, NULL, true, NULL, ${data.nome}, now(), NULL) AS id`,
+          // Entra na lista agora.
+          sql`SELECT app.whatsapp_conversa_do_dono(${data.numberId}::uuid, ${jid}, NULL, true, NULL, NULL, now(), NULL) AS id`,
         )
-      ).rows,
-    );
+      ).rows;
+      // O nome escolhido: app.whatsapp_conversa ignora nome em grupo (no webhook ele é o de quem
+      // escreveu), e sem isto o grupo ficava "Grupo" até o WhatsApp mandar o nome. "Missão XXXX" liga à missão (0093).
+      if (linhas[0]) await db.execute(sql`SELECT app.whatsapp_nome_do_grupo(${linhas[0].id}::uuid, ${data.nome})`);
+      return linhas;
+    });
     await registrar(personId, "whatsapp.grupo_criado", c!.id, { participantes: data.participantes.length });
     return { chatId: c!.id };
   });
