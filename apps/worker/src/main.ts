@@ -25,7 +25,7 @@ import { enviadorWebPush } from "./push/enviar.ts";
 import { ouvirEventosDePush } from "./push/eventos.ts";
 import { conferirNumeros } from "./whatsapp/estado.ts";
 import { sincronizarPessoasDoEntra } from "./entra/pessoas.ts";
-import { recuperarRecentes } from "./whatsapp/historico.ts";
+import { completarContextoAntigo, recuperarRecentes } from "./whatsapp/historico.ts";
 import { atualizarPerfis } from "./whatsapp/perfis.ts";
 import { lerAgendas } from "./whatsapp/agenda.ts";
 import { apagarTemporariasVencidas, lerContas } from "./whatsapp/conta.ts";
@@ -75,6 +75,7 @@ import { conferidorDoTeto, openAiComTeto } from "./operacao/teto-ia.ts";
  *   saude               5 min  painel de saúde: versão e memória do worker e o status do backup (Administração → Saúde)
  *   saude-operacao      1 h    status do backup e do ensaio de restauração (OPERACAO_STATUS=ligado) → erro do sistema se passar do limite
  *   whatsapp-recuperar 10 min  relê as últimas 2 h na Evolution e grava o que o webhook perdeu
+ *   whatsapp-contexto  1 h     uma vez por número: completa citação e marcações dos últimos 30 dias (0105)
  *   whatsapp-perfis    30 min  nome dos grupos e endereço da foto das conversas (lista da Evolution)
  *   whatsapp-agenda    6 h     contatos salvos na agenda do celular (ponte de ações; 0088)
  *   chamadas-arquivar   2 min  gravações → M4A cifrado no SharePoint (OmniAnexos); apaga de vez as excluídas/vencidas
@@ -285,6 +286,8 @@ if (env.WHATSAPP_EVOLUTION_URL && env.WHATSAPP_EVOLUTION_KEY) {
   const evolution = new EvolutionClient({ url: env.WHATSAPP_EVOLUTION_URL, chave: env.WHATSAPP_EVOLUTION_KEY });
   await tarefa("whatsapp-estado", "*/5 * * * *", () => conferirNumeros(db, evolution));
   await tarefa("whatsapp-recuperar", "*/10 * * * *", () => recuperarRecentes(db, evolution));
+  // Uma vez por número (0105): completa citação e marcações das mensagens dos últimos 30 dias.
+  await tarefa("whatsapp-contexto", "25 * * * *", () => completarContextoAntigo(db, evolution));
   await tarefa("whatsapp-perfis", "*/30 * * * *", () => atualizarPerfis(db, evolution));
   // Mensagens temporárias vencidas somem do Omni como somem do WhatsApp (0098).
   await tarefa("whatsapp-temporarias", "*/10 * * * *", () => apagarTemporariasVencidas(db));

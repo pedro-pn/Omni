@@ -3,7 +3,7 @@ import { WhatsAppError } from "@omni/integrations/whatsapp";
 import pg from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
-import { recuperarRecentes, type FonteHistorico } from "./historico.ts";
+import { completarContextoAntigo, recuperarRecentes, type FonteHistorico } from "./historico.ts";
 
 /** Histórico escolhido e recuperação do WhatsApp (instância "omni-hst001" é deste arquivo). */
 
@@ -92,5 +92,33 @@ describe.skipIf(!available)("histórico do WhatsApp", () => {
     expect(await recuperarRecentes(db(), f, { horas: 2, now: () => agora })).toMatchObject({ novas: 1 });
     expect(await conversas()).toEqual([{ jid: PESSOA, name: "Líder", n: 1 }]);
     expect((await recuperarRecentes(db(), f, { horas: 2, now: () => agora })).novas).toBe(0);
+  });
+
+  it("citação e marcações como a Evolution manda (contextInfo por fora): gravadas na recuperação e completadas nas antigas, uma vez por número", async () => {
+    const agora = new Date("2026-09-04T13:00:00Z");
+    // A resposta em texto a uma foto e a marcação: a Evolution deixa o contextInfo por fora da mensagem.
+    const resposta = reg(GRUPO, "R1", "2026-09-04T12:30:00Z", "Ficou boa", {
+      contextInfo: { stanzaId: "FOTO1", participant: "5547911110000@s.whatsapp.net", quotedMessage: { imageMessage: { mimetype: "image/jpeg" } } },
+    });
+    const marcacao = reg(GRUPO, "R2", "2026-09-04T12:40:00Z", "@111222333444555 confere?", { contextInfo: { mentionedJid: ["111222333444555@lid"] } });
+    const f = fonte([...GUARDADO, resposta, marcacao]);
+    await recuperarRecentes(db(), f, { horas: 2, now: () => agora });
+    const linha = async (wa: string) =>
+      (await owner.query("SELECT m.quoted_wa_id, m.quoted_body, m.mentions FROM whatsapp_messages m JOIN whatsapp_chats c ON c.id = m.chat_id WHERE c.number_id = $1 AND m.wa_id = $2", [numero, wa])).rows[0];
+    expect(await linha("R1")).toEqual({ quoted_wa_id: "FOTO1", quoted_body: "Foto", mentions: [] });
+    expect(await linha("R2")).toMatchObject({ quoted_wa_id: null, mentions: ["111222333444555@lid"] });
+
+    // Antigas, gravadas sem o contexto (antes da correção): o job completa uma vez e marca o número.
+    await owner.query("UPDATE whatsapp_messages m SET quoted_wa_id = NULL, quoted_body = NULL, quoted_author = NULL, mentions = '{}' FROM whatsapp_chats c WHERE c.id = m.chat_id AND c.number_id = $1", [numero]);
+    // (O banco de teste tem números de outros arquivos: a fonte falsa não devolve nada para eles.)
+    const r = await completarContextoAntigo(db(), f, { dias: 30, now: () => agora });
+    expect(r).toMatchObject({ completadas: 2, erros: 0 });
+    expect(await linha("R1")).toMatchObject({ quoted_wa_id: "FOTO1", quoted_body: "Foto" });
+    expect(await linha("R2")).toMatchObject({ mentions: ["111222333444555@lid"] });
+    // Marcado: a próxima rodada não relê este número.
+    expect((await owner.query("SELECT contexto_completado_em FROM whatsapp_numbers WHERE id = $1", [numero])).rows[0].contexto_completado_em).not.toBeNull();
+    const pedidosAntes = f.pedidos.length;
+    expect(await completarContextoAntigo(db(), f, { dias: 30, now: () => agora })).toMatchObject({ completadas: 0 });
+    expect(f.pedidos.length).toBe(pedidosAntes);
   });
 });
