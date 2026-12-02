@@ -268,7 +268,7 @@ describe.skipIf(!available)("WhatsApp: permissões e webhook", () => {
     expect(await status("TQ1")).toBe("lida");
     await webhook("SELECT app.whatsapp_registrar_status($1, '111222333444555@lid', 'TQ2', 'lida')", [instancia]); // de outra pessoa: só pela conversa
     expect(await status("TQ2")).toBeNull();
-    await webhook("SELECT app.whatsapp_registrar_status('outra-instancia', '111222333444555@lid', 'TQ1', 'erro')");
+    await webhook("SELECT app.whatsapp_registrar_status('outra-instancia', '111222333444555@lid', 'TQ1', 'erro')", []);
     expect(await status("TQ1")).toBe("lida");
   });
 
