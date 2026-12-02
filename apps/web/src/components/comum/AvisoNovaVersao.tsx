@@ -43,11 +43,12 @@ export function AvisoNovaVersao() {
     };
   }, []);
   if (!disponivel) return null;
-  // No celular fica no alto (embaixo está a caixa de escrever); na tela larga, no canto de baixo.
-  const lugar = "fixed z-40 left-3 right-3 top-[max(0.75rem,env(safe-area-inset-top))] sm:left-auto sm:right-4 sm:top-auto sm:bottom-4";
+  // No celular fica no alto (embaixo estão a barra de navegação e a caixa de escrever); na tela larga,
+  // no canto de baixo à esquerda, logo depois do trilho (a caixa de escrever fica à direita).
+  const lugar = "fixed z-40 left-3 right-3 top-[max(0.75rem,env(safe-area-inset-top))] md:right-auto md:left-20 md:top-auto md:bottom-4";
   if (depois)
     return (
-      <aside aria-label="Atualização do Omni" className={`${lugar} flex justify-end sm:block`}>
+      <aside aria-label="Atualização do Omni" className={`${lugar} flex justify-end md:block`}>
         <button
           type="button"
           onClick={() => setDepois(false)}
@@ -58,7 +59,7 @@ export function AvisoNovaVersao() {
       </aside>
     );
   return (
-    <aside aria-label="Atualização do Omni" className={`${lugar} rounded-lg border border-linha bg-superficie p-4 shadow-xl sm:w-80`}>
+    <aside aria-label="Atualização do Omni" className={`${lugar} rounded-lg border border-linha bg-superficie p-4 shadow-xl md:w-80`}>
       <div role="status" className="flex items-start gap-3">
         <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-floresta-clara text-floresta-texto">
           <RefreshCw size={18} aria-hidden />
