@@ -47,6 +47,10 @@ describe("regras", () => {
     expect(semLimite("/api/v1/tasks")).toBe(false);
     expect(ehUpload("POST", "/api/canais/arquivo")).toBe(true);
     expect(ehUpload("GET", "/api/canais/arquivo")).toBe(false);
+    // Arquivo grande do WhatsApp: conta ao começar; as partes e o envio final, não.
+    expect(ehUpload("POST", "/api/whatsapp/arquivo-grande")).toBe(true);
+    expect(ehUpload("PUT", "/api/whatsapp/arquivo-grande/00000000-0000-0000-0000-000000000000")).toBe(false);
+    expect(ehUpload("POST", "/api/whatsapp/arquivo-grande/00000000-0000-0000-0000-000000000000")).toBe(false);
   });
 
   it("toda função limitada existe com regra positiva", () => {
