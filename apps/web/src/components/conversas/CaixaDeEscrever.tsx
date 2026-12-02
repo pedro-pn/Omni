@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { FileText, Mic, Pencil, Send, Timer, Trash2, X } from "lucide-react";
+import { Mic, Send, Timer, Trash2 } from "lucide-react";
 import { lazy, Suspense, useEffect, useRef, useState, type DragEvent, type FormEvent, type MutableRefObject } from "react";
 
 import { enviarMensagemWhatsApp, modoEnvioWhatsApp, type ConversaResumo, type MensagemWhatsApp } from "../../lib/conversas-fns.ts";
@@ -19,6 +19,8 @@ import { fotoEmPe } from "../../lib/foto-em-pe.ts";
 import { MAX_ARQUIVO_DIRETO, MAX_ARQUIVO_WHATSAPP, porcentagem, vaiEmPartes } from "../../lib/arquivo-grande.ts";
 import { EVENTO_EDITAR_IMAGEM, IMAGEM_EDITAVEL, type PedidoDeEdicao } from "../../lib/editar-imagem.ts";
 import { avisar } from "../comum/Confirmacao.tsx";
+import { colarAcrescenta, nomearColados, selecionadoDepoisDeTirar } from "../../lib/anexos.ts";
+import { PreviaDosAnexos } from "./PreviaDosAnexos.tsx";
 
 // O editor de imagem só carrega quando alguém abre (é grande).
 const EditorDeImagem = lazy(() => import("./EditorDeImagem.tsx").then((m) => ({ default: m.EditorDeImagem })));
@@ -26,8 +28,8 @@ const EditorDeImagem = lazy(() => import("./EditorDeImagem.tsx").then((m) => ({ 
 /**
  * A caixa de escrever da conversa, como no WhatsApp Web (30/11/2026): rascunho por conversa,
  * "digitando" para quem está do outro lado, "@" para marcar alguém no grupo, vários arquivos de uma
- * vez (clipe, colar ou arrastar para a conversa; a legenda vai com o primeiro), emojis, figurinhas e
- * mensagem de voz.
+ * vez (clipe, colar ou arrastar para a conversa: abrem na prévia sobre a conversa, com uma legenda
+ * por arquivo, e colar de novo acrescenta — PreviaDosAnexos.tsx), emojis, figurinhas e mensagem de voz.
  */
 
 export const MAX_ARQUIVOS = 10;
@@ -37,7 +39,8 @@ const TIPOS = "image/jpeg,image/png,image/webp,video/mp4,audio/*,application/pdf
 /** Para a conversa entregar à caixa os arquivos soltos nela (arrastar e soltar). */
 export type AnexarNaCaixa = MutableRefObject<((arquivos: File[]) => void) | null>;
 
-type Envio = { texto: string; arquivos: File[]; citada?: MensagemWhatsApp | null; mencoes: MencaoEscrita[] };
+/** `legendas`: uma por arquivo (a do primeiro é o texto da caixa), como no WhatsApp. */
+type Envio = { texto: string; arquivos: File[]; legendas: string[]; citada?: MensagemWhatsApp | null; mencoes: MencaoEscrita[] };
 type FalhaDoEnvio = Error & { restantes?: File[]; primeiroFalhou?: boolean };
 
 function tipoDoArquivo(f: File): MensagemWhatsApp["tipo"] {
@@ -110,39 +113,6 @@ async function enviarEmPartes(chatId: string, arquivo: File, legenda: string, ao
   }
 }
 
-function Miniatura({ arquivo, tirar, editar }: { arquivo: File; tirar: () => void; editar?: () => void }) {
-  // O endereço da imagem nasce e morre no mesmo efeito (no modo estrito o efeito roda duas vezes).
-  const [url, setUrl] = useState<string | null>(null);
-  useEffect(() => {
-    if (!arquivo.type.startsWith("image/")) return;
-    const u = URL.createObjectURL(arquivo);
-    setUrl(u);
-    return () => URL.revokeObjectURL(u);
-  }, [arquivo]);
-  return (
-    <li className="group relative flex size-16 shrink-0 items-center justify-center overflow-hidden rounded-md border border-linha bg-superficie-2" title={arquivo.name}>
-      {url && editar ? (
-        <button type="button" onClick={editar} aria-label={`Editar ${arquivo.name}`} title="Editar" className="size-full">
-          <img src={url} alt={arquivo.name} className="size-full object-cover" />
-          <span className="absolute bottom-0.5 left-0.5 rounded-full bg-superficie p-0.5 text-ink shadow" aria-hidden>
-            <Pencil size={12} />
-          </span>
-        </button>
-      ) : url ? (
-        <img src={url} alt={arquivo.name} className="size-full object-cover" />
-      ) : (
-        <span className="flex flex-col items-center gap-0.5 px-1 text-center text-[10px] leading-tight text-muted">
-          <FileText size={18} aria-hidden />
-          <span className="line-clamp-2 break-all">{arquivo.name}</span>
-        </span>
-      )}
-      <button type="button" onClick={tirar} aria-label={`Tirar ${arquivo.name}`} className="absolute right-0.5 top-0.5 rounded-full bg-superficie p-0.5 shadow">
-        <X size={12} />
-      </button>
-    </li>
-  );
-}
-
 export function CaixaDeEscrever({
   conversa,
   respondendo = null,
@@ -160,6 +130,12 @@ export function CaixaDeEscrever({
   const qc = useQueryClient();
   const [texto, setTextoLocal] = useState(() => lerRascunho(conversa.id));
   const [arquivos, setArquivos] = useState<File[]>([]);
+  // Prévia dos arquivos (como no WhatsApp): o que está à vista e a legenda de cada um (a do primeiro
+  // é o texto da caixa: o que já estava escrito vira a legenda dele).
+  const [selecionado, setSelecionado] = useState(0);
+  const [legendas, setLegendas] = useState<Map<File, string>>(() => new Map());
+  const previa = useRef<HTMLElement>(null);
+  const legendaRef = useRef<HTMLTextAreaElement>(null);
   // Arquivo grande subindo em partes: o nome e quanto já foi.
   const [progresso, setProgresso] = useState<{ nome: string; pct: number } | null>(null);
   const [avisoArquivos, setAvisoArquivos] = useState<string | null>(null);
@@ -187,8 +163,35 @@ export function CaixaDeEscrever({
     setArquivos((atuais) => {
       const todos = [...atuais, ...novos];
       setAvisoArquivos(todos.length > MAX_ARQUIVOS ? `Até ${MAX_ARQUIVOS} arquivos por vez: os outros ficaram de fora.` : avisoGrandes);
+      if (novos.length && atuais.length < MAX_ARQUIVOS) setSelecionado(atuais.length);
       return todos.slice(0, MAX_ARQUIVOS);
     });
+    requestAnimationFrame(() => (legendaRef.current ?? caixaTexto.current)?.focus());
+  };
+  const podeEditar = (f: File) => IMAGEM_EDITAVEL.test(f.type) && !vaiEmPartes(f.size);
+  const legendaDe = (i: number) => (i === 0 ? texto : (legendas.get(arquivos[i]!) ?? ""));
+  const mudarLegenda = (i: number, v: string) => {
+    if (i === 0) return setTexto(v);
+    const f = arquivos[i];
+    if (f) setLegendas((m) => new Map(m).set(f, v));
+  };
+  const tirar = (i: number) => {
+    // Sai o primeiro: o seguinte passa a ser o primeiro, com a legenda dele na caixa.
+    if (i === 0 && arquivos.length > 1) setTexto(legendas.get(arquivos[1]!) ?? "");
+    setSelecionado((s) => selecionadoDepoisDeTirar(arquivos.length, i, s));
+    setArquivos((as) => as.filter((_, j) => j !== i));
+    if (arquivos.length <= 1) {
+      setAvisoArquivos(null);
+      requestAnimationFrame(() => caixaTexto.current?.focus());
+    }
+  };
+  // Fechar a prévia descarta os arquivos; o texto da caixa fica.
+  const fecharPrevia = () => {
+    setArquivos([]);
+    setLegendas(new Map());
+    setSelecionado(0);
+    setAvisoArquivos(null);
+    if (seletor.current) seletor.current.value = "";
     requestAnimationFrame(() => caixaTexto.current?.focus());
   };
   // Arquivos soltos na conversa (arrastar e soltar) chegam por aqui.
@@ -300,6 +303,8 @@ export function CaixaDeEscrever({
       setConsulta(null);
       onResposta?.();
       setArquivos([]);
+      setLegendas(new Map());
+      setSelecionado(0);
       setAvisoArquivos(null);
       parou();
       if (seletor.current) seletor.current.value = "";
@@ -307,21 +312,30 @@ export function CaixaDeEscrever({
       const base = { deMim: true, autor: null, status: null, pendente: true, em: new Date().toISOString() } as const;
       const citada = v.citada?.waId ? { waId: v.citada.waId, texto: v.citada.texto, autorId: v.citada.deMim ? null : (v.citada.autorId ?? null) } : null;
       const pendentes: MensagemWhatsApp[] = v.arquivos.length
-        ? v.arquivos.map((f, i) => ({ ...base, id: `pendente-${crypto.randomUUID()}`, tipo: tipoDoArquivo(f), texto: i === 0 ? v.texto.trim() || null : null, arquivo: f.name, citada: null }))
+        ? v.arquivos.map((f, i) => {
+            const tipo = tipoDoArquivo(f);
+            // Foto e vídeo aparecem na hora, da cópia local (o servidor ainda não tem o arquivo).
+            const midia = tipo === "imagem" || tipo === "video" ? URL.createObjectURL(f) : undefined;
+            return { ...base, id: `pendente-${crypto.randomUUID()}`, tipo, texto: v.legendas[i]?.trim() || null, arquivo: f.name, citada: null, ...(midia ? { midia } : {}) };
+          })
         : [{ ...base, id: `pendente-${crypto.randomUUID()}`, tipo: "texto", texto: v.texto.trim() || null, arquivo: null, citada }];
       qc.setQueryData<MensagemWhatsApp[]>(chaveMensagens, (atual) => [...(atual ?? []), ...pendentes]);
-      return { pendentes: new Set(pendentes.map((p) => p.id)) };
+      return { pendentes: new Set(pendentes.map((p) => p.id)), locais: pendentes.flatMap((p) => (p.midia ? [p.midia] : [])) };
     },
     onError: (e: FalhaDoEnvio, v, ctx) => {
       qc.setQueryData<MensagemWhatsApp[]>(chaveMensagens, (atual) => (atual ?? []).filter((m) => !ctx?.pendentes.has(m.id)));
-      // Volta o que não saiu (os arquivos que já foram não se repetem).
-      if (!v.arquivos.length || e.primeiroFalhou) {
+      // Volta o que não saiu (os arquivos que já foram não se repetem), cada um com a legenda dele.
+      const restantes = e.restantes ?? v.arquivos;
+      const desde = v.arquivos.length - restantes.length;
+      if (desde === 0) {
         setTexto(v.texto);
         setMencoes(v.mencoes);
-      }
-      setArquivos(e.restantes ?? v.arquivos);
+      } else setTexto(v.legendas[desde] ?? "");
+      setLegendas(new Map(restantes.slice(1).map((f, j) => [f, v.legendas[desde + 1 + j] ?? ""])));
+      setArquivos(restantes);
+      setSelecionado(0);
     },
-    mutationFn: async ({ texto, arquivos, citada, mencoes }: Envio) => {
+    mutationFn: async ({ texto, arquivos, legendas, citada, mencoes }: Envio) => {
       if (!arquivos.length) {
         const final = textoParaEnviar(texto, mencoes);
         return enviarMensagemWhatsApp({
@@ -348,7 +362,7 @@ export function CaixaDeEscrever({
       for (let i = 0; i < arquivos.length; i++) {
         const arquivo = arquivos[i]!;
         try {
-          await enviarArquivo(conversa.id, arquivo, i === 0 ? texto : "", (pct) => setProgresso({ nome: arquivo.name, pct }));
+          await enviarArquivo(conversa.id, arquivo, legendas[i] ?? "", (pct) => setProgresso({ nome: arquivo.name, pct }));
         } catch (error) {
           throw Object.assign(error instanceof Error ? error : new Error("Não foi possível enviar o arquivo."), { restantes: arquivos.slice(i), primeiroFalhou: i === 0 });
         } finally {
@@ -357,18 +371,50 @@ export function CaixaDeEscrever({
       }
       return { modo: "real" as const };
     },
-    onSettled: () => {
+    onSettled: (_r, _e, _v, ctx) => {
       void qc.invalidateQueries({ queryKey: chaveMensagens });
       void qc.invalidateQueries({ queryKey: ["whatsapp", "conversas"] });
+      // As cópias locais saem depois que a mensagem de verdade tomou o lugar da pendente.
+      if (ctx?.locais.length) setTimeout(() => ctx.locais.forEach((u) => URL.revokeObjectURL(u)), 60_000);
     },
   });
   const submeter = (e: FormEvent) => {
     e.preventDefault();
-    if (texto.trim() || arquivos.length) enviar.mutate({ texto, arquivos, citada: respondendo, mencoes });
+    if (texto.trim() || arquivos.length) enviar.mutate({ texto, arquivos, legendas: arquivos.map((_, i) => legendaDe(i)), citada: respondendo, mencoes });
   };
   // Editor de imagem (02/12/2026): a foto anexada antes de enviar (indice) ou uma foto da conversa,
   // minha ou recebida, que vai editada como mensagem nova (indice null) sem mexer no que está na caixa.
   const [editando, setEditando] = useState<{ arquivo: Blob; nome: string; indice: number | null } | null>(null);
+  // Colar arquivo (print, foto copiada) com a conversa aberta, como no WhatsApp Web: fora de um campo
+  // de texto abre a prévia; com a prévia aberta, colar de novo acrescenta (também na legenda). A caixa
+  // de escrever trata o próprio colar (e marca o evento como tratado).
+  const formulario = useRef<HTMLFormElement>(null);
+  const colarRef = useRef<(e: ClipboardEvent) => void>(() => {});
+  colarRef.current = (e: ClipboardEvent) => {
+    const colados = [...(e.clipboardData?.files ?? [])];
+    if (!colados.length || e.defaultPrevented || editando || gravador.gravando) return;
+    // Só a caixa da conversa que está à vista, sem diálogo por cima (o que está no meio dela é dela
+    // mesma ou da prévia, que fica dentro do formulário).
+    const form = formulario.current;
+    if (!form?.isConnected || !form.getClientRects().length) return;
+    const r = form.getBoundingClientRect();
+    const topo = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    const alvo = e.target instanceof Element ? e.target : null;
+    const acrescenta = colarAcrescenta({
+      previaAberta: arquivos.length > 0,
+      naPrevia: !!(alvo && previa.current?.contains(alvo)),
+      emCampo: !!alvo?.closest("input, textarea, select, [contenteditable]:not([contenteditable='false'])"),
+      dialogoAberto: !topo || !form.contains(topo),
+    });
+    if (!acrescenta) return;
+    e.preventDefault();
+    adicionar(nomearColados(colados, arquivos.length));
+  };
+  useEffect(() => {
+    const ouvir = (e: ClipboardEvent) => colarRef.current(e);
+    document.addEventListener("paste", ouvir);
+    return () => document.removeEventListener("paste", ouvir);
+  }, []);
   const [legendaDaEditada, setLegendaDaEditada] = useState("");
   useEffect(() => {
     let vivo = true;
@@ -431,17 +477,19 @@ export function CaixaDeEscrever({
         legenda={
           editando.indice === null
             ? { valor: legendaDaEditada, aoMudar: setLegendaDaEditada }
-            : editando.indice === 0
-              ? { valor: texto, aoMudar: setTexto }
-              : undefined
+            : { valor: legendaDe(editando.indice), aoMudar: (v) => mudarLegenda(editando.indice!, v) }
         }
         aoCancelar={() => setEditando(null)}
         aoConcluir={(editado) => {
           const { indice } = editando;
           setEditando(null);
           if (indice === null) enviarEditada.mutate({ arquivo: editado, legenda: legendaDaEditada });
-          else setArquivos((as) => as.map((f, j) => (j === indice ? editado : f)));
-          requestAnimationFrame(() => caixaTexto.current?.focus());
+          else {
+            const antigo = arquivos[indice];
+            if (antigo && legendas.has(antigo)) setLegendas((m) => new Map(m).set(editado, m.get(antigo) ?? ""));
+            setArquivos((as) => as.map((f, j) => (j === indice ? editado : f)));
+          }
+          requestAnimationFrame(() => (indice === null ? caixaTexto.current : (legendaRef.current ?? caixaTexto.current))?.focus());
         }}
       />
     </Suspense>
@@ -450,7 +498,7 @@ export function CaixaDeEscrever({
     return <footer className="border-t border-linha bg-superficie px-5 py-3 text-sm text-muted">O envio pelo WhatsApp está desligado neste ambiente.</footer>;
   }
   return (
-    <form onSubmit={submeter} className="border-t border-linha bg-superficie px-5 py-3">
+    <form ref={formulario} onSubmit={submeter} className="border-t border-linha bg-superficie px-5 py-3">
       {respondendo && <RespondendoA m={respondendo} onFechar={() => onResposta?.()} />}
       {modo.data?.modo === "ensaio" && <p className="mb-1 text-xs text-muted">Modo de ensaio: a mensagem fica registrada no Omni e não sai pelo WhatsApp.</p>}
       {conversa.temporarias ? (
@@ -478,23 +526,24 @@ export function CaixaDeEscrever({
         </div>
       )}
       {arquivos.length > 0 && (
-        <div className="mb-2">
-          <ul aria-label="Arquivos para enviar" className="flex gap-2 overflow-x-auto pb-1">
-            {arquivos.map((f, i) => (
-              <Miniatura
-                key={`${f.name}-${f.size}-${f.lastModified}-${i}`}
-                arquivo={f}
-                tirar={() => setArquivos((as) => as.filter((_, j) => j !== i))}
-                editar={IMAGEM_EDITAVEL.test(f.type) && !vaiEmPartes(f.size) ? () => setEditando({ arquivo: f, nome: f.name, indice: i }) : undefined}
-              />
-            ))}
-          </ul>
-          <p className="text-xs text-muted">
-            {arquivos.length === 1 ? "1 arquivo" : `${arquivos.length} arquivos`}
-            {arquivos.length > 1 ? " · a legenda vai com o primeiro" : ""}
-            {avisoArquivos ? ` · ${avisoArquivos}` : ""}
-          </p>
-        </div>
+        <PreviaDosAnexos
+          raiz={previa}
+          refLegenda={legendaRef}
+          arquivos={arquivos}
+          selecionado={Math.min(selecionado, arquivos.length - 1)}
+          aoSelecionar={setSelecionado}
+          legenda={legendaDe(Math.min(selecionado, arquivos.length - 1))}
+          aoMudarLegenda={(v) => mudarLegenda(Math.min(selecionado, arquivos.length - 1), v)}
+          aoTirar={tirar}
+          aoFechar={fecharPrevia}
+          aoAdicionar={() => seletor.current?.click()}
+          aoEditar={podeEditar(arquivos[Math.min(selecionado, arquivos.length - 1)]!) ? (i) => setEditando({ arquivo: arquivos[i]!, nome: arquivos[i]!.name, indice: i }) : null}
+          aoEnviar={() => enviar.mutate({ texto, arquivos, legendas: arquivos.map((_, i) => legendaDe(i)), citada: respondendo, mencoes })}
+          enviando={enviar.isPending}
+          erro={enviar.isError ? (enviar.error as Error).message : null}
+          aviso={avisoArquivos}
+          maximo={MAX_ARQUIVOS}
+        />
       )}
       {arquivos.length === 0 && avisoArquivos && (
         <p className="mb-2 text-xs text-vermelho" role="alert">
@@ -609,7 +658,7 @@ export function CaixaDeEscrever({
               const colados = [...e.clipboardData.files];
               if (!colados.length) return;
               e.preventDefault();
-              adicionar(colados.map((f, i) => (f.name && f.name !== "image.png" ? f : new File([f], `imagem-colada-${i + 1}.${f.type.split("/")[1] ?? "png"}`, { type: f.type }))));
+              adicionar(nomearColados(colados, arquivos.length));
             }}
             onKeyDown={(e) => {
               // A lista aberta (marcar alguém ou respostas rápidas) pega as setas, Enter, Tab e Esc.
