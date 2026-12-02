@@ -16,14 +16,48 @@ export type ResultadoAgenda = {
   parciais: number;
   /** "Completas" bem menores que a agenda guardada: só acrescentadas (a ponte pode ter perdido contatos). */
   encolhidas: number;
+  /** Salvos que vieram só com o @lid (sem o telefone) e quantos ganharam o telefone pela ponte. */
+  soComLid: number;
+  telefonesAchados: number;
   diagnosticos: Array<{ diagnostico: DiagnosticoDaAgenda | null; mensagens: string[] }>;
 };
 
-export async function lerAgendas(
-  db: Db,
-  ponte: { contatos(telefone: string): Promise<{ contatos: ContatoSalvo[]; completa: boolean; diagnostico: DiagnosticoDaAgenda | null; mensagens: string[] }> },
-): Promise<ResultadoAgenda> {
-  const r: ResultadoAgenda = { numeros: 0, contatos: 0, erros: 0, vazias: 0, parciais: 0, encolhidas: 0, diagnosticos: [] };
+type PonteDaAgenda = {
+  contatos(telefone: string): Promise<{ contatos: ContatoSalvo[]; completa: boolean; diagnostico: DiagnosticoDaAgenda | null; mensagens: string[] }>;
+  lids?(telefone: string, lids: string[]): Promise<{ mapa: Record<string, string | null> }>;
+};
+
+/**
+ * Contato salvo que o WhatsApp manda só pelo @lid (sem o telefone, 02/12/2026): ficava fora da
+ * Nova conversa, que precisa do telefone para abrir a conversa — justamente quem nunca conversou
+ * com a pessoa. O telefone vem do mapeamento que a sessão já guardou (ação `lids` da ponte, nada
+ * é perguntado ao WhatsApp), em lotes de 100.
+ */
+async function completarTelefones(ponte: PonteDaAgenda, linha: string, contatos: ContatoSalvo[]): Promise<{ semTelefone: number; achados: number }> {
+  const lidDe = (c: ContatoSalvo) => (c.lid?.endsWith("@lid") ? c.lid : c.jid.endsWith("@lid") ? c.jid : null);
+  const sem = contatos.filter((c) => !c.telefone && lidDe(c));
+  let achados = 0;
+  if (!ponte.lids) return { semTelefone: sem.length, achados };
+  for (let i = 0; i < Math.min(sem.length, 3000); i += 100) {
+    const lote = sem.slice(i, i + 100);
+    try {
+      const { mapa } = await ponte.lids(linha, lote.map((c) => lidDe(c)!));
+      for (const c of lote) {
+        const t = mapa[lidDe(c)!];
+        if (t && /^\d{8,15}$/.test(t)) {
+          c.telefone = `${t}@s.whatsapp.net`;
+          achados += 1;
+        }
+      }
+    } catch {
+      break; // ponte antiga ou fora do ar: seguem sem o telefone, como antes
+    }
+  }
+  return { semTelefone: sem.length, achados };
+}
+
+export async function lerAgendas(db: Db, ponte: PonteDaAgenda): Promise<ResultadoAgenda> {
+  const r: ResultadoAgenda = { numeros: 0, contatos: 0, erros: 0, vazias: 0, parciais: 0, encolhidas: 0, soComLid: 0, telefonesAchados: 0, diagnosticos: [] };
   const numeros = await db
     .select({ id: schema.whatsappNumbers.id, telefone: schema.whatsappNumbers.phone })
     .from(schema.whatsappNumbers)
@@ -39,6 +73,9 @@ export async function lerAgendas(
         r.vazias += 1;
         continue;
       }
+      const t = await completarTelefones(ponte, n.telefone!, contatos);
+      r.soComLid += t.semTelefone;
+      r.telefonesAchados += t.achados;
       // Parcial (ex.: só o contato adicionado pelo Omni depois de reiniciar a Evolution): acrescenta
       // sem apagar o resto e sem marcar a leitura.
       if (!completa) {

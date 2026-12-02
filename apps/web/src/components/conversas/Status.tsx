@@ -6,6 +6,7 @@ import { createPortal } from "react-dom";
 import { quandoCurto } from "../../lib/datas-sp.ts";
 import { marcarStatusVisto, statusDoWhatsApp, type StatusDeAlguem } from "../../lib/status-fns.ts";
 import { Carregando } from "../comum/Carregando.tsx";
+import { fotoEmPe } from "../../lib/foto-em-pe.ts";
 
 /**
  * Status do WhatsApp no Omni (30/11/2026), como no WhatsApp Web: "Meu status" (com "Adicionar"), os
@@ -188,7 +189,7 @@ function DialogoPostarStatus({ real, fechar }: { real: boolean; fechar: () => vo
       const form = new FormData();
       form.set("texto", texto);
       if (modo === "texto") form.set("fundo", fundo);
-      if (modo === "midia" && arquivo) form.set("arquivo", arquivo);
+      if (modo === "midia" && arquivo) form.set("arquivo", await fotoEmPe(arquivo));
       const r = await fetch("/api/whatsapp/postar-status", { method: "POST", body: form });
       const corpo = (await r.json().catch(() => ({}))) as { erro?: string };
       if (!r.ok) throw new Error(corpo.erro ?? "O status não saiu.");

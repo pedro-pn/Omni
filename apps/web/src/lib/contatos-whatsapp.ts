@@ -30,3 +30,28 @@ export function juntarContatosDoWhatsApp(
     (a, b) => Number(!a.nome) - Number(!b.nome) || (a.nome && b.nome ? a.nome.localeCompare(b.nome, "pt-BR", { sensitivity: "base" }) : 0) || a.telefone.localeCompare(b.telefone),
   );
 }
+
+/** Sem acento e em minúsculas, para a busca ("joao" acha "João"). */
+export const semAcento = (t: string) => t.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+
+/**
+ * O contato bate com a busca: cada palavra no nome, sem acento e em qualquer ordem ("ana obra"
+ * acha "Ana (obra)"), ou, com 3 dígitos ou mais, o telefone.
+ */
+export function contatoBate(c: ContatoWhatsApp, termo: string): boolean {
+  const palavras = semAcento(termo).split(/\s+/).filter(Boolean);
+  if (!palavras.length) return true;
+  const nome = semAcento(c.nome ?? "");
+  const digitos = termo.replace(/\D/g, "");
+  return palavras.every((p) => nome.includes(p)) || (digitos.length >= 3 && c.telefone.includes(digitos));
+}
+
+/**
+ * Contatos na busca da lista de conversas (como no WhatsApp Web, 02/12/2026): os salvos que batem
+ * com a busca e ainda não têm conversa na lista — para começar a conversa com quem nunca falou
+ * (ou falou há muito tempo) sem abrir o WhatsApp Web.
+ */
+export function contatosParaABusca(contatos: ContatoWhatsApp[], termo: string, telefonesComConversa: Set<string>, limite = 30): ContatoWhatsApp[] {
+  if (semAcento(termo.trim()).length < 2) return [];
+  return contatos.filter((c) => c.nome && !telefonesComConversa.has(c.telefone) && contatoBate(c, termo)).slice(0, limite);
+}

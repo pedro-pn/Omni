@@ -15,6 +15,7 @@ import { NOME_TEMPORARIAS } from "./ControleDaConversa.tsx";
 import { MenuDeAnexar } from "./EnviarEspecial.tsx";
 import { useContaComercial } from "./Comercial.tsx";
 import { consultaDeResposta, filtrarRespostas, inserirResposta, type RespostaRapida } from "../../lib/comercial.ts";
+import { fotoEmPe } from "../../lib/foto-em-pe.ts";
 
 /**
  * A caixa de escrever da conversa, como no WhatsApp Web (30/11/2026): rascunho por conversa,
@@ -40,7 +41,9 @@ function tipoDoArquivo(f: File): MensagemWhatsApp["tipo"] {
   return "documento";
 }
 
-async function enviarArquivo(chatId: string, arquivo: File, legenda: string) {
+async function enviarArquivo(chatId: string, original: File, legenda: string) {
+  // Foto do celular com a marca de giro no EXIF: vai já em pé (a Evolution apaga o EXIF).
+  const arquivo = await fotoEmPe(original);
   if (arquivo.size > MAX_BYTES) throw new Error(`${arquivo.name}: grande demais (até 16 MB).`);
   const form = new FormData();
   form.set("chatId", chatId);
