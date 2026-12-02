@@ -90,6 +90,8 @@ export interface WhatsApp {
   perfilComercial(instancia: string, numero: string): Promise<PerfilComercial | null>;
   /** Grupos, como no WhatsApp Web: dados, editar, participantes, configurações, link, sair e criar. */
   dadosDoGrupo(instancia: string, jid: string): Promise<DadosDoGrupo | null>;
+  /** Nome de todos os grupos do número numa leitura só (número recém-conectado, com muitos grupos sem nome). */
+  nomesDosGrupos(instancia: string): Promise<Array<{ jid: string; nome: string | null }>>;
   mudarNomeDoGrupo(instancia: string, jid: string, nome: string): Promise<void>;
   mudarDescricaoDoGrupo(instancia: string, jid: string, descricao: string): Promise<void>;
   mudarFotoDoGrupo(instancia: string, jid: string, imagem: Buffer): Promise<void>;

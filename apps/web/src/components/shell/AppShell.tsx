@@ -544,6 +544,16 @@ export function AppShell({ me }: { me: Me }) {
               >
                 {dark ? <Sun size={16} /> : <Moon size={16} />} {dark ? "Tema claro" : "Tema escuro"}
               </button>
+              {/* No celular o trilho não tem a engrenagem: a Administração fica aqui (02/12/2026). */}
+              {(me.profiles.includes("admin") || me.profiles.includes("diretoria")) && (
+                <Link
+                  to="/admin"
+                  search={{ aba: "pessoas" }}
+                  className="mt-1 flex w-full items-center gap-2 rounded-md px-2 py-1.5 hover:bg-superficie-2 md:hidden"
+                >
+                  <Settings size={16} /> Administração
+                </Link>
+              )}
               {!semAcesso && <PrismaConexao />}
               {!semAcesso && (
                 <button

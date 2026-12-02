@@ -62,4 +62,39 @@ describe.skipIf(!available)("nome dos grupos", () => {
     const nomes = (await owner.query<{ jid: string; name: string | null }>("SELECT jid, name FROM whatsapp_chats WHERE number_id = $1 ORDER BY jid", [numero])).rows;
     expect(Object.fromEntries(nomes.map((n) => [n.jid, n.name]))).toEqual({ [semNome]: "Missão 1234 - Cliente", [comNome]: "Já tem nome" });
   });
+
+  it("número recém-conectado: só ele, e todos os grupos sem nome numa leitura só", async () => {
+    // Outro número conectado no banco de teste não é consultado.
+    const lidos: string[] = [];
+    const outroGrupo = `12036322${tag.replace(/\D/g, "9").padEnd(10, "9").slice(0, 10)}@g.us`;
+    await owner.query("UPDATE whatsapp_chats SET name = NULL WHERE number_id = $1 AND jid = $2", [numero, semNome]);
+    await owner.query("INSERT INTO whatsapp_chats (number_id, jid, is_group, name) VALUES ($1, $2, true, NULL)", [numero, outroGrupo]);
+    let porGrupo = 0;
+    const fonte = {
+      conversas: async (inst: string) => {
+        lidos.push(inst);
+        return [];
+      },
+      contatos: async () => [],
+      dadosDoGrupo: async () => {
+        porGrupo += 1;
+        return null;
+      },
+      nomesDosGrupos: async (inst: string) =>
+        inst === instancia
+          ? [
+              { jid: semNome, nome: "Obra A" },
+              { jid: outroGrupo, nome: "Obra B" },
+              { jid: comNome, nome: "Não troca por aqui" },
+            ]
+          : [],
+    };
+    const r = await atualizarPerfis(createWorkerDb(worker), fonte, { numberId: numero, todosOsGrupos: true });
+    expect(lidos).toEqual([instancia]);
+    expect(r.gruposDeUmaVez).toBe(2);
+    // Todos ganharam nome: nenhum precisou da leitura grupo a grupo.
+    expect(porGrupo).toBe(0);
+    const nomes = (await owner.query<{ jid: string; name: string | null }>("SELECT jid, name FROM whatsapp_chats WHERE number_id = $1", [numero])).rows;
+    expect(Object.fromEntries(nomes.map((n) => [n.jid, n.name]))).toEqual({ [semNome]: "Obra A", [outroGrupo]: "Obra B", [comNome]: "Já tem nome" });
+  });
 });

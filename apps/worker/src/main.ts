@@ -29,6 +29,7 @@ import { completarContextoAntigo, recuperarRecentes } from "./whatsapp/historico
 import { atualizarPerfis } from "./whatsapp/perfis.ts";
 import { lerAgendas } from "./whatsapp/agenda.ts";
 import { lerLigacoesDoCelular } from "./whatsapp/ligacoes-do-celular.ts";
+import { agendarAoConectar, FILA_AO_CONECTAR, ouvirConexoesDoWhatsApp } from "./whatsapp/ao-conectar.ts";
 import { apagarTemporariasVencidas, lerContas } from "./whatsapp/conta.ts";
 import { syncPrismaComercial } from "./sync/prisma-comercial.ts";
 import { syncRelatorios } from "./sync/filtroapp-relatorios.ts";
@@ -81,6 +82,7 @@ import { ehFalhaPassageira, FALHAS_PASSAGEIRAS_PARA_AVISAR } from "@omni/core";
  *   whatsapp-perfis    30 min  nome dos grupos e endereço da foto das conversas (lista da Evolution)
  *   whatsapp-agenda    6 h     contatos salvos na agenda do celular (ponte de ações; 0088)
  *   whatsapp-ligacoes 30 min  ligações do celular: histórico do pareamento e as de depois da conexão (ponte; 0108)
+ *   whatsapp-ao-conectar  aviso  número que acabou de conectar: nomes, fotos, agenda e ligações dele em 20 s, 3 e 10 min (0106, 0108)
  *   chamadas-arquivar   2 min  gravações → M4A cifrado no SharePoint (OmniAnexos); apaga de vez as excluídas/vencidas
  *   ia-alertas         15 min  alertas pedidos à IA (@IA, /alerta): lê RDOs novos (IA_ALERTAS) e publica disparos na janela útil
  *   ia-assinaturas     30 min  nome, cargo e empresa dos remetentes externos pela assinatura (IA_ASSINATURAS; texto não guardado)
@@ -242,6 +244,7 @@ if (env.PRISMA_OMNI_READER_TOKEN) {
 let enviarPeloGraph: EnviarEmail | null = null;
 let graphGeral: GraphClient | null = null;
 let pararAvisosGraph: (() => Promise<void>) | null = null;
+let pararConexoesWhatsApp: (() => Promise<void>) | null = null;
 if (env.GRAPH_TENANT_ID && env.GRAPH_CLIENT_ID && env.GRAPH_PRIVATE_KEY_PATH && env.GRAPH_CERT_SHA256_THUMBPRINT) {
   const graph = new GraphClient({
     tenantId: env.GRAPH_TENANT_ID,
@@ -303,9 +306,25 @@ if (env.WHATSAPP_EVOLUTION_URL && env.WHATSAPP_EVOLUTION_KEY) {
   await tarefa("whatsapp-perfis", "*/30 * * * *", () => atualizarPerfis(db, evolution));
   // Mensagens temporárias vencidas somem do Omni como somem do WhatsApp (0098).
   await tarefa("whatsapp-temporarias", "*/10 * * * *", () => apagarTemporariasVencidas(db));
+  const ponte = env.WHATSAPP_ACOES_URL && env.WHATSAPP_ACOES_TOKEN ? new PonteDeAcoes({ url: env.WHATSAPP_ACOES_URL, token: env.WHATSAPP_ACOES_TOKEN }) : null;
+  // Número que acabou de conectar (0106): nomes, fotos e agenda só dele, na hora (aviso do banco).
+  await boss.createQueue(FILA_AO_CONECTAR, { policy: "standard", retryLimit: 1, retryDelay: 60, expireInSeconds: 15 * 60 });
+  await boss.work<{ numberId: string }>(FILA_AO_CONECTAR, async ([job]) => {
+    const numberId = job?.data?.numberId;
+    if (!numberId) return;
+    try {
+      log(FILA_AO_CONECTAR, {
+        perfis: await atualizarPerfis(db, evolution, { numberId, todosOsGrupos: true }),
+        ...(ponte ? { agenda: await lerAgendas(db, ponte, { numberId }), ligacoes: await lerLigacoesDoCelular(db, ponte, { numberId }) } : {}),
+      });
+    } catch (error) {
+      if (!ehFalhaPassageira(error)) await registrarErroDoWorker(db, error, FILA_AO_CONECTAR);
+      throw error;
+    }
+  });
+  pararConexoesWhatsApp = ouvirConexoesDoWhatsApp(env.DATABASE_URL_WORKER, (numberId) => void agendarAoConectar(boss, numberId));
   // Agenda do celular (0088): só com a ponte de ações ligada na Evolution.
-  if (env.WHATSAPP_ACOES_URL && env.WHATSAPP_ACOES_TOKEN) {
-    const ponte = new PonteDeAcoes({ url: env.WHATSAPP_ACOES_URL, token: env.WHATSAPP_ACOES_TOKEN });
+  if (ponte) {
     // Não roda na partida: a ponte só escuta depois que a Evolution reconecta os números.
     await tarefa("whatsapp-agenda", "20 */6 * * *", () => lerAgendas(db, ponte), false);
     // Silenciadas e bloqueados do celular (0098).
@@ -399,6 +418,7 @@ async function shutdown(signal: string) {
   console.log(`[worker] ${signal}: encerrando`);
   await pararPush?.();
   await pararAvisosGraph?.();
+  await pararConexoesWhatsApp?.();
   await boss.stop({ graceful: true, timeout: 20_000 });
   await pool.end();
   process.exit(0);
