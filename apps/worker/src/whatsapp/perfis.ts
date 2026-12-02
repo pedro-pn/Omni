@@ -12,12 +12,23 @@ import { and, eq, isNull, sql } from "drizzle-orm";
  * só pelo @lid ganha o número e o nome da agenda.
  * A foto não é baixada: guarda-se o endereço no WhatsApp, lido pelo servidor
  * do Omni quando alguém que vê o número abre a lista (/api/whatsapp/foto).
+ *
+ * Número que acabou de conectar (`numberId` + `todosOsGrupos`, job whatsapp-ao-conectar, 0106): só
+ * ele, e os grupos ainda sem nome pegam o nome numa leitura só de todos os grupos — sem isso, um
+ * número com 100 grupos levava horas mostrando "Grupo" (20 por rodada de 30 min).
  */
-export type ResultadoPerfis = { numeros: number; atualizadas: number; erros: number };
+export type ResultadoPerfis = { numeros: number; atualizadas: number; erros: number; gruposDeUmaVez?: number };
 
-export async function atualizarPerfis(db: Db, fonte: Pick<WhatsApp, "conversas" | "contatos"> & Partial<Pick<WhatsApp, "dadosDoGrupo">>): Promise<ResultadoPerfis> {
+export async function atualizarPerfis(
+  db: Db,
+  fonte: Pick<WhatsApp, "conversas" | "contatos"> & Partial<Pick<WhatsApp, "dadosDoGrupo" | "nomesDosGrupos">>,
+  opcoes: { numberId?: string; todosOsGrupos?: boolean } = {},
+): Promise<ResultadoPerfis> {
   const r: ResultadoPerfis = { numeros: 0, atualizadas: 0, erros: 0 };
-  const numeros = await db.select().from(schema.whatsappNumbers).where(eq(schema.whatsappNumbers.status, "conectado"));
+  const numeros = await db
+    .select()
+    .from(schema.whatsappNumbers)
+    .where(and(eq(schema.whatsappNumbers.status, "conectado"), opcoes.numberId ? eq(schema.whatsappNumbers.id, opcoes.numberId) : undefined));
   for (const n of numeros) {
     r.numeros += 1;
     let lista;
@@ -49,6 +60,29 @@ export async function atualizarPerfis(db: Db, fonte: Pick<WhatsApp, "conversas" 
         )
       ).rows;
       if (x?.mudou) r.atualizadas += 1;
+    }
+    // Número recém-conectado: todos os grupos sem nome de uma vez.
+    if (opcoes.todosOsGrupos && fonte.nomesDosGrupos) {
+      const semNome = new Set(
+        (
+          await db
+            .select({ jid: schema.whatsappChats.jid })
+            .from(schema.whatsappChats)
+            .where(and(eq(schema.whatsappChats.numberId, n.id), eq(schema.whatsappChats.isGroup, true), isNull(schema.whatsappChats.name)))
+        ).map((g) => g.jid),
+      );
+      if (semNome.size) {
+        const grupos = await fonte.nomesDosGrupos(n.instanceName).catch((error: unknown) => {
+          if (error instanceof WhatsAppError) return null;
+          throw error;
+        });
+        for (const g of grupos ?? []) {
+          if (!g.nome || !semNome.has(g.jid)) continue;
+          const [x] = (await db.execute<{ mudou: boolean | null }>(sql`SELECT app.whatsapp_perfil_conversa(${n.id}::uuid, ${g.jid}, ${g.nome}, NULL, false, NULL) AS mudou`)).rows;
+          if (x?.mudou) r.gruposDeUmaVez = (r.gruposDeUmaVez ?? 0) + 1;
+        }
+        r.atualizadas += r.gruposDeUmaVez ?? 0;
+      }
     }
     // Grupo ainda sem nome (a lista de conversas da Evolution pode não trazer o de um grupo
     // recém-criado): o nome pelos dados do próprio grupo, até 20 por rodada.
