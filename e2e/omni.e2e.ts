@@ -191,14 +191,19 @@ describe("Omni de ponta a ponta", () => {
   });
 
   it("missão com novidade em Tudo: abre ali mesmo (sem trocar para WhatsApp › Missões) e segue na lista depois de lida", async () => {
-    const code = `98${String(Date.now()).slice(-6)}`;
+    // O código da missão tem 4 dígitos e é único: usa um livre (o 9901 é do teste do Resumo).
     const [m] = (
       await owner.query(
         `INSERT INTO missions (code, filtroapp_project_id, client_name, is_active, filtroapp_updated_at)
-         VALUES ($1, $2, 'Cliente da caixa', true, now()) RETURNING id`,
-        [code, `e2e-${code}`],
+         SELECT c::text, 'e2e-caixa-' || $1, 'Cliente da caixa', true, now()
+           FROM generate_series(9000, 9899) c
+          WHERE NOT EXISTS (SELECT 1 FROM missions WHERE code = c::text)
+          ORDER BY c LIMIT 1
+         RETURNING id, code`,
+        [String(Date.now())],
       )
     ).rows;
+    const code: string = m.code;
     const autor = await pessoa("e2e.autor@omni.invalid", ["operacao"]);
     await owner.query(
       "INSERT INTO mission_messages (mission_id, channel, author_person_id, kind, body) VALUES ($1, 'interno', $2, 'texto', 'Equipe chegou ao cliente.')",
