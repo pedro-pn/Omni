@@ -2,7 +2,9 @@ import { dentroDoLimite, podeSairPeloWhatsApp } from "@omni/core";
 import { schema, withPerson } from "@omni/db";
 import { WhatsAppError } from "@omni/integrations/whatsapp";
 import { eq, sql } from "drizzle-orm";
+import { createReadStream } from "node:fs";
 
+import { MAX_ARQUIVO_WHATSAPP } from "../lib/arquivo-grande.ts";
 import { ErroParaTela } from "../lib/erros.ts";
 import { getPool } from "./db.ts";
 import { getEnv } from "./env.ts";
@@ -53,47 +55,7 @@ export async function enviarPeloWhatsApp(
   if (arquivo && !arquivo.voz && !arquivo.figurinha && (!TIPOS_ARQUIVO.test(arquivo.mimetype) || arquivo.conteudo.length > MAX_ARQUIVO || !arquivo.conteudo.length)) {
     throw new ErroParaTela("Arquivo não aceito: use foto, PDF, documento do Office, áudio ou vídeo de até 16 MB.");
   }
-  const { saida, alvo } = await withPerson(getPool(), personId, async (db) => {
-    const [conversa] = await db
-      .select({
-        jid: schema.whatsappChats.jid,
-        telefone: schema.whatsappChats.phone,
-        grupo: schema.whatsappChats.isGroup,
-        numberId: schema.whatsappChats.numberId,
-        instancia: schema.whatsappNumbers.instanceName,
-        linha: schema.whatsappNumbers.phone,
-        temporarias: schema.whatsappChats.ephemeralSeconds,
-      })
-      .from(schema.whatsappChats)
-      .innerJoin(schema.whatsappNumbers, eq(schema.whatsappNumbers.id, schema.whatsappChats.numberId))
-      .where(eq(schema.whatsappChats.id, chatId));
-    if (!conversa) throw new ErroParaTela("Conversa não encontrada.");
-    // Contato identificado só por @lid (sem número): o WhatsApp não aceita envio por esse identificador.
-    if (!conversa.grupo && !conversa.telefone && conversa.jid.endsWith("@lid")) throw new ErroParaTela("Este contato não mostra o número. Responda pelo celular.");
-    const minuto = new Date(Date.now() - 60_000);
-    const [contagem] = (
-      await db.execute<{ pessoa: number; numero: number }>(sql`
-        SELECT count(*) FILTER (WHERE o.person_id = ${personId}::uuid)::int AS pessoa, count(*)::int AS numero
-          FROM whatsapp_outbox o JOIN whatsapp_chats c ON c.id = o.chat_id
-         WHERE c.number_id = ${conversa.numberId}::uuid AND o.created_at >= ${minuto}`)
-    ).rows;
-    if (!dentroDoLimite(contagem ?? { pessoa: 0, numero: 0 })) throw new ErroParaTela("Muitas mensagens em pouco tempo. Espere um minuto.");
-    try {
-      const [registro] = await db
-        .insert(schema.whatsappOutbox)
-        .values({
-          chatId,
-          personId,
-          body: texto,
-          mode: modo,
-          ...(arquivo ? { fileName: arquivo.nome, fileMime: arquivo.mimetype, fileSize: arquivo.conteudo.length } : {}),
-        })
-        .returning({ id: schema.whatsappOutbox.id });
-      return { saida: registro!.id, alvo: conversa };
-    } catch {
-      throw new ErroParaTela("Você não pode responder por este número (ou ele está desconectado).");
-    }
-  });
+  const { saida, alvo } = await registrarSaida(personId, chatId, texto, modo, arquivo ? { nome: arquivo.nome, mimetype: arquivo.mimetype, tamanho: arquivo.conteudo.length } : null);
   if (modo === "ensaio") return { modo };
   const w = getWhatsApp();
   const para = alvo.grupo ? alvo.jid : (alvo.telefone ?? alvo.jid);
@@ -153,5 +115,112 @@ export async function enviarPeloWhatsApp(
       db.update(schema.whatsappOutbox).set({ status: "erro", error: error instanceof WhatsAppError ? (error.code ?? String(error.status)) : "erro" }).where(eq(schema.whatsappOutbox.id, saida)),
     );
     throw new ErroParaTela("A mensagem não saiu. Confira se o número está conectado e tente de novo.");
+  }
+}
+
+/**
+ * Registra o envio em whatsapp_outbox (RLS: só quem responde pelo número, com ele conectado), depois
+ * de conferir a conversa e o limite por minuto. Devolve o registro e para onde a mensagem vai.
+ */
+async function registrarSaida(personId: string, chatId: string, texto: string, modo: "ensaio" | "real", arquivo: { nome: string; mimetype: string; tamanho: number } | null) {
+  return withPerson(getPool(), personId, async (db) => {
+    const [conversa] = await db
+      .select({
+        jid: schema.whatsappChats.jid,
+        telefone: schema.whatsappChats.phone,
+        grupo: schema.whatsappChats.isGroup,
+        numberId: schema.whatsappChats.numberId,
+        instancia: schema.whatsappNumbers.instanceName,
+        linha: schema.whatsappNumbers.phone,
+        temporarias: schema.whatsappChats.ephemeralSeconds,
+      })
+      .from(schema.whatsappChats)
+      .innerJoin(schema.whatsappNumbers, eq(schema.whatsappNumbers.id, schema.whatsappChats.numberId))
+      .where(eq(schema.whatsappChats.id, chatId));
+    if (!conversa) throw new ErroParaTela("Conversa não encontrada.");
+    // Contato identificado só por @lid (sem número): o WhatsApp não aceita envio por esse identificador.
+    if (!conversa.grupo && !conversa.telefone && conversa.jid.endsWith("@lid")) throw new ErroParaTela("Este contato não mostra o número. Responda pelo celular.");
+    const minuto = new Date(Date.now() - 60_000);
+    const [contagem] = (
+      await db.execute<{ pessoa: number; numero: number }>(sql`
+        SELECT count(*) FILTER (WHERE o.person_id = ${personId}::uuid)::int AS pessoa, count(*)::int AS numero
+          FROM whatsapp_outbox o JOIN whatsapp_chats c ON c.id = o.chat_id
+         WHERE c.number_id = ${conversa.numberId}::uuid AND o.created_at >= ${minuto}`)
+    ).rows;
+    if (!dentroDoLimite(contagem ?? { pessoa: 0, numero: 0 })) throw new ErroParaTela("Muitas mensagens em pouco tempo. Espere um minuto.");
+    try {
+      const [registro] = await db
+        .insert(schema.whatsappOutbox)
+        .values({
+          chatId,
+          personId,
+          body: texto,
+          mode: modo,
+          ...(arquivo ? { fileName: arquivo.nome, fileMime: arquivo.mimetype, fileSize: arquivo.tamanho } : {}),
+        })
+        .returning({ id: schema.whatsappOutbox.id });
+      return { saida: registro!.id, alvo: conversa };
+    } catch {
+      throw new ErroParaTela("Você não pode responder por este número (ou ele está desconectado).");
+    }
+  });
+}
+
+/** Antes de subir um arquivo grande: a conversa existe para a pessoa, o número está conectado e o contato aceita envio. */
+export async function conferirConversaParaArquivo(personId: string, chatId: string): Promise<void> {
+  if (!podeSairPeloWhatsApp("conversa")) throw new ErroParaTela("Envio não permitido.");
+  const modo = getEnv().WHATSAPP_ENVIO;
+  if (modo === "desligado") throw new ErroParaTela("O envio pelo WhatsApp está desligado neste ambiente.");
+  if (modo === "real" && !getPonteDeAcoes()) throw new ErroParaTela("Arquivos acima de 16 MB ainda não saem por este ambiente.");
+  const [c] = await withPerson(getPool(), personId, (db) =>
+    db
+      .select({ jid: schema.whatsappChats.jid, telefone: schema.whatsappChats.phone, grupo: schema.whatsappChats.isGroup, status: schema.whatsappNumbers.status, responde: sql<boolean>`app.ve_numero_whatsapp(${schema.whatsappNumbers.id})` })
+      .from(schema.whatsappChats)
+      .innerJoin(schema.whatsappNumbers, eq(schema.whatsappNumbers.id, schema.whatsappChats.numberId))
+      .where(eq(schema.whatsappChats.id, chatId)),
+  );
+  if (!c) throw new ErroParaTela("Conversa não encontrada.");
+  // A mesma regra da tela para "pode responder" (o registro do envio confere de novo no fim).
+  if (!c.responde || c.status !== "conectado") throw new ErroParaTela("Você não pode responder por este número (ou ele está desconectado).");
+  if (!c.grupo && !c.telefone && c.jid.endsWith("@lid")) throw new ErroParaTela("Este contato não mostra o número. Responda pelo celular.");
+}
+
+/** Arquivo grande pronto no disco (arquivos-grandes.ts): o caminho e o tamanho conferido. */
+export type ArquivoGrande = { caminho: string; tamanho: number; mimetype: string; nome: string };
+
+/**
+ * Arquivo acima de 16 MB e até 500 MB (02/12/2026): sai como documento (o WhatsApp aceita documento
+ * de até 2 GB e não comprime) pela ponte de ações, lido do disco em fluxo — a Evolution só aceitaria
+ * em base64. Mesmas travas do envio de sempre; em ensaio, registra e não sai.
+ */
+export async function enviarArquivoGrande(personId: string, chatId: string, legenda: string, arquivo: ArquivoGrande): Promise<{ modo: "ensaio" | "real" }> {
+  if (!podeSairPeloWhatsApp("conversa")) throw new ErroParaTela("Envio não permitido.");
+  const modo = getEnv().WHATSAPP_ENVIO;
+  if (modo === "desligado") throw new ErroParaTela("O envio pelo WhatsApp está desligado neste ambiente.");
+  if (!TIPOS_ARQUIVO.test(arquivo.mimetype) || arquivo.tamanho <= MAX_ARQUIVO || arquivo.tamanho > MAX_ARQUIVO_WHATSAPP) {
+    throw new ErroParaTela("Arquivo não aceito: use foto, PDF, documento do Office, áudio ou vídeo de até 500 MB.");
+  }
+  const ponte = getPonteDeAcoes();
+  if (modo === "real" && !ponte) throw new ErroParaTela("Arquivos acima de 16 MB ainda não saem por este ambiente.");
+  const { saida, alvo } = await registrarSaida(personId, chatId, legenda, modo, { nome: arquivo.nome, mimetype: arquivo.mimetype, tamanho: arquivo.tamanho });
+  if (modo === "ensaio") return { modo };
+  try {
+    if (!ponte || !alvo.linha) throw new WhatsAppError("Ponte ou linha indisponível", 503, "indisponivel");
+    const jid = alvo.grupo ? alvo.jid : alvo.telefone ? `${alvo.telefone}@s.whatsapp.net` : alvo.jid;
+    const enviada = await ponte.enviarArquivo(alvo.linha, jid, {
+      corpo: createReadStream(arquivo.caminho),
+      tamanho: arquivo.tamanho,
+      mimetype: arquivo.mimetype,
+      nome: arquivo.nome,
+      legenda: legenda || undefined,
+      expiracao: alvo.grupo ? null : alvo.temporarias,
+    });
+    await withPerson(getPool(), personId, (db) => db.update(schema.whatsappOutbox).set({ status: "enviada", waId: enviada.id }).where(eq(schema.whatsappOutbox.id, saida)));
+    return { modo };
+  } catch (error) {
+    await withPerson(getPool(), personId, (db) =>
+      db.update(schema.whatsappOutbox).set({ status: "erro", error: error instanceof WhatsAppError ? (error.code ?? String(error.status)) : "erro" }).where(eq(schema.whatsappOutbox.id, saida)),
+    );
+    throw new ErroParaTela("O arquivo não saiu. Confira se o número está conectado e tente de novo.");
   }
 }

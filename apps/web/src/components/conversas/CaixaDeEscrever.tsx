@@ -16,6 +16,7 @@ import { MenuDeAnexar } from "./EnviarEspecial.tsx";
 import { useContaComercial } from "./Comercial.tsx";
 import { consultaDeResposta, filtrarRespostas, inserirResposta, type RespostaRapida } from "../../lib/comercial.ts";
 import { fotoEmPe } from "../../lib/foto-em-pe.ts";
+import { MAX_ARQUIVO_DIRETO, MAX_ARQUIVO_WHATSAPP, porcentagem, vaiEmPartes } from "../../lib/arquivo-grande.ts";
 
 /**
  * A caixa de escrever da conversa, como no WhatsApp Web (30/11/2026): rascunho por conversa,
@@ -25,7 +26,7 @@ import { fotoEmPe } from "../../lib/foto-em-pe.ts";
  */
 
 export const MAX_ARQUIVOS = 10;
-const MAX_BYTES = 16 * 1024 * 1024;
+const MAX_BYTES = MAX_ARQUIVO_DIRETO;
 const TIPOS = "image/jpeg,image/png,image/webp,video/mp4,audio/*,application/pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.zip,.csv,.txt";
 
 /** Para a conversa entregar à caixa os arquivos soltos nela (arrastar e soltar). */
@@ -35,16 +36,20 @@ type Envio = { texto: string; arquivos: File[]; citada?: MensagemWhatsApp | null
 type FalhaDoEnvio = Error & { restantes?: File[]; primeiroFalhou?: boolean };
 
 function tipoDoArquivo(f: File): MensagemWhatsApp["tipo"] {
+  // Acima de 16 MB sai como documento (arquivo-grande.ts).
+  if (vaiEmPartes(f.size)) return "documento";
   if (f.type.startsWith("image/")) return "imagem";
   if (f.type.startsWith("video/")) return "video";
   if (f.type.startsWith("audio/")) return "audio";
   return "documento";
 }
 
-async function enviarArquivo(chatId: string, original: File, legenda: string) {
+async function enviarArquivo(chatId: string, original: File, legenda: string, aoProgredir?: (pct: number) => void) {
+  // Acima de 16 MB: em partes, como documento (que guarda o EXIF; não precisa girar a foto).
+  if (vaiEmPartes(original.size)) return enviarEmPartes(chatId, original, legenda, aoProgredir);
   // Foto do celular com a marca de giro no EXIF: vai já em pé (a Evolution apaga o EXIF).
   const arquivo = await fotoEmPe(original);
-  if (arquivo.size > MAX_BYTES) throw new Error(`${arquivo.name}: grande demais (até 16 MB).`);
+  if (arquivo.size > MAX_BYTES) return enviarEmPartes(chatId, arquivo, legenda, aoProgredir);
   const form = new FormData();
   form.set("chatId", chatId);
   form.set("legenda", legenda);
@@ -52,6 +57,52 @@ async function enviarArquivo(chatId: string, original: File, legenda: string) {
   const r = await fetch("/api/whatsapp/arquivo", { method: "POST", body: form });
   const corpo = (await r.json().catch(() => ({}))) as { erro?: string };
   if (!r.ok) throw new Error(corpo.erro ?? `Não foi possível enviar ${arquivo.name}.`);
+}
+
+type RespostaDoEnvio = { erro?: string; id?: string; parte?: number; recebidos?: number };
+const lerResposta = (r: Response) => r.json().catch(() => ({})) as Promise<RespostaDoEnvio>;
+
+/**
+ * Arquivo acima de 16 MB, até 500 MB (02/12/2026): sobe em partes de 8 MB, em ordem; se uma parte
+ * falha, o servidor diz de onde continuar e ela vai de novo (até 3 vezes seguidas). Com tudo lá, o
+ * servidor manda como documento. Desistiu ou deu erro: o que subiu é apagado.
+ */
+async function enviarEmPartes(chatId: string, arquivo: File, legenda: string, aoProgredir?: (pct: number) => void) {
+  if (arquivo.size > MAX_ARQUIVO_WHATSAPP) throw new Error(`${arquivo.name}: grande demais (até 500 MB).`);
+  const inicio = await fetch("/api/whatsapp/arquivo-grande", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ chatId, nome: arquivo.name, mimetype: arquivo.type, tamanho: arquivo.size, legenda }),
+  });
+  const comeco = await lerResposta(inicio);
+  if (!inicio.ok || !comeco.id || !comeco.parte) throw new Error(comeco.erro ?? `Não foi possível enviar ${arquivo.name}.`);
+  const endereco = `/api/whatsapp/arquivo-grande/${comeco.id}`;
+  try {
+    let feito = 0;
+    let falhas = 0;
+    aoProgredir?.(0);
+    while (feito < arquivo.size) {
+      const r = await fetch(`${endereco}?inicio=${feito}`, { method: "PUT", body: arquivo.slice(feito, Math.min(arquivo.size, feito + comeco.parte)) }).catch(() => null);
+      const c = r ? await lerResposta(r) : {};
+      if (r?.ok && typeof c.recebidos === "number") {
+        feito = c.recebidos;
+        falhas = 0;
+        aoProgredir?.(porcentagem(feito, arquivo.size));
+        continue;
+      }
+      // Rede que caiu ou parte que não chegou inteira: continua de onde o servidor parou.
+      const daPraContinuar = !r || ((r.status === 400 || r.status === 409) && typeof c.recebidos === "number");
+      if (!daPraContinuar || ++falhas > 3) throw new Error(c.erro ?? `${arquivo.name} não subiu inteiro. Tente de novo.`);
+      if (typeof c.recebidos === "number") feito = c.recebidos;
+      await new Promise((ok) => setTimeout(ok, 1000 * falhas));
+    }
+    const fim = await fetch(endereco, { method: "POST" });
+    const c = await lerResposta(fim);
+    if (!fim.ok) throw new Error(c.erro ?? `Não foi possível enviar ${arquivo.name}.`);
+  } catch (error) {
+    void fetch(endereco, { method: "DELETE" }).catch(() => {});
+    throw error;
+  }
 }
 
 function Miniatura({ arquivo, tirar }: { arquivo: File; tirar: () => void }) {
@@ -97,6 +148,8 @@ export function CaixaDeEscrever({
   const qc = useQueryClient();
   const [texto, setTextoLocal] = useState(() => lerRascunho(conversa.id));
   const [arquivos, setArquivos] = useState<File[]>([]);
+  // Arquivo grande subindo em partes: o nome e quanto já foi.
+  const [progresso, setProgresso] = useState<{ nome: string; pct: number } | null>(null);
   const [avisoArquivos, setAvisoArquivos] = useState<string | null>(null);
   const [mencoes, setMencoes] = useState<MencaoEscrita[]>([]);
   const [consulta, setConsulta] = useState<string | null>(null);
@@ -113,11 +166,15 @@ export function CaixaDeEscrever({
   useEffect(() => {
     if (respondendo) caixaTexto.current?.focus();
   }, [respondendo]);
-  const adicionar = (novos: File[]) => {
-    if (!novos.length) return;
+  const adicionar = (recebidos: File[]) => {
+    if (!recebidos.length) return;
+    // Acima de 500 MB nem entra (o WhatsApp aceitaria até 2 GB; o Omni manda até 500 MB).
+    const grandes = recebidos.filter((f) => f.size > MAX_ARQUIVO_WHATSAPP);
+    const novos = recebidos.filter((f) => f.size <= MAX_ARQUIVO_WHATSAPP);
+    const avisoGrandes = grandes.length ? `${grandes.map((f) => f.name).join(", ")}: grande demais (até 500 MB).` : null;
     setArquivos((atuais) => {
       const todos = [...atuais, ...novos];
-      setAvisoArquivos(todos.length > MAX_ARQUIVOS ? `Até ${MAX_ARQUIVOS} arquivos por vez: os outros ficaram de fora.` : null);
+      setAvisoArquivos(todos.length > MAX_ARQUIVOS ? `Até ${MAX_ARQUIVOS} arquivos por vez: os outros ficaram de fora.` : avisoGrandes);
       return todos.slice(0, MAX_ARQUIVOS);
     });
     requestAnimationFrame(() => caixaTexto.current?.focus());
@@ -275,10 +332,13 @@ export function CaixaDeEscrever({
         });
       }
       for (let i = 0; i < arquivos.length; i++) {
+        const arquivo = arquivos[i]!;
         try {
-          await enviarArquivo(conversa.id, arquivos[i]!, i === 0 ? texto : "");
+          await enviarArquivo(conversa.id, arquivo, i === 0 ? texto : "", (pct) => setProgresso({ nome: arquivo.name, pct }));
         } catch (error) {
           throw Object.assign(error instanceof Error ? error : new Error("Não foi possível enviar o arquivo."), { restantes: arquivos.slice(i), primeiroFalhou: i === 0 });
+        } finally {
+          setProgresso(null);
         }
       }
       return { modo: "real" as const };
@@ -311,6 +371,16 @@ export function CaixaDeEscrever({
         </p>
       )}
       {enviarVoz.isPending && <p className="mb-1 text-sm text-muted">Enviando o áudio…</p>}
+      {progresso && (
+        <div className="mb-2 text-sm text-muted" role="status">
+          <p className="truncate">
+            Enviando {progresso.nome}… {progresso.pct}%
+          </p>
+          <div className="mt-1 h-1 overflow-hidden rounded-full bg-superficie-2">
+            <div className="h-full rounded-full bg-floresta transition-[width]" style={{ width: `${progresso.pct}%` }} />
+          </div>
+        </div>
+      )}
       {arquivos.length > 0 && (
         <div className="mb-2">
           <ul aria-label="Arquivos para enviar" className="flex gap-2 overflow-x-auto pb-1">
@@ -324,6 +394,11 @@ export function CaixaDeEscrever({
             {avisoArquivos ? ` · ${avisoArquivos}` : ""}
           </p>
         </div>
+      )}
+      {arquivos.length === 0 && avisoArquivos && (
+        <p className="mb-2 text-xs text-vermelho" role="alert">
+          {avisoArquivos}
+        </p>
       )}
       {gravador.gravando ? (
         <div className="flex items-center gap-2">
