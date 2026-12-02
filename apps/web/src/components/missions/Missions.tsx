@@ -545,7 +545,11 @@ export function MissionDetail({
   const relatorios = useRelatoriosDaMissao(missao.id);
   // WhatsApp: grupos ligados à missão que a pessoa pode ler (o banco decide).
   const whatsapp = useWhatsAppDaMissao(missao.id);
-  // Sem escolha: abre no grupo do WhatsApp; sem grupo, no Resumo.
+  // Sem escolha: abre no grupo do WhatsApp; sem grupo, no Resumo. Enquanto a lista dos grupos carrega,
+  // espera no lugar do conteúdo — antes mostrava o Resumo por um instante e trocava para o WhatsApp.
+  // Aberta por um grupo (abaInicial "whatsapp"), a aba WhatsApp já vale enquanto carrega.
+  const esperandoGrupos = !escolhida && whatsapp.isPending;
+  const comWhatsApp = Boolean(whatsapp.data?.length) || (escolhida === "whatsapp" && whatsapp.isPending);
   const aba: Aba = escolhida ?? (whatsapp.data?.length ? "whatsapp" : "resumo");
   const abas: Array<{
     id: Aba;
@@ -553,9 +557,7 @@ export function MissionDetail({
     icone?: typeof Lock;
     n?: number;
   }> = [
-    ...(whatsapp.data?.length
-      ? [{ id: "whatsapp" as const, rotulo: "WhatsApp", icone: MessageCircle }]
-      : []),
+    ...(comWhatsApp ? [{ id: "whatsapp" as const, rotulo: "WhatsApp", icone: MessageCircle }] : []),
     { id: "resumo", rotulo: "Resumo" },
     { id: "tudo", rotulo: "Tudo", icone: Layers },
     // Interno com o Gerencial dentro (subaba): o contador soma os dois.
@@ -631,9 +633,9 @@ export function MissionDetail({
             key={a.id}
             type="button"
             onClick={() => setAba(a.id)}
-            aria-current={aba === a.id ? "page" : undefined}
+            aria-current={!esperandoGrupos && aba === a.id ? "page" : undefined}
             className={`flex shrink-0 items-center gap-1 whitespace-nowrap border-b-2 px-3 py-2 text-sm font-medium ${
-              aba === a.id
+              !esperandoGrupos && aba === a.id
                 ? "border-floresta text-floresta-texto"
                 : "border-transparent text-muted hover:text-ink"
             }`}
@@ -646,7 +648,9 @@ export function MissionDetail({
         </FaixaRolavel>
       </nav>
 
-      {aba === "tudo" ? (
+      {esperandoGrupos ? (
+        <Carregando className="p-5" />
+      ) : aba === "tudo" ? (
         <TudoDaMissao
           key={missao.id}
           missionId={missao.id}
@@ -662,7 +666,7 @@ export function MissionDetail({
         />
       ) : aba === "tarefas" && interno?.acesso ? (
         <TarefasDaMissao key={missao.id} missionId={missao.id} meuId={meuId} />
-      ) : aba === "whatsapp" && whatsapp.data?.length ? (
+      ) : aba === "whatsapp" && comWhatsApp ? (
         <WhatsAppDaMissao key={missao.id} missionId={missao.id} />
       ) : aba === "reunioes" && reunioes.data?.podeVer ? (
         <ReunioesDaMissao key={missao.id} missionId={missao.id} />
