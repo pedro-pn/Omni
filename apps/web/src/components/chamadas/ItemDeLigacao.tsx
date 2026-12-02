@@ -57,8 +57,13 @@ export function ItemDeLigacao({
 
   const perdida = c.direcao === "entrada" && !c.inicio && c.estado === "encerrada";
   const Icone = perdida ? PhoneMissed : c.direcao === "entrada" ? PhoneIncoming : PhoneOutgoing;
-  const tipo = perdida ? "Perdida" : c.direcao === "entrada" ? "Recebida" : "Feita";
-  const nome = naConversa ? `Ligação ${tipo.toLowerCase()}` : (c.contato?.nome ?? formatarTelefone(c.telefone) ?? c.telefone);
+  // Ligação do celular (0108): o resultado que o WhatsApp registrou.
+  const tipo =
+    c.resultado === "recusada" ? "Recusada"
+    : c.resultado === "nao_atendida" ? "Não atendida"
+    : c.resultado === "falhou" ? "Não completada"
+    : perdida ? "Perdida" : c.direcao === "entrada" ? "Recebida" : "Feita";
+  const nome = naConversa ? `Ligação ${tipo.toLowerCase()}` : (c.contato?.nome ?? formatarTelefone(c.telefone) ?? (c.telefone || "Contato"));
   const seg = c.inicio && c.fim ? Math.round((new Date(c.fim).getTime() - new Date(c.inicio).getTime()) / 1000) : null;
   const quando = new Date(c.criadaEm);
   const deOutroAno = quando.getFullYear() !== new Date().getFullYear();
@@ -70,7 +75,9 @@ export function ItemDeLigacao({
           <span className={`block truncate font-medium ${perdida ? "text-vermelho" : ""}`}>{nome}</span>
           <span className="block text-xs text-muted">
             {quando.toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", ...(deOutroAno ? { year: "numeric" } : {}), hour: "2-digit", minute: "2-digit", timeZone: "America/Sao_Paulo" })}
-            {seg !== null ? ` · ${duracao(seg)}` : perdida ? " · não atendida" : ""}
+            {seg !== null ? ` · ${duracao(seg)}` : perdida && c.resultado !== "recusada" ? " · não atendida" : c.doCelular && c.resultado !== "perdida" && !naConversa ? ` · ${tipo.toLowerCase()}` : ""}
+            {c.video && " · vídeo"}
+            {c.doCelular && " · pelo celular"}
             {!c.minha && " · compartilhada com você"}
             {c.erroGravacao && " · falha na gravação"}
           </span>
@@ -81,7 +88,7 @@ export function ItemDeLigacao({
           </button>
         )}
         {c.minha && (
-          <button type="button" className={botao} aria-label={`Ligar de volta para ${c.contato?.nome ?? formatarTelefone(c.telefone) ?? c.telefone}`} disabled={!podeLigar} onClick={aoLigar}>
+          <button type="button" className={botao} aria-label={`Ligar de volta para ${c.contato?.nome ?? formatarTelefone(c.telefone) ?? c.telefone}`} disabled={!podeLigar || !c.telefone} onClick={aoLigar}>
             <Phone size={16} />
           </button>
         )}

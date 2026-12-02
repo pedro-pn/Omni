@@ -1770,6 +1770,25 @@ export const whatsappContacts = pgTable(
   (t) => [primaryKey({ columns: [t.numberId, t.jid] })],
 );
 
+/** 0108: ligações do celular (histórico do pareamento e app state), só o dono do número vê. */
+export const whatsappCallLog = pgTable(
+  "whatsapp_call_log",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    numberId: uuid("number_id").notNull().references(() => whatsappNumbers.id, { onDelete: "cascade" }),
+    callId: text("call_id").notNull(),
+    peerJid: text("peer_jid").notNull(),
+    peerPhone: text("peer_phone"),
+    incoming: boolean("incoming").notNull(),
+    video: boolean("video").notNull().default(false),
+    result: text("result").notNull(),
+    startedAt: timestamp("started_at", { withTimezone: true }).notNull(),
+    durationS: integer("duration_s").notNull().default(0),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [unique().on(t.numberId, t.callId)],
+);
+
 
 /** 0095: figurinhas que a pessoa cria ou guarda para mandar de novo (só ela vê; até 1 MB). */
 export const whatsappFigurinhas = pgTable(

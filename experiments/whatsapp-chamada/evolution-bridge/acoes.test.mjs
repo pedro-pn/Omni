@@ -4,7 +4,7 @@ import { test } from 'node:test';
 
 import { createDecipheriv, createHash, createHmac } from 'node:crypto';
 
-import { cifrarVoto, PonteDeAcoes } from './acoes.mjs';
+import { cifrarVoto, ligacaoDoRegistro, PonteDeAcoes } from './acoes.mjs';
 
 const TOKEN = 'x'.repeat(40);
 
@@ -489,4 +489,68 @@ test('gif: vídeo com gifPlayback (e a expiração na conversa temporária); rec
   assert.deepEqual(s.chamadas.filter((c) => c[0] === 'send')[1][3], { ephemeralExpiration: 86400 });
   await assert.rejects(p.executar({ telefone: '5547900000001', acao: 'gif', jid: '5547900000077@s.whatsapp.net', base64: mp4, expiracao: 60 }), /dados_invalidos/);
   await assert.rejects(p.executar({ telefone: '5547900000001', acao: 'gif', jid: 'x@broadcast', base64: mp4 }), /dados_invalidos/);
+});
+
+test('ligações do celular: o outro lado, o resultado e o horário; grupo, link e em andamento ficam de fora', () => {
+  const eu = ['5547900000001@s.whatsapp.net', '111111111111111@lid'];
+  const outro = '5547900000011@s.whatsapp.net';
+  // Recebida e não atendida (perdida); quem ligou é o outro. Início em milissegundos vira segundos.
+  assert.deepEqual(ligacaoDoRegistro({ callId: 'A1B2C3', isIncoming: true, callResult: 4, startTime: 1764100000123, duration: 0, callCreatorJid: `5547900000011:3@s.whatsapp.net` }, eu), {
+    callId: 'A1B2C3', jid: outro, recebida: true, video: false, resultado: 'perdida', inicio: 1764100000, duracao: 0,
+  });
+  // Feita e atendida, de vídeo: o outro é o participante que não sou eu (também pelo meu @lid).
+  assert.deepEqual(ligacaoDoRegistro({ callId: 'D4E5F6', isIncoming: false, isVideo: true, callResult: 0, startTime: 1764100500, duration: 125, callCreatorJid: '111111111111111:7@lid', participants: [{ userJid: '111111111111111@lid' }, { userJid: '222222222222222@lid' }] }, eu), {
+    callId: 'D4E5F6', jid: '222222222222222@lid', recebida: false, video: true, resultado: 'atendida', inicio: 1764100500, duracao: 125,
+  });
+  // Feita e cancelada antes de atender: não atendida. Recebida e recusada.
+  assert.equal(ligacaoDoRegistro({ callId: 'G7H8I9', isIncoming: false, callResult: 2, startTime: 1764100600, participants: [{ userJid: outro }] }, eu).resultado, 'nao_atendida');
+  assert.equal(ligacaoDoRegistro({ callId: 'J1K2L3', isIncoming: true, callResult: 1, startTime: 1764100700, callCreatorJid: outro }, eu).resultado, 'recusada');
+  // Long do protobuf (toString) também vale.
+  assert.equal(ligacaoDoRegistro({ callId: 'M4N5O6', isIncoming: true, callResult: 0, startTime: { toString: () => '1764100800' }, duration: { toString: () => '61' }, callCreatorJid: outro }, eu).duracao, 61);
+  for (const r of [
+    { callId: 'GRUPO1', isIncoming: true, callResult: 0, startTime: 1764100000, callCreatorJid: outro, groupJid: '120363000000000001@g.us' },
+    { callId: 'LINK01', isIncoming: true, callResult: 0, startTime: 1764100000, callCreatorJid: outro, isCallLink: true },
+    { callId: 'AGORA1', isIncoming: true, callResult: 10, startTime: 1764100000, callCreatorJid: outro },
+    { callId: 'SOEU01', isIncoming: false, callResult: 0, startTime: 1764100000, participants: [{ userJid: eu[0] }] },
+    { callId: 'x', isIncoming: true, callResult: 0, startTime: 1764100000, callCreatorJid: outro },
+    { callId: 'SEMDATA', isIncoming: true, callResult: 0, startTime: 0, callCreatorJid: outro },
+  ]) assert.equal(ligacaoDoRegistro(r, eu), null, r.callId);
+});
+
+test('ligações: as do histórico do pareamento (guardadas por telefone) e as do app state, sem repetir', async () => {
+  const outro = '5547900000011@s.whatsapp.net';
+  const p = new PonteDeAcoes({
+    token: TOKEN,
+    escutar: false,
+    baileys: baileys([], {
+      regular: {
+        snapshot: {
+          records: [
+            // A mesma ligação do histórico (atualizada) e uma nova, feita pelo celular depois da conexão.
+            registroDe(['call_log', 'H1'], { callLogAction: { callLogRecord: { callId: 'HIST01', isIncoming: true, callResult: 0, startTime: 1764100000, duration: 30, callCreatorJid: outro } } }),
+            registroDe(['call_log', 'N1'], { callLogAction: { callLogRecord: { callId: 'NOVA01', isIncoming: false, callResult: 0, startTime: 1764200000, duration: 90, participants: [{ userJid: outro }] } } }),
+            registroDe(['label_edit', '1'], { labelEditAction: { name: 'Cliente', color: 1 } }),
+          ],
+        },
+        patches: [],
+      },
+    }),
+  });
+  const s = sessao('5547900000001');
+  p.attach(s.sock);
+  s.sock.ev.emit('messaging-history.set', {
+    contacts: [],
+    callLogRecords: [
+      { callId: 'HIST01', isIncoming: true, callResult: 4, startTime: 1764100000, duration: 0, callCreatorJid: outro },
+      { callId: 'HIST02', isIncoming: true, callResult: 4, startTime: 1764000000, callCreatorJid: outro },
+      { callId: 'GRUPO9', isIncoming: true, callResult: 0, startTime: 1764000000, callCreatorJid: outro, groupJid: '120363000000000001@g.us' },
+    ],
+  });
+  // Reconectou (socket novo): as do histórico continuam guardadas pelo telefone.
+  s.sock.ev.emit('connection.update', { connection: 'close' });
+  const s2 = sessao('5547900000001');
+  p.attach(s2.sock);
+  const r = await p.executar({ telefone: '5547900000001', acao: 'ligacoes' });
+  assert.equal(r.doHistorico, 2);
+  assert.deepEqual(r.ligacoes.map((l) => [l.callId, l.resultado, l.duracao]), [['NOVA01', 'atendida', 90], ['HIST01', 'atendida', 30], ['HIST02', 'perdida', 0]]);
 });
