@@ -14,6 +14,8 @@ import { getEnv } from "./env.ts";
  *   - `omni_chamadas` (rota /api/chamadas/eventos): só o dono da linha (chamada tocando, atendida, encerrada);
  *   - `omni_whatsapp_presenca` (0096): digitando/gravando/online/visto por último, só a quem vê a conversa.
  *     Não é guardada no banco: o web lembra a última de cada conversa (para quem abre depois).
+ *   - `omni_whatsapp_envio` (whatsapp-envio.ts, 02/12/2026): mensagem saindo pelo Omni, só a quem enviou
+ *     (a conversa sobe na lista na hora, antes de o WhatsApp confirmar pelo webhook).
  * Os eventos levam só identificadores; o conteúdo é relido pela tela, com RLS.
  */
 
@@ -116,6 +118,15 @@ function iniciarOuvinte(): Promise<pg.Client> {
         }
         return;
       }
+      if (msg.channel === "omni_whatsapp_envio") {
+        try {
+          const { personId, chatId, fase } = JSON.parse(msg.payload) as { personId: string; chatId: string; fase: string };
+          for (const a of assinantes) if (a.personId === personId) a.enviar("whatsapp-envio", { chatId, fase });
+        } catch {
+          // evento malformado: ignora
+        }
+        return;
+      }
       if (msg.channel === "omni_whatsapp_presenca") {
         try {
           const { chatId, quem, estado, visto } = JSON.parse(msg.payload) as { chatId: string; quem: string; estado: PresencaNaConversa["estado"]; visto: string | null };
@@ -165,6 +176,7 @@ function iniciarOuvinte(): Promise<pg.Client> {
     await client.query("LISTEN omni_chamadas");
     await client.query("LISTEN omni_email");
     await client.query("LISTEN omni_whatsapp_presenca");
+    await client.query("LISTEN omni_whatsapp_envio");
     return client;
   })().catch((error: unknown) => {
     ouvinte = null;

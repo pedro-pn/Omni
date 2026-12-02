@@ -27,6 +27,7 @@ import { emailDoAviso } from "../../lib/caixa-fns.ts";
 import { ContatoEPrisma } from "../unica/Sugestoes.tsx";
 import { acharContato, FiltrosDaCaixa, juntarContatos, ListaUnica, PainelContatoEmail, useAgenda, useCorrespondentes, type FiltroCaixa, type MissaoNaCaixa } from "../unica/CaixaUnica.tsx";
 import { eConversaPrivada, grupoDeCadaMissao } from "../../lib/missoes-whatsapp.ts";
+import { horaComRascunho, useHorasDosRascunhos } from "../../lib/rascunhos.ts";
 import { useSomDasNotificacoes } from "./SomDasNotificacoes.ts";
 import { AbrirDadosContexto, PainelDeBusca, PainelDeDados } from "../conversas/DadosDaConversa.tsx";
 import { DialogoAtalhos } from "../conversas/Atalhos.tsx";
@@ -336,6 +337,8 @@ export function AppShell({ me }: { me: Me }) {
   // Missões dentro do WhatsApp (30/11/2026): o grupo de cada missão (0093) e, fora deles, as conversas.
   const comMissoes = !semAcesso && liberado("missoes");
   const gruposDasMissoes = useMemo(() => grupoDeCadaMissao(comMissoes ? (conversas.data ?? []) : []), [conversas.data, comMissoes]);
+  // O grupo com rascunho ou com mensagem saindo pelo Omni sobe a missão na hora, como as conversas.
+  const horasDosRascunhos = useHorasDosRascunhos();
   const conversasPrivadas = useMemo(
     () => (comMissoes ? conversas.data?.filter(eConversaPrivada) : conversas.data),
     [conversas.data, comMissoes],
@@ -387,15 +390,16 @@ export function AppShell({ me }: { me: Me }) {
     ? (missoesTudo.data ?? []).flatMap((missao) => {
         const n = novidades.data?.find((x) => x.missionId === missao.id);
         const g = gruposDasMissoes.get(missao.id);
-        if (!n && !g?.ultimaEm) return missaoNaCaixa?.missao.id === missao.id ? [{ ...missaoNaCaixa, missao, dePessoas: 0, daIa: 0 }] : [];
+        const grupoEm = g ? horaComRascunho(g.ultimaEm, horasDosRascunhos[g.id]) || null : null;
+        if (!n && !grupoEm) return missaoNaCaixa?.missao.id === missao.id ? [{ ...missaoNaCaixa, missao, dePessoas: 0, daIa: 0 }] : [];
         const naoLidasGrupo = g ? (g.naoLidas > 0 ? g.naoLidas : g.marcadaNaoLida ? 1 : 0) : 0;
-        const grupoMaisNovo = Boolean(g?.ultimaEm) && (!n?.ultimaDePessoaEm || g!.ultimaEm! > n.ultimaDePessoaEm);
+        const grupoMaisNovo = Boolean(grupoEm) && (!n?.ultimaDePessoaEm || grupoEm! > n.ultimaDePessoaEm);
         return [
           {
             missao,
             dePessoas: (n?.dePessoas ?? 0) + naoLidasGrupo,
             daIa: n?.daIa ?? 0,
-            ultimaEm: grupoMaisNovo ? g!.ultimaEm : (n?.ultimaDePessoaEm ?? null),
+            ultimaEm: grupoMaisNovo ? grupoEm : (n?.ultimaDePessoaEm ?? null),
             previa: grupoMaisNovo ? g!.previa : (n?.previa ?? null),
             grupo: Boolean(g),
             aba: grupoMaisNovo || !n ? "" : "interno",
