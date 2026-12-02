@@ -65,6 +65,58 @@ async function baileysDaImagem() {
   return { extractSyncdPatches: u.extractSyncdPatches, downloadExternalPatch: u.downloadExternalPatch, aesDecrypt: u.aesDecrypt, hkdf: u.hkdf, downloadContentFromMessage: u.downloadContentFromMessage, generateWAMessageFromContent: u.generateWAMessageFromContent, proto: w.proto };
 }
 
+// Ligações do celular (02/12/2026): resultado do CallLogRecord do WhatsApp → o do Omni.
+const CHAMADA = { CONECTADA: 0, RECUSADA: 1, CANCELADA: 2, ATENDIDA_EM_OUTRO: 3, PERDIDA: 4, AGENDADA: 7, EM_ANDAMENTO: 10 };
+const MAX_LIGACOES = 10_000;
+const ID_LIGACAO = /^[A-Za-z0-9_.:-]{4,128}$/;
+const numero = (v) => Number(v?.toString?.() ?? v ?? 0) || 0;
+
+/**
+ * Uma ligação do histórico (HistorySync.callLogRecords) ou do app state (call_log) no formato do
+ * Omni; null para ligação de grupo, por link, agendada, em andamento ou sem dados que se confiram.
+ * `eu`: os meus JIDs (telefone e @lid) — o outro é quem ligou (recebida) ou o participante que
+ * não sou eu (feita). `inicio` em segundos (aceita milissegundos); `duracao` em segundos.
+ */
+export function ligacaoDoRegistro(r, eu) {
+  if (!r || r.groupJid || r.isCallLink) return null;
+  const callId = String(r.callId ?? '');
+  if (!ID_LIGACAO.test(callId)) return null;
+  const resultado = numero(r.callResult);
+  if (resultado === CHAMADA.AGENDADA || resultado === CHAMADA.EM_ANDAMENTO) return null;
+  const recebida = Boolean(r.isIncoming);
+  const meus = new Set(eu.filter(Boolean));
+  const participantes = (r.participants ?? []).map((p) => semAparelho(p?.userJid));
+  const candidatos = recebida ? [semAparelho(r.callCreatorJid), ...participantes] : [...participantes, semAparelho(r.callCreatorJid)];
+  const jid = candidatos.find((j) => PESSOA.test(j) && !meus.has(j));
+  if (!jid) return null;
+  let inicio = numero(r.startTime);
+  if (inicio > 1e12) inicio = Math.floor(inicio / 1000);
+  if (inicio < 1e9 || inicio > Date.now() / 1000 + 86_400) return null;
+  const naoAtendida = resultado === CHAMADA.PERDIDA || resultado === CHAMADA.CANCELADA;
+  return {
+    callId,
+    jid,
+    recebida,
+    video: Boolean(r.isVideo),
+    resultado:
+      resultado === CHAMADA.CONECTADA ? 'atendida'
+      : resultado === CHAMADA.ATENDIDA_EM_OUTRO ? 'atendida_em_outro'
+      : resultado === CHAMADA.RECUSADA ? 'recusada'
+      : naoAtendida ? (recebida ? 'perdida' : 'nao_atendida')
+      : 'falhou',
+    inicio,
+    duracao: Math.min(172_800, Math.max(0, Math.round(numero(r.duration)))),
+  };
+}
+
+/** Os meus JIDs na sessão: o do telefone e o @lid. */
+function meusJids(sock) {
+  const me = sock.authState?.creds?.me;
+  const tel = digitos(String(me?.id ?? '').split(':')[0].split('@')[0]);
+  const lid = digitos(String(me?.lid ?? '').split(':')[0].split('@')[0]);
+  return [tel ? `${tel}@s.whatsapp.net` : null, lid ? `${lid}@lid` : null];
+}
+
 export class PonteDeAcoes {
   constructor({ token, port = 8099, host = '127.0.0.1', hostname = '127.0.0.1', escutar = true, baileys = null }) {
     if (typeof token !== 'string' || token.length < 32 || !Number.isInteger(port) || port < 1024 || port > 65535 ||
@@ -73,6 +125,8 @@ export class PonteDeAcoes {
     this.esperado = `${hostname}:${port}`;
     this.linhas = new Map(); // ws -> { sock, contatos (do histórico): Map<jid, contato> }
     this.recibos = new Map(); // telefone -> Map<id da mensagem, Map<quem, { entregue, lida }>>
+    // Ligações do histórico do pareamento, por telefone (sobrevivem a uma reconexão até o worker ler).
+    this.ligacoesDoHistorico = new Map(); // telefone -> Map<callId, ligação>
     this.baileys = baileys ? async () => baileys : baileysDaImagem;
     if (escutar) {
       this.http = createServer((req, res) => void this.atender(req, res));
@@ -124,6 +178,19 @@ export class PonteDeAcoes {
     sock.ev.on('messaging-history.set', (h) => {
       if (Array.isArray(h?.contacts) && h.contacts.length) linha.historico = true;
       guardar(h?.contacts, false);
+      // Ligações de antes do Omni (só com o patch-historico-ligacoes da imagem).
+      if (Array.isArray(h?.callLogRecords) && h.callLogRecords.length) {
+        const tel = digitos(sock.authState?.creds?.me?.id?.split(':')[0]?.split('@')[0]);
+        if (!tel) return;
+        let guardadas = this.ligacoesDoHistorico.get(tel);
+        if (!guardadas) this.ligacoesDoHistorico.set(tel, (guardadas = new Map()));
+        const eu = meusJids(sock);
+        for (const r of h.callLogRecords) {
+          const lig = ligacaoDoRegistro(r, eu);
+          if (!lig || (guardadas.size >= MAX_LIGACOES && !guardadas.has(lig.callId))) continue;
+          guardadas.set(lig.callId, lig);
+        }
+      }
     });
     sock.ev.on('connection.update', (u) => {
       if (u.connection === 'close') {
@@ -479,6 +546,21 @@ export class PonteDeAcoes {
         await this.exigirSincronizada(l, 'regular_high');
         await l.sock.chatModify({ mute: ate }, jid);
         return { ok: true };
+      }
+      case 'ligacoes': {
+        // As ligações do celular: as do histórico do pareamento (memória) e as do app state
+        // (coleção "regular", mutações call_log: as que terminaram depois da conexão). Só leitura.
+        const tel = digitos(l.sock.authState?.creds?.me?.id?.split(':')[0]?.split('@')[0]);
+        const eu = meusJids(l.sock);
+        const doHistorico = this.ligacoesDoHistorico.get(tel) ?? new Map();
+        const porId = new Map(doHistorico);
+        const r = await this.lerColecao(l, 'regular', (op, indice, valor) => {
+          if (indice?.[0] !== 'call_log' || op === OP_REMOVE) return;
+          const lig = ligacaoDoRegistro(valor?.callLogAction?.callLogRecord, eu);
+          if (lig) porId.set(lig.callId, lig);
+        });
+        const ligacoes = [...porId.values()].sort((a, b) => b.inicio - a.inicio).slice(0, MAX_LIGACOES);
+        return { ligacoes, doHistorico: doHistorico.size, versao: r.versao };
       }
       case 'silenciadas': {
         // As conversas silenciadas no celular (coleção regular_high, só leitura).

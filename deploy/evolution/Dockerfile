@@ -27,6 +27,12 @@ RUN node /tmp/omni-lid/patch-lid.mjs \
     && node /tmp/omni-lid/lid.test.mjs \
     && rm -r /tmp/omni-lid
 # Por último (os patches acima conferem o hash do main.mjs). Chaves do app state lidas de volta com os bytes certos (sem isso: "bad decrypt" depois de reiniciar).
+COPY patch-historico-ligacoes.mjs historico-ligacoes.test.mjs /tmp/omni-ligacoes/
+RUN node /tmp/omni-ligacoes/patch-historico-ligacoes.mjs \
+    && node --check /evolution/node_modules/baileys/lib/Utils/validate-connection.js \
+    && node --check /evolution/node_modules/baileys/lib/Utils/history.js \
+    && node /tmp/omni-ligacoes/historico-ligacoes.test.mjs \
+    && rm -r /tmp/omni-ligacoes
 COPY patch-chaves-app-state.mjs chaves-app-state.test.mjs /tmp/omni-chaves/
 RUN node /tmp/omni-chaves/patch-chaves-app-state.mjs \
     && node --check /evolution/dist/main.mjs \
@@ -35,6 +41,7 @@ RUN node /tmp/omni-chaves/patch-chaves-app-state.mjs \
 LABEL com.filtrovali.patch="baileys-partial-credential-presence-1"
 LABEL com.filtrovali.patch-contatos="evolution-contact-names-1"
 LABEL com.filtrovali.patch-lid="evolution-lid-mapping-1"
+LABEL com.filtrovali.patch-ligacoes="historico-ligacoes-1"
 LABEL com.filtrovali.app="omni"
 # Trava do Omni: não sobe sem chave geral forte nem sem senha do banco (o compose
 # de produção não pode exigir as variáveis fora do perfil "whatsapp").

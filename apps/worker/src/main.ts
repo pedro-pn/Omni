@@ -28,6 +28,7 @@ import { sincronizarPessoasDoEntra } from "./entra/pessoas.ts";
 import { completarContextoAntigo, recuperarRecentes } from "./whatsapp/historico.ts";
 import { atualizarPerfis } from "./whatsapp/perfis.ts";
 import { lerAgendas } from "./whatsapp/agenda.ts";
+import { lerLigacoesDoCelular } from "./whatsapp/ligacoes-do-celular.ts";
 import { apagarTemporariasVencidas, lerContas } from "./whatsapp/conta.ts";
 import { syncPrismaComercial } from "./sync/prisma-comercial.ts";
 import { syncRelatorios } from "./sync/filtroapp-relatorios.ts";
@@ -79,6 +80,7 @@ import { ehFalhaPassageira, FALHAS_PASSAGEIRAS_PARA_AVISAR } from "@omni/core";
  *   whatsapp-contexto  1 h     uma vez por número: completa citação e marcações dos últimos 30 dias (0105)
  *   whatsapp-perfis    30 min  nome dos grupos e endereço da foto das conversas (lista da Evolution)
  *   whatsapp-agenda    6 h     contatos salvos na agenda do celular (ponte de ações; 0088)
+ *   whatsapp-ligacoes 30 min  ligações do celular: histórico do pareamento e as de depois da conexão (ponte; 0108)
  *   chamadas-arquivar   2 min  gravações → M4A cifrado no SharePoint (OmniAnexos); apaga de vez as excluídas/vencidas
  *   ia-alertas         15 min  alertas pedidos à IA (@IA, /alerta): lê RDOs novos (IA_ALERTAS) e publica disparos na janela útil
  *   ia-assinaturas     30 min  nome, cargo e empresa dos remetentes externos pela assinatura (IA_ASSINATURAS; texto não guardado)
@@ -308,6 +310,8 @@ if (env.WHATSAPP_EVOLUTION_URL && env.WHATSAPP_EVOLUTION_KEY) {
     await tarefa("whatsapp-agenda", "20 */6 * * *", () => lerAgendas(db, ponte), false);
     // Silenciadas e bloqueados do celular (0098).
     await tarefa("whatsapp-conta", "*/30 * * * *", () => lerContas(db, ponte), false);
+    // Ligações do celular (0108): histórico do pareamento e as que terminaram depois da conexão.
+    await tarefa("whatsapp-ligacoes", "5,35 * * * *", () => lerLigacoesDoCelular(db, ponte), false);
   }
 } else {
   console.warn("[worker] WhatsApp não configurado (WHATSAPP_EVOLUTION_*): conferência dos números desligada");

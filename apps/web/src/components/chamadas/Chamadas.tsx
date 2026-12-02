@@ -82,7 +82,8 @@ const duracao = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(
 export function useChamadasPerdidas(personId: string): number {
   const painel = useQuery({ queryKey: ["chamadas", personId, "painel"], queryFn: () => painelChamadas(), staleTime: 30_000 });
   const vistas = Number(lerLocal(CHAVE_VISTAS) ?? 0);
-  return (painel.data?.chamadas ?? []).filter((c) => c.minha && c.direcao === "entrada" && !c.inicio && c.estado === "encerrada" && new Date(c.criadaEm).getTime() > vistas).length;
+  // As do celular (0108) não acendem o aviso: o histórico de antes do Omni não é "perdida agora".
+  return (painel.data?.chamadas ?? []).filter((c) => c.minha && !c.doCelular && c.direcao === "entrada" && !c.inicio && c.estado === "encerrada" && new Date(c.criadaEm).getTime() > vistas).length;
 }
 
 function nomeDoContato(p: PainelChamadas | undefined, numberId: string, peer: string) {

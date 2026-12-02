@@ -2,7 +2,7 @@ import { schema, withPerson } from "@omni/db";
 import type { schema as esquemaTipos } from "@omni/db";
 import { createServerFn } from "@tanstack/react-start";
 import { getRequest } from "@tanstack/react-start/server";
-import { and, desc, eq, inArray, ne, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, ne, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { getPool } from "../server/db.ts";
 import { personIdFromRequest } from "../server/session.ts";
@@ -31,9 +31,29 @@ function itemDaLista(c: LinhaChamada, me: string, shares: { callId: string; pers
     criadaEm: c.createdAt.toISOString(), inicio: c.startedAt?.toISOString() ?? null, fim: c.endedAt?.toISOString() ?? null,
     contato: contatos[`${c.numberId}:${c.peer}`] ?? null,
     minha: c.ownerPersonId === me, audio: c.audio && c.deletedAt === null && c.expiresAt > new Date(), erroGravacao: c.recordingError,
-    compartilhadaCom: shares.filter(s => s.callId === c.id).map(s => s.personId), ...resumoDaChamada(c) };
+    compartilhadaCom: shares.filter(s => s.callId === c.id).map(s => s.personId), ...resumoDaChamada(c),
+    doCelular: false, video: false, resultado: null as ResultadoDoCelular | null };
 }
 export type LigacaoNaLista = ReturnType<typeof itemDaLista>;
+
+/**
+ * Ligação feita ou recebida no celular (0108: histórico do pareamento e app state), na mesma lista:
+ * sem gravação, resumo ou compartilhamento — só quem, quando, quanto tempo e o resultado.
+ */
+type ResultadoDoCelular = "atendida" | "perdida" | "recusada" | "nao_atendida" | "atendida_em_outro" | "falhou";
+type LinhaDoCelular = (typeof esquemaTipos.whatsappCallLog)["$inferSelect"];
+function itemDoCelular(l: LinhaDoCelular, contatos: Contatos): LigacaoNaLista {
+  const conversou = l.result === "atendida" || l.result === "atendida_em_outro";
+  const inicio = conversou ? l.startedAt.toISOString() : null;
+  return {
+    id: `celular:${l.id}`, numeroId: l.numberId, telefone: l.peerPhone ?? "", direcao: l.incoming ? "entrada" : "saida", estado: "encerrada",
+    criadaEm: l.startedAt.toISOString(), inicio, fim: conversou ? new Date(l.startedAt.getTime() + l.durationS * 1000).toISOString() : null,
+    contato: (l.peerPhone ? contatos[`${l.numberId}:${l.peerPhone}`] : undefined) ?? contatos[`${l.numberId}:${l.peerJid}`] ?? null,
+    minha: true, audio: false, erroGravacao: false, compartilhadaCom: [], resumo: null, resumoSituacao: null, temTranscricao: false,
+    doCelular: true, video: l.video, resultado: l.result as ResultadoDoCelular,
+  };
+}
+const maisRecentes = (a: LigacaoNaLista[], b: LigacaoNaLista[], n: number) => [...a, ...b].sort((x, y) => y.criadaEm.localeCompare(x.criadaEm)).slice(0, n);
 
 async function pessoa() {
   const id = await personIdFromRequest(getRequest());
@@ -48,12 +68,14 @@ export const painelChamadas = createServerFn({ method: "GET" }).handler(async ()
       .from(schema.whatsappNumbers).where(and(eq(schema.whatsappNumbers.ownerPersonId, me), ne(schema.whatsappNumbers.status, "removido")));
     const [permission] = await db.select().from(schema.whatsappCallPermissions).where(eq(schema.whatsappCallPermissions.personId, me));
     const history = await db.select().from(schema.whatsappCalls).orderBy(desc(schema.whatsappCalls.createdAt)).limit(100);
+    // Ligações do celular (0108; RLS: só as dos meus números).
+    const doCelular = await db.select().from(schema.whatsappCallLog).orderBy(desc(schema.whatsappCallLog.startedAt)).limit(100);
     const shares = await db.select().from(schema.whatsappCallShares);
     const pessoas = (await db.execute<{ id: string; nome: string }>(sql`select * from app.pessoas_para_compartilhar_gravacao()`)).rows;
     // Nome e conversa de cada contato, pelas conversas individuais dos meus números (RLS: só o que vejo).
     const conversas = numeros.length
       ? await db
-          .select({ numberId: schema.whatsappChats.numberId, chatId: schema.whatsappChats.id, nome: schema.whatsappChats.name, telefone: schema.whatsappChats.phone, jid: schema.whatsappChats.jid })
+          .select({ numberId: schema.whatsappChats.numberId, chatId: schema.whatsappChats.id, nome: schema.whatsappChats.name, telefone: schema.whatsappChats.phone, jid: schema.whatsappChats.jid, lid: schema.whatsappChats.lid })
           .from(schema.whatsappChats)
           .where(and(inArray(schema.whatsappChats.numberId, numeros.map((n) => n.id)), eq(schema.whatsappChats.isGroup, false)))
       : [];
@@ -61,9 +83,11 @@ export const painelChamadas = createServerFn({ method: "GET" }).handler(async ()
     for (const c of conversas) {
       const tel = c.telefone ?? c.jid.match(/^(\d{8,15})@s\.whatsapp\.net$/)?.[1];
       if (tel && !contatos[`${c.numberId}:${tel}`]) contatos[`${c.numberId}:${tel}`] = { nome: c.nome, chatId: c.chatId };
+      // Ligação do celular só pelo @lid (sem o telefone): o contato pela conversa do @lid.
+      for (const j of [c.lid, c.jid]) if (j?.endsWith("@lid") && !contatos[`${c.numberId}:${j}`]) contatos[`${c.numberId}:${j}`] = { nome: c.nome, chatId: c.chatId };
     }
     return { configurado: chamadasConfiguradas(), numeros, podeGravar: permission?.canRecord ?? false, pessoas, contatos,
-      chamadas: history.map(c => itemDaLista(c, me, shares, contatos)) };
+      chamadas: maisRecentes(history.map(c => itemDaLista(c, me, shares, contatos)), doCelular.map((l) => itemDoCelular(l, contatos)), 150) };
   });
 });
 export type PainelChamadas = Awaited<ReturnType<typeof painelChamadas>>;
@@ -145,7 +169,7 @@ export const ligacoesDaConversa = createServerFn({ method: "GET" })
     const me = await pessoa();
     return withPerson(getPool(), me, async db => {
       const [conversa] = await db
-        .select({ numberId: schema.whatsappChats.numberId, telefone: schema.whatsappChats.phone, jid: schema.whatsappChats.jid, grupo: schema.whatsappChats.isGroup, nome: schema.whatsappChats.name })
+        .select({ numberId: schema.whatsappChats.numberId, telefone: schema.whatsappChats.phone, jid: schema.whatsappChats.jid, lid: schema.whatsappChats.lid, grupo: schema.whatsappChats.isGroup, nome: schema.whatsappChats.name })
         .from(schema.whatsappChats).where(eq(schema.whatsappChats.id, data.chatId));
       const tel = conversa && !conversa.grupo ? (conversa.telefone ?? conversa.jid.match(/^(\d{8,15})@s\.whatsapp\.net$/)?.[1] ?? null) : null;
       if (!conversa || !tel) return { ligacoes: [] as LigacaoNaLista[], pessoas: [] as { id: string; nome: string }[] };
@@ -155,7 +179,12 @@ export const ligacoesDaConversa = createServerFn({ method: "GET" })
       const shares = linhas.length ? await db.select().from(schema.whatsappCallShares).where(inArray(schema.whatsappCallShares.callId, linhas.map(l => l.id))) : [];
       const pessoas = linhas.some(l => l.ownerPersonId === me) ? (await db.execute<{ id: string; nome: string }>(sql`select * from app.pessoas_para_compartilhar_gravacao()`)).rows : [];
       const contatos: Contatos = { [`${conversa.numberId}:${tel}`]: { nome: conversa.nome, chatId: data.chatId } };
-      return { ligacoes: linhas.map(c => itemDaLista(c, me, shares, contatos)), pessoas };
+      // Ligações do celular com esta pessoa (pelo telefone ou pelo @lid; RLS: só o dono do número).
+      const jids = [conversa.jid, conversa.lid].filter((j): j is string => Boolean(j));
+      const doCelular = await db.select().from(schema.whatsappCallLog)
+        .where(and(eq(schema.whatsappCallLog.numberId, conversa.numberId), or(eq(schema.whatsappCallLog.peerPhone, tel), inArray(schema.whatsappCallLog.peerJid, jids))))
+        .orderBy(desc(schema.whatsappCallLog.startedAt)).limit(200);
+      return { ligacoes: maisRecentes(linhas.map(c => itemDaLista(c, me, shares, contatos)), doCelular.map((l) => itemDoCelular(l, contatos)), 200), pessoas };
     });
   });
 

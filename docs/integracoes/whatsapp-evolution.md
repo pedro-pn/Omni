@@ -94,13 +94,20 @@ Mensagens de pessoa e de grupo chegaram em tempo real; a foto do grupo abriu pel
 
 ## Ponte de ações do Omni (agenda do celular, adicionar contato, fixar e favoritar)
 
-A Evolution 2.3.7 não expõe em rota o que o WhatsApp Web faz com a agenda e com o fixar/favoritar. A ponte de ações (`experiments/whatsapp-chamada/evolution-bridge/acoes.mjs`, instalada dentro do Baileys da imagem `omni-evolution:2.3.7-chamadas.18`) faz isso pelo próprio socket, só na rede interna, com token:
+A Evolution 2.3.7 não expõe em rota o que o WhatsApp Web faz com a agenda e com o fixar/favoritar. A ponte de ações (`experiments/whatsapp-chamada/evolution-bridge/acoes.mjs`, instalada dentro do Baileys da imagem `omni-evolution:2.3.7-chamadas.19`) faz isso pelo próprio socket, só na rede interna, com token:
 
 - **Agenda:** os contatos **salvos** no celular, com o nome salvo (não o nome de perfil). Na primeira leitura de cada sessão, baixa de novo a coleção dos contatos do WhatsApp (`critical_unblock_low`). O worker lê a cada 6 h (`whatsapp-agenda`, tabela `whatsapp_contacts`, migration 0088). Com a agenda lida, quem não está salvo aparece pelo número e o nome de perfil fica discreto ("~ Nome"), como no WhatsApp Web.
 - **Adicionar contato** (cabeçalho da conversa e menu da mensagem no grupo): salva na agenda do celular, e por ela em todos os aparelhos.
 - **Fixar conversa, favoritar e fixar mensagem:** levados ao celular. Se o celular recusar, ficam só no Omni.
 - **Status** (ação `status`): postar no meu status só para os contatos salvos na agenda, em lotes de 10 com o mesmo id (a mídia sobe uma vez). A rota da Evolution mandaria para todos os contatos que ela conhece.
 - **GIF** (ação `gif`): o vídeo MP4 com `gifPlayback`, que a Evolution sempre desliga. Os GIFs vêm da busca no GIPHY pelo servidor do Omni (`GIPHY_API_KEY`; só o termo buscado vai ao GIPHY, e as prévias passam pelo proxy de imagem).
+- **Ligações do celular** (ação `ligacoes`, só leitura; 02/12/2026, migration 0108): o histórico de ligações de antes do Omni e as ligações feitas ou recebidas no celular depois da conexão. Funciona assim:
+  - **Histórico:** chega no pareamento. O patch `deploy/evolution/patch-historico-ligacoes.mjs` faz o Baileys declarar ao celular `supportCallLogHistory: true`, como o WhatsApp Desktop; sem ele, o celular não manda. O patch também repassa `HistorySync.callLogRecords` no evento `messaging-history.set`, e a ponte guarda as ligações por telefone até o worker ler.
+  - **Depois da conexão:** chegam pelas mutações `call_log` da coleção `regular` do app state. Segundo relatos de outras integrações, ligação recebida e atendida ou recusada no celular pode não gerar essa mutação.
+  - **Gravação no Omni:** o worker grava em `whatsapp_call_log` ao conectar o número (`whatsapp-ao-conectar`) e a cada 30 min (`whatsapp-ligacoes`). A mesma ligação, pelo id, não duplica.
+  - **Na tela:** aparecem em Chamadas e na aba Ligações da conversa, marcadas "pelo celular", sem gravação.
+  - **Ficam de fora:** ligações de grupo e por link.
+  - **Número que já estava conectado:** para trazer o histórico antigo, é preciso desconectar e conectar de novo depois da imagem nova, porque o histórico só vem no pareamento.
 
 Tudo isso só com `WHATSAPP_ENVIO=real`. Em ensaio, fica só no Omni.
 
