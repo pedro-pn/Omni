@@ -127,6 +127,11 @@ const instante = (iso: string | null | undefined) => {
   return Number.isFinite(t) ? t : 0;
 };
 
+/** A hora que vale para ordenar: a do rascunho, se for mais nova que a última mensagem. */
+export function horaComRascunho(ultimaEm: string | null, rascunhoEm: string | undefined): string {
+  return rascunhoEm && instante(rascunhoEm) > instante(ultimaEm) ? new Date(instante(rascunhoEm)).toISOString() : (ultimaEm ?? "");
+}
+
 /**
  * Como no WhatsApp Web: a conversa com rascunho entra na lista pela hora do rascunho (acima das
  * mensagens mais antigas que ele); as outras ficam na ordem em que vieram. Sem o rascunho (ou com
