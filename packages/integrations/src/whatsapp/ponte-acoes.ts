@@ -132,6 +132,60 @@ export class PonteDeAcoes {
     return r.data;
   }
 
+  /**
+   * Arquivo grande (acima de 16 MB, até 500 MB; 02/12/2026) como documento, em fluxo: o corpo do pedido
+   * é o próprio arquivo e os dados vão no cabeçalho X-Omni-Envio (JSON em base64url). Por node:http e
+   * não pelo fetch: a resposta só vem depois que o arquivo sobe ao WhatsApp, o que pode passar dos 5 min
+   * que o fetch do Node espera.
+   */
+  async enviarArquivo(
+    telefone: string,
+    jid: string,
+    arquivo: { corpo: AsyncIterable<Uint8Array>; tamanho: number; mimetype: string; nome: string; legenda?: string; expiracao?: number | null },
+    timeoutMs = 20 * 60_000,
+  ): Promise<{ id: string; jid: string }> {
+    const http = await import("node:http");
+    const { pipeline } = await import("node:stream/promises");
+    const dados = Buffer.from(
+      JSON.stringify({ telefone, jid, tamanho: arquivo.tamanho, mimetype: arquivo.mimetype, nome: arquivo.nome, ...(arquivo.legenda ? { legenda: arquivo.legenda } : {}), ...(arquivo.expiracao ? { expiracao: arquivo.expiracao } : {}) }),
+    ).toString("base64url");
+    const resposta = await new Promise<{ status: number; corpo: string }>((ok, falha) => {
+      const req = http.request(
+        `${this.base}/v1/arquivo`,
+        {
+          method: "POST",
+          headers: { Authorization: `Bearer ${this.o.token}`, "Content-Type": "application/octet-stream", "Content-Length": String(arquivo.tamanho), "X-Omni-Envio": dados },
+          timeout: timeoutMs,
+        },
+        (res) => {
+          let corpo = "";
+          res.setEncoding("utf8");
+          res.on("data", (p: string) => {
+            if (corpo.length < 10_000) corpo += p;
+          });
+          res.on("end", () => ok({ status: res.statusCode ?? 0, corpo }));
+          res.on("error", falha);
+        },
+      );
+      req.on("timeout", () => req.destroy(new Error("tempo esgotado")));
+      req.on("error", falha);
+      // A ponte pode responder antes do fim (erro): o que falta do arquivo não importa mais.
+      pipeline(arquivo.corpo, req).catch(() => {});
+    }).catch(() => {
+      throw new WhatsAppError("Ponte de ações fora do ar", 503, "indisponivel");
+    });
+    let corpo: { erro?: string } | null = null;
+    try {
+      corpo = JSON.parse(resposta.corpo) as { erro?: string };
+    } catch {
+      corpo = null;
+    }
+    if (resposta.status < 200 || resposta.status >= 300) throw new WhatsAppError(`Ponte de ações respondeu ${resposta.status}`, resposta.status, corpo?.erro ?? undefined);
+    const r = z.object({ id: z.string().min(1).max(128), jid: z.string().max(80) }).safeParse(corpo);
+    if (!r.success) throw new WhatsAppError("Resposta inesperada da ponte", 502);
+    return r.data;
+  }
+
   /** Postar no meu status, só para a lista de contatos (a agenda). Texto (com cor e fonte) ou foto/vídeo com legenda. */
   async postarStatus(
     telefone: string,

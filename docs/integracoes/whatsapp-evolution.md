@@ -94,13 +94,20 @@ Mensagens de pessoa e de grupo chegaram em tempo real; a foto do grupo abriu pel
 
 ## Ponte de ações do Omni (agenda do celular, adicionar contato, fixar e favoritar)
 
-A Evolution 2.3.7 não expõe em rota o que o WhatsApp Web faz com a agenda e com o fixar/favoritar. A ponte de ações (`experiments/whatsapp-chamada/evolution-bridge/acoes.mjs`, instalada dentro do Baileys da imagem `omni-evolution:2.3.7-chamadas.18`) faz isso pelo próprio socket, só na rede interna, com token:
+A Evolution 2.3.7 não expõe em rota o que o WhatsApp Web faz com a agenda e com o fixar/favoritar. A ponte de ações (`experiments/whatsapp-chamada/evolution-bridge/acoes.mjs`, instalada dentro do Baileys da imagem `omni-evolution:2.3.7-chamadas.20`) faz isso pelo próprio socket, só na rede interna, com token:
 
 - **Agenda:** os contatos **salvos** no celular, com o nome salvo (não o nome de perfil). Na primeira leitura de cada sessão, baixa de novo a coleção dos contatos do WhatsApp (`critical_unblock_low`). O worker lê a cada 6 h (`whatsapp-agenda`, tabela `whatsapp_contacts`, migration 0088). Com a agenda lida, quem não está salvo aparece pelo número e o nome de perfil fica discreto ("~ Nome"), como no WhatsApp Web.
 - **Adicionar contato** (cabeçalho da conversa e menu da mensagem no grupo): salva na agenda do celular, e por ela em todos os aparelhos.
 - **Fixar conversa, favoritar e fixar mensagem:** levados ao celular. Se o celular recusar, ficam só no Omni.
 - **Status** (ação `status`): postar no meu status só para os contatos salvos na agenda, em lotes de 10 com o mesmo id (a mídia sobe uma vez). A rota da Evolution mandaria para todos os contatos que ela conhece.
 - **GIF** (ação `gif`): o vídeo MP4 com `gifPlayback`, que a Evolution sempre desliga. Os GIFs vêm da busca no GIPHY pelo servidor do Omni (`GIPHY_API_KEY`; só o termo buscado vai ao GIPHY, e as prévias passam pelo proxy de imagem).
+- **Arquivo grande** (`POST /v1/arquivo`, 02/12/2026): arquivo acima de 16 MB e até 500 MB, como documento. Funciona assim:
+  - **Por que não pela Evolution:** a `sendMedia` só aceita o arquivo em base64, num JSON de até 136 MB, e o Node não monta o base64 de 500 MB.
+  - **Do navegador ao Omni:** o arquivo sobe em partes de 8 MB para uma pasta temporária do web (`apps/web/src/server/arquivos-grandes.ts`; rotas `/api/whatsapp/arquivo-grande`). Começar conta no limite de uploads; as partes, no teto geral.
+  - **Do Omni à ponte:** com tudo recebido, o web manda o arquivo em fluxo. O corpo do pedido é o próprio arquivo e os dados vão no cabeçalho `X-Omni-Envio`.
+  - **Da ponte ao WhatsApp:** a ponte grava numa pasta temporária, manda pelo Baileys (que lê do disco em fluxo) e apaga.
+  - **Como chega:** sai como documento, inclusive foto e vídeo, porque o WhatsApp aceita documento de até 2 GB sem comprimir. Até 16 MB, tudo continua pela Evolution, com foto e vídeo como mídia.
+  - **No Omni:** abrir arquivo acima de 64 MB continua só pelo celular.
 
 Tudo isso só com `WHATSAPP_ENVIO=real`. Em ensaio, fica só no Omni.
 
