@@ -608,3 +608,43 @@ describe("meu perfil pela Evolution", () => {
   });
 });
 
+
+describe("duração dos áudios (tempo total antes do play, 02/12/2026)", () => {
+  const audio = (id: string, message: Record<string, unknown>) =>
+    lerEventoWebhook({ event: "messages.upsert", instance: "omni-abc123", data: { key: { remoteJid: "5547900000078@s.whatsapp.net", fromMe: false, id }, pushName: "Bruno", message, messageTimestamp: 1793000000 } })[0];
+
+  it("o webhook e o histórico guardam a duração que o WhatsApp manda no áudio (também em temporária)", () => {
+    expect(audio("A1", { audioMessage: { seconds: 12, ptt: true, mimetype: "audio/ogg; codecs=opus" } })).toMatchObject({ tipo: "mensagem", conteudo: "audio", detalhe: { segundos: 12 } });
+    expect(audio("A2", { ephemeralMessage: { message: { audioMessage: { seconds: 7 } } } })).toMatchObject({ detalhe: { segundos: 7 } });
+    for (const seconds of [0, -3, 1.5, "doze", null, 100_000]) {
+      const ev = audio("A3", { audioMessage: { seconds } }) as { conteudo?: string; detalhe?: unknown };
+      expect([ev.conteudo, ev.detalhe ?? null], String(seconds)).toEqual(["audio", null]);
+    }
+    const historico = lerMensagemEvolution("omni-abc123", { key: { remoteJid: "5547900000078@s.whatsapp.net", fromMe: true, id: "A4" }, message: { audioMessage: { seconds: 65 } }, messageTimestamp: 1793000000 });
+    expect(historico).toMatchObject({ conteudo: "audio", detalhe: { segundos: 65 } });
+  });
+
+  it("áudios de antes: só os áudios da conversa, pelo endereço e pelo @lid, página a página, sem baixar arquivo", async () => {
+    const { c, chamadas } = evolution({
+      "POST chat/findMessages/omni-abc123": [
+        { status: 200, body: { messages: { total: 3, pages: 2, records: [{ key: { id: "A1" }, message: { audioMessage: { seconds: 12 } } }, { key: { id: "A2" }, message: { ephemeralMessage: { message: { audioMessage: { seconds: 3 } } } } }] } } },
+        { status: 200, body: { messages: { total: 3, pages: 2, records: [{ key: { id: "A3" }, message: { audioMessage: {} } }, { key: { id: "A5" }, message: null }] } } },
+        { status: 200, body: { messages: { total: 1, pages: 1, records: [{ key: { id: "A4" }, message: { audioMessage: { seconds: 61 } } }] } } },
+      ],
+    });
+    const r = await c.duracoesDosAudios("omni-abc123", ["5547900000078@s.whatsapp.net", "123456789012@lid"]);
+    expect(Object.fromEntries(r)).toEqual({ A1: 12, A2: 3, A4: 61 });
+    const corpo = (jid: string, page: number) => ({ where: { key: { remoteJid: jid, remoteJidAlt: jid }, messageType: "audioMessage" }, page, offset: 200 });
+    expect(chamadas.map((x) => x.body)).toEqual([corpo("5547900000078@s.whatsapp.net", 1), corpo("5547900000078@s.whatsapp.net", 2), corpo("123456789012@lid", 1)]);
+    expect(chamadas.some((x) => x.rota.startsWith("chat/getBase64"))).toBe(false);
+  });
+
+  it("para no limite de páginas e avisa quando a Evolution falha", async () => {
+    const pagina = { status: 200, body: { messages: { total: 9999, pages: 50, records: [] } } };
+    const { c, chamadas } = evolution({ "POST chat/findMessages/omni-abc123": [pagina, pagina, pagina] });
+    await c.duracoesDosAudios("omni-abc123", ["5547900000078@s.whatsapp.net"], 2);
+    expect(chamadas).toHaveLength(2);
+    const falha = evolution({ "POST chat/findMessages/omni-abc123": [{ status: 500, body: {} }] });
+    await expect(falha.c.duracoesDosAudios("omni-abc123", ["5547900000078@s.whatsapp.net"])).rejects.toBeInstanceOf(WhatsAppError);
+  });
+});

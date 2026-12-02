@@ -71,6 +71,8 @@ export interface WhatsApp {
   /** Mensagens guardadas no provedor, em páginas (registros no formato do provedor; ler com lerMensagemEvolution). */
   mensagens(instancia: string, filtro: { jid?: string; desde?: Date }, pagina: number, porPagina?: number): Promise<{ registros: unknown[]; paginas: number; total: number }>;
   /** Arquivo de uma mensagem com mídia (imagem, áudio, vídeo, documento). */
+  /** Duração (s) dos áudios da conversa guardados na Evolution, pelo id da mensagem (sem baixar arquivo). */
+  duracoesDosAudios(instancia: string, jids: string[], maxPaginas?: number): Promise<Map<string, number>>;
   midia(instancia: string, waId: string): Promise<{ conteudo: Buffer; mimetype: string; nome: string | null }>;
   /** Perfil de um número (nome de perfil, recado, foto e dados da conta comercial). */
   perfil(instancia: string, numero: string): Promise<PerfilWhatsApp | null>;
