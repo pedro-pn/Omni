@@ -264,6 +264,13 @@ deploy/publicar.sh staging            # ou: deploy/publicar.sh producao
 # segundos e reconecta sozinho). Forçar: deploy/publicar.sh producao --recriar-whatsapp
 # Já atualizado (a pasta no commit de origin/master e o web no ar com essa versão e saúde ok): o
 # script avisa e sai sem fazer nada. Publicar de novo assim mesmo: deploy/publicar.sh producao --forcar
+# Ligação em andamento pelo Omni: depois do build (que não derruba nada) e antes de trocar o web, o
+# script espera não haver ligação (no máximo 120 min) e espera de novo antes de trocar a Evolution e
+# o serviço de voz. Tempo acabou: desiste sem trocar nada e sai com erro (publique de novo depois).
+#   deploy/publicar.sh producao --esperar-ligacoes=30    # espera no máximo 30 min
+#   deploy/publicar.sh producao --sem-esperar-ligacoes   # emergência: troca mesmo com ligação (ela cai)
+# Ver agora quantas ligações estão em andamento (só o número, sem quem):
+deploy/ligacoes.sh producao
 
 # Logs, reiniciar, parar
 omni-stg logs -f --tail 100 web worker
