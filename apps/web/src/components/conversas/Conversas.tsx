@@ -69,6 +69,7 @@ import { abrirConversaNova, contatosDoWhatsApp, telefoneComDdi } from "../../lib
 import { contatoBate, contatosParaABusca, semAcento } from "../../lib/contatos-whatsapp.ts";
 import type { Mencao } from "../../lib/nomes-whatsapp.ts";
 import { PreviaDaConversa, usePresencaDoAlto, usePresencaNaConversa } from "./Presenca.tsx";
+import { comRascunhosNoLugar, useHorasDosRascunhos } from "../../lib/rascunhos.ts";
 import { avisarAtalho, irDepoisDeAbrir, irParaFeito, irParaPendente, ordemDaLista, ouvirAtalho, respostaPendente } from "../../lib/whatsapp-tela.ts";
 import { AudioComVelocidade, CartaoDeContato, Enquete, Gif, Localizacao, VisualizacaoUnica } from "./MidiaEspecial.tsx";
 import { AvisoDeBloqueio, DialogoSilenciar, silenciadaAgora } from "./ControleDaConversa.tsx";
@@ -672,12 +673,14 @@ export function ListaConversas({
     : filtrarPorAba(conversas, (c) => c.id, org.data, aba === "arquivadas" ? "todas" : aba);
   const [verFavoritas, setVerFavoritas] = useState(false);
   const [verStatus, setVerStatus] = useState(false);
+  // Conversa com rascunho sobe pela hora do rascunho; sem ele, volta ao lugar (como no WhatsApp Web).
+  const horasDosRascunhos = useHorasDosRascunhos();
   // A busca acha tudo, inclusive as arquivadas; sem busca, vale a aba (ou a lista das arquivadas).
   const filtradas = termo
     ? conversas.filter((c) => [c.nome, c.telefone ?? "", c.numero.rotulo, c.previa ?? ""].some((x) => semAcento(x).includes(semAcento(termo))))
     : verArquivadas
       ? arquivadas
-      : fixadasNoTopo(daAba.filter((c) => !c.concluida));
+      : fixadasNoTopo(comRascunhosNoLugar(daAba.filter((c) => !c.concluida), horasDosRascunhos));
   const progressiva = useListaProgressiva(filtradas.length, `${termo}|${aba}|${verArquivadas}`);
   // Para os atalhos de próxima/anterior: a ordem que está na tela.
   ordemDaLista.ids = filtradas.map((c) => c.id);

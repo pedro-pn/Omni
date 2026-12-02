@@ -224,7 +224,9 @@ export function CaixaDeEscrever({
   const chaveMensagens = ["whatsapp", "mensagens", conversa.id];
   const enviar = useMutation({
     onMutate: async (v: Envio) => {
-      setTexto("");
+      // A conversa fica no alto da lista até a mensagem nova chegar (não volta ao lugar do rascunho).
+      setTextoLocal("");
+      guardarRascunho(conversa.id, "", { enviado: true });
       setMencoes([]);
       setConsulta(null);
       onResposta?.();

@@ -236,7 +236,10 @@ export function MenuDaMensagem({ m, children }: { m: MensagemWhatsApp; children:
     c.grupo && !m.deMim && telefoneDoAutor && responde && m.autorPerfil !== undefined && m.autorPerfil !== null
       ? { rotulo: "Adicionar contato", icone: UserPlus, fazer: () => setContato(true) }
       : null,
-    responde && m.deMim && m.tipo === "texto" && !m.apagada && recente < 15 * 60_000 ? { rotulo: "Editar", icone: Pencil, fazer: () => a.editar(m) } : null,
+    // Texto e, como no WhatsApp, a legenda da foto ou do vídeo (a Evolution só edita esses tipos).
+    responde && m.deMim && (m.tipo === "texto" || ((m.tipo === "imagem" || m.tipo === "video") && Boolean(m.texto?.trim()))) && !m.apagada && recente < 15 * 60_000
+      ? { rotulo: m.tipo === "texto" ? "Editar" : "Editar legenda", icone: Pencil, fazer: () => a.editar(m) }
+      : null,
     { rotulo: "Apagar para mim", icone: Trash2, perigo: true, fazer: async () => (await confirmar("Apagar esta mensagem só para você?", { confirmar: "Apagar", perigo: true })) && acao.mutate(() => apagarMensagem({ data: { chatId: c.id, waId, deMim: m.deMim, autorId: m.autorId ?? null, paraTodos: false } })) },
     responde && m.deMim && !m.apagada && recente < 2 * 24 * 3600_000
       ? {
@@ -464,7 +467,7 @@ export function DialogoEditar({ m, chatId, fechar }: { m: MensagemWhatsApp; chat
     <dialog
       ref={dialogo}
       onCancel={(e) => (e.preventDefault(), fechar())}
-      aria-label="Editar mensagem"
+      aria-label={m.tipo === "texto" ? "Editar mensagem" : "Editar legenda"}
       className="m-auto w-[min(30rem,calc(100vw-2rem))] rounded-lg border border-linha bg-superficie p-0 text-ink backdrop:bg-black/50"
     >
       <form
@@ -474,7 +477,7 @@ export function DialogoEditar({ m, chatId, fechar }: { m: MensagemWhatsApp; chat
         }}
         className="space-y-3 p-4"
       >
-        <h2 className="font-semibold">Editar mensagem</h2>
+        <h2 className="font-semibold">{m.tipo === "texto" ? "Editar mensagem" : "Editar legenda"}</h2>
         <textarea value={texto} onChange={(e) => setTexto(e.target.value)} rows={4} autoFocus className="w-full rounded-md border border-linha bg-superficie-2 px-3 py-2" />
         {salvar.isError && <p role="alert" className="text-sm text-vermelho">{erroDe(salvar.error)}</p>}
         <div className="flex justify-end gap-2">

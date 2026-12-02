@@ -4,11 +4,18 @@ import { useSyncExternalStore } from "react";
  * Rascunho por conversa, como no WhatsApp Web (30/11/2026): o texto não enviado fica na conversa ao
  * trocar de conversa ou recarregar, e a lista mostra "Rascunho:". Só neste aparelho (localStorage),
  * apagado ao sair do Omni junto com o histórico do aparelho; sem armazenamento, fica só na memória.
+ * A conversa com rascunho sobe na lista pela hora do rascunho (02/12/2026) e, apagado o rascunho sem
+ * enviar, volta ao lugar dela (`comRascunhosNoLugar`).
  */
 
 const PREFIXO = "omni:rascunho:";
+const PREFIXO_EM = "omni:rascunho:em:";
 const MAX = 4096;
 const memoria = new Map<string, string>();
+const quando = new Map<string, string>(); // conversa -> hora do rascunho (ISO)
+let carregouHoras = false;
+let foto: Readonly<Record<string, string>> | null = null;
+const VAZIO: Readonly<Record<string, string>> = Object.freeze({});
 const ouvintes = new Set<() => void>();
 
 function ler(chatId: string): string {
@@ -27,28 +34,59 @@ export function lerRascunho(chatId: string): string {
   return typeof window === "undefined" ? "" : ler(chatId);
 }
 
-export function guardarRascunho(chatId: string, texto: string) {
+function notificar() {
+  for (const f of ouvintes) f();
+}
+
+/**
+ * Guarda o texto não enviado. A hora do rascunho (que sobe a conversa na lista) é renovada no máximo a
+ * cada 30 s enquanto se escreve, para a lista não se refazer a cada tecla. Ao enviar (`enviado`), a
+ * conversa fica no alto até a lista trazer a mensagem nova (20 s), sem voltar ao lugar antigo no meio.
+ */
+export function guardarRascunho(chatId: string, texto: string, opcoes: { enviado?: boolean } = {}) {
   const v = texto.trim() ? texto.slice(0, MAX) : "";
-  if (ler(chatId) === v) return;
+  if (ler(chatId) === v && !opcoes.enviado) return;
   memoria.set(chatId, v);
+  const antes = quando.get(chatId);
+  const agora = new Date().toISOString();
+  if (v ? !antes || Date.now() - Date.parse(antes) > 30_000 : opcoes.enviado || antes) {
+    if (v || opcoes.enviado) quando.set(chatId, agora);
+    else quando.delete(chatId);
+    foto = null;
+  }
+  if (!v && opcoes.enviado) {
+    setTimeout(() => {
+      if (quando.get(chatId) !== agora || ler(chatId)) return;
+      quando.delete(chatId);
+      foto = null;
+      notificar();
+    }, 20_000);
+  }
   try {
-    if (v) localStorage.setItem(PREFIXO + chatId, v);
-    else localStorage.removeItem(PREFIXO + chatId);
+    if (v) {
+      localStorage.setItem(PREFIXO + chatId, v);
+      localStorage.setItem(PREFIXO_EM + chatId, quando.get(chatId) ?? agora);
+    } else {
+      localStorage.removeItem(PREFIXO + chatId);
+      localStorage.removeItem(PREFIXO_EM + chatId);
+    }
   } catch {
     // Sem armazenamento: só a memória.
   }
-  for (const f of ouvintes) f();
+  notificar();
 }
 
 /** Ao sair do Omni: nenhum rascunho fica no aparelho. */
 export function apagarRascunhos() {
   memoria.clear();
+  quando.clear();
+  foto = null;
   try {
     for (const k of Object.keys(localStorage)) if (k.startsWith(PREFIXO)) localStorage.removeItem(k);
   } catch {
     // Sem armazenamento: nada guardado.
   }
-  for (const f of ouvintes) f();
+  notificar();
 }
 
 function assinar(f: () => void) {
@@ -59,4 +97,54 @@ function assinar(f: () => void) {
 /** O rascunho da conversa (para a lista). */
 export function useRascunho(chatId: string): string {
   return useSyncExternalStore(assinar, () => ler(chatId), () => "");
+}
+
+/** Horas dos rascunhos guardados neste aparelho (as de antes desta versão não têm hora: não sobem). */
+function horas(): Readonly<Record<string, string>> {
+  if (!carregouHoras) {
+    carregouHoras = true;
+    try {
+      for (const k of Object.keys(localStorage)) {
+        if (!k.startsWith(PREFIXO_EM)) continue;
+        const id = k.slice(PREFIXO_EM.length);
+        const em = localStorage.getItem(k);
+        if (em && !quando.has(id) && ler(id)) quando.set(id, em);
+      }
+    } catch {
+      // Sem armazenamento: só a memória.
+    }
+  }
+  return (foto ??= Object.freeze(Object.fromEntries(quando)));
+}
+
+/** Conversa -> hora do rascunho, para ordenar a lista. */
+export function useHorasDosRascunhos(): Readonly<Record<string, string>> {
+  return useSyncExternalStore(assinar, horas, () => VAZIO);
+}
+
+const instante = (iso: string | null | undefined) => {
+  const t = iso ? Date.parse(iso) : NaN;
+  return Number.isFinite(t) ? t : 0;
+};
+
+/**
+ * Como no WhatsApp Web: a conversa com rascunho entra na lista pela hora do rascunho (acima das
+ * mensagens mais antigas que ele); as outras ficam na ordem em que vieram. Sem o rascunho (ou com
+ * uma mensagem mais nova que ele), a conversa volta ao lugar dela.
+ */
+export function comRascunhosNoLugar<T extends { id: string; ultimaEm: string | null }>(lista: T[], horasDosRascunhos: Readonly<Record<string, string>>): T[] {
+  const chave = (c: T) => {
+    const r = instante(horasDosRascunhos[c.id]);
+    return r > instante(c.ultimaEm) ? r : 0;
+  };
+  const sobem = lista.filter((c) => chave(c) > 0).sort((a, b) => chave(b) - chave(a));
+  if (!sobem.length) return lista;
+  const resto = lista.filter((c) => chave(c) === 0);
+  const r: T[] = [];
+  let i = 0;
+  for (const c of resto) {
+    while (i < sobem.length && chave(sobem[i]!) > instante(c.ultimaEm)) r.push(sobem[i++]!);
+    r.push(c);
+  }
+  return [...r, ...sobem.slice(i)];
 }

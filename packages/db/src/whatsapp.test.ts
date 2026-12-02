@@ -259,6 +259,19 @@ describe.skipIf(!available)("WhatsApp: permissões e webhook", () => {
     }
   });
 
+  it("status de mensagem minha pelo @lid que a conversa ainda não conhece: achada pelo id no mesmo número (0110)", async () => {
+    const jid = "5547911113333@s.whatsapp.net";
+    await webhook("SELECT app.whatsapp_registrar_mensagem($1, $2, NULL, false, '5547911113333', 'TQ1', true, NULL, NULL, 'contato', NULL, NULL, now())", [instancia, jid]);
+    await webhook("SELECT app.whatsapp_registrar_mensagem($1, $2, NULL, false, '5547911113333', 'TQ2', false, NULL, NULL, 'texto', 'Oi', NULL, now())", [instancia, jid]);
+    const status = (id: string) => owner.query("SELECT m.status FROM whatsapp_messages m JOIN whatsapp_chats c ON c.id = m.chat_id WHERE c.jid = $1 AND m.wa_id = $2", [jid, id]).then((r) => r.rows[0].status);
+    await webhook("SELECT app.whatsapp_registrar_status($1, '111222333444555@lid', 'TQ1', 'lida')", [instancia]);
+    expect(await status("TQ1")).toBe("lida");
+    await webhook("SELECT app.whatsapp_registrar_status($1, '111222333444555@lid', 'TQ2', 'lida')", [instancia]); // de outra pessoa: só pela conversa
+    expect(await status("TQ2")).toBeNull();
+    await webhook("SELECT app.whatsapp_registrar_status('outra-instancia', '111222333444555@lid', 'TQ1', 'erro')");
+    expect(await status("TQ1")).toBe("lida");
+  });
+
   it("plano de fundo: cada pessoa o seu, geral e por conversa que ela vê; formato conferido (0061)", async () => {
     const chat = (await owner.query<{ id: string }>("SELECT id FROM whatsapp_chats WHERE number_id = $1 LIMIT 1", [numero])).rows[0]!.id;
     const fundos = (quem: string) => como(quem, sql`SELECT chat_id, fundo FROM whatsapp_fundos ORDER BY chat_id NULLS FIRST`);

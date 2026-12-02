@@ -4,7 +4,7 @@ import { test } from 'node:test';
 
 import { createDecipheriv, createHash, createHmac } from 'node:crypto';
 
-import { cifrarVoto, ligacaoDoRegistro, PonteDeAcoes } from './acoes.mjs';
+import { cifrarVoto, ligacaoDoRegistro, PonteDeAcoes, tiqueDoGrupo } from './acoes.mjs';
 
 const TOKEN = 'x'.repeat(40);
 
@@ -553,4 +553,52 @@ test('ligações: as do histórico do pareamento (guardadas por telefone) e as d
   const r = await p.executar({ telefone: '5547900000001', acao: 'ligacoes' });
   assert.equal(r.doHistorico, 2);
   assert.deepEqual(r.ligacoes.map((l) => [l.callId, l.resultado, l.duracao]), [['NOVA01', 'atendida', 90], ['HIST01', 'atendida', 30], ['HIST02', 'perdida', 0]]);
+});
+
+test('tique do grupo: lida quando todos leram, entregue quando todos receberam; eu não conto', () => {
+  const r = new Map([
+    ['5547900000011@s.whatsapp.net', { entregue: 1, lida: 2 }],
+    ['123456789012345@lid', { entregue: 1, lida: null }],
+    ['5547900000001@s.whatsapp.net', { entregue: 1, lida: 1 }],
+  ]);
+  const eu = new Set(['5547900000001@s.whatsapp.net']);
+  assert.equal(tiqueDoGrupo(r, 2, eu), 3);
+  assert.equal(tiqueDoGrupo(r, 3, eu), 0);
+  r.set('123456789012345@lid', { entregue: 1, lida: 3 });
+  assert.equal(tiqueDoGrupo(r, 2, eu), 4);
+  assert.equal(tiqueDoGrupo(r, 0, eu), 0);
+});
+
+test('tiques: o status da conversa com pessoa vai de novo depois (a Evolution perdia o que chegava antes da mensagem); o do grupo sai do total', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const p = new PonteDeAcoes({ token: TOKEN, escutar: false });
+  const s = sessao('5547900000001');
+  s.sock.groupMetadata = async () => ({ participants: [{ id: 'a' }, { id: 'b' }, { id: 'c' }] });
+  p.attach(s.sock);
+  const vistos = [];
+  s.ev.on('messages.update', (l) => vistos.push(...l.map((u) => `${u.key.remoteJid}:${u.key.id}:${u.update.status}`)));
+  const pessoa = '5547900000011@s.whatsapp.net';
+  s.ev.emit('messages.update', [{ key: { remoteJid: pessoa, id: 'MSG1', fromMe: true }, update: { status: 3 } }]);
+  s.ev.emit('messages.update', [{ key: { remoteJid: pessoa, id: 'MSG2', fromMe: false }, update: { status: 4 } }]); // não é minha
+  s.ev.emit('messages.update', [{ key: { remoteJid: pessoa, id: 'MSG3', fromMe: true }, update: { status: 2 } }]); // só o servidor
+  assert.equal(vistos.length, 3);
+  t.mock.timers.tick(5000);
+  assert.deepEqual(vistos.slice(3), [`${pessoa}:MSG1:3`]);
+  t.mock.timers.tick(25_000);
+  assert.deepEqual(vistos.slice(3), [`${pessoa}:MSG1:3`, `${pessoa}:MSG1:3`]);
+
+  const grupo = '120363000000000001@g.us';
+  const recibo = (quem, campo) => ({ key: { remoteJid: grupo, id: 'GRP1', fromMe: true }, receipt: { userJid: quem, [campo]: 1764500000 } });
+  const antes = vistos.length;
+  s.ev.emit('message-receipt.update', [recibo('5547900000011@s.whatsapp.net', 'receiptTimestamp')]);
+  await new Promise((r) => setImmediate(r));
+  assert.equal(vistos.length, antes); // falta um
+  s.ev.emit('message-receipt.update', [recibo('123456789012345@lid', 'receiptTimestamp')]);
+  await new Promise((r) => setImmediate(r));
+  assert.deepEqual(vistos.slice(antes), [`${grupo}:GRP1:3`]);
+  s.ev.emit('message-receipt.update', [recibo('5547900000011@s.whatsapp.net', 'readTimestamp'), recibo('123456789012345@lid', 'readTimestamp')]);
+  await new Promise((r) => setImmediate(r));
+  assert.deepEqual(vistos.slice(antes), [`${grupo}:GRP1:3`, `${grupo}:GRP1:4`]);
+  t.mock.timers.tick(30_000);
+  assert.equal(vistos.filter((v) => v === `${grupo}:GRP1:4`).length, 3);
 });
