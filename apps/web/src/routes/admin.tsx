@@ -13,6 +13,7 @@ import { Incidentes } from "../components/admin/Incidentes.tsx";
 import { Seguranca } from "../components/admin/Seguranca.tsx";
 import { getMe } from "../lib/session-fns.ts";
 import { Modulos } from "../components/admin/Modulos.tsx";
+import { FaixaRolavel } from "../components/comum/FaixaRolavel.tsx";
 
 const ABAS = [
   { id: "pessoas", rotulo: "Pessoas" },
@@ -54,23 +55,23 @@ function Admin() {
         </Link>
         <h1 className="text-lg font-semibold">Administração</h1>
       </header>
-      <nav aria-label="Seções da administração" className="border-b border-linha bg-superficie px-4">
-        <ul className="flex gap-1">
+      {/* Dez seções não cabem no celular: a faixa rola para o lado (02/12/2026). */}
+      <nav aria-label="Seções da administração" className="border-b border-linha bg-superficie">
+        <FaixaRolavel ativa={aba} classeFaixa="gap-1 px-4">
           {ABAS.filter((a) => !["caixas", "erros", "incidentes", "saude", "desempenho"].includes(a.id) || souAdmin).map((a) => (
-            <li key={a.id}>
-              <Link
-                to="/admin"
-                search={{ aba: a.id }}
-                aria-current={a.id === aba ? "page" : undefined}
-                className={`inline-block border-b-2 px-3 py-2.5 font-medium ${
-                  a.id === aba ? "border-floresta text-floresta-texto" : "border-transparent text-muted hover:text-ink"
-                }`}
-              >
-                {a.rotulo}
-              </Link>
-            </li>
+            <Link
+              key={a.id}
+              to="/admin"
+              search={{ aba: a.id }}
+              aria-current={a.id === aba ? "page" : undefined}
+              className={`inline-block shrink-0 whitespace-nowrap border-b-2 px-3 py-2.5 font-medium ${
+                a.id === aba ? "border-floresta text-floresta-texto" : "border-transparent text-muted hover:text-ink"
+              }`}
+            >
+              {a.rotulo}
+            </Link>
           ))}
-        </ul>
+        </FaixaRolavel>
       </nav>
       <main className="mx-auto max-w-5xl p-4">
         {aba === "pessoas" && <Pessoas meuId={me.id} souAdmin={souAdmin} />}
