@@ -9,14 +9,21 @@
 #   deploy/publicar.sh producao --encerrar-manutencao   # publica durante a manutenção manual e a encerra
 #   deploy/publicar.sh producao --recriar-whatsapp      # reconstrói também a Evolution e o serviço de voz
 #   deploy/publicar.sh producao --forcar                # publica de novo mesmo já estando na versão pedida
+#   deploy/publicar.sh producao --esperar-ligacoes=30   # espera as ligações em andamento no máximo 30 min (padrão 120)
+#   deploy/publicar.sh producao --sem-esperar-ligacoes  # troca os serviços mesmo com ligação em andamento (emergência)
 #   OMNI_DIR=~/apps/Omni sh /tmp/publicar.sh producao   # rodando de uma cópia do script
 #
 # Passos: confere a árvore limpa → backup do banco → guarda as imagens atuais → leva o código ao
-# commit pedido → build com a versão → migrations → web e worker → confere /api/saude (status ok e
+# commit pedido → build com a versão → espera as ligações em andamento → migrations → web e worker →
+# confere /api/saude (status ok e
 # versão nova) → WhatsApp: Evolution (perfil whatsapp) e serviço de voz (perfil chamadas), só se já
 # rodam neste ambiente e só se o código deles mudou ou a imagem do compose é outra (o build vai junto
-# com o do web, antes de qualquer troca; a troca, depois da conferência). Se a conferência falhar,
-# volta o código e as imagens anteriores e sai com erro.
+# com o do web, antes de qualquer troca; a troca, depois da conferência e de esperar as ligações de
+# novo). Se a conferência falhar, volta o código e as imagens anteriores e sai com erro.
+# Ligações (deploy/ligacoes.sh): trocar o web, a Evolution ou o serviço de voz derruba a ligação do
+# WhatsApp feita pelo Omni. Antes de cada troca o script espera não haver ligação em andamento (até
+# 120 min); se o tempo acabar, desiste sem trocar nada (ou, na troca do WhatsApp, deixa a Evolution e
+# o serviço de voz na versão anterior) e sai com erro. O build vem antes da espera e não derruba nada.
 # As migrations só avançam: se a versão nova aplicou migration, a volta avisa e o banco precisa ser
 # restaurado do backup feito no passo 2 (docs/producao/deploy.md, "Voltar uma versão").
 set -eu
@@ -28,15 +35,23 @@ BACKUP=sim
 ENCERRAR_MANUTENCAO=nao
 RECRIAR_WHATSAPP=nao
 FORCAR=nao
+ESPERAR_LIGACOES=sim
+ESPERA_LIGACOES_MIN=120
 for arg in "$@"; do
   case "$arg" in
     --sem-backup) BACKUP=nao ;;
+    --sem-esperar-ligacoes) ESPERAR_LIGACOES=nao ;;
+    --esperar-ligacoes=*) ESPERA_LIGACOES_MIN="${arg#*=}" ;;
     --encerrar-manutencao) ENCERRAR_MANUTENCAO=sim ;;
     --recriar-whatsapp) RECRIAR_WHATSAPP=sim ;;
     --forcar) FORCAR=sim ;;
     *) ALVO="$arg" ;;
   esac
 done
+
+case "$ESPERA_LIGACOES_MIN" in
+  ''|*[!0-9]*) echo "--esperar-ligacoes=<minutos>, em número inteiro" >&2; exit 2 ;;
+esac
 
 case "$AMBIENTE" in
   staging) PROJETO=omni-staging; ENVFILE=deploy/.env.staging; PORTA_PADRAO=8085 ;;
@@ -158,11 +173,44 @@ fi
 
 if ! $COMPOSE build migrate web worker; then registrar "falhou: build"; git checkout --quiet --detach "$ANTERIOR"; exit 1; fi
 if [ -n "$EXTRAS" ] && ! $COMPOSE $PERFIS build $EXTRAS; then registrar "falhou: build de${EXTRAS}"; git checkout --quiet --detach "$ANTERIOR"; exit 1; fi
+
+# Ligação em andamento pelo Omni: espera terminar antes de trocar (deploy/ligacoes.sh). O script de
+# ligações é o da versão nova (a pasta já está nela).
+esperar_ligacoes() { # o que vai ser trocado, para o registro
+  if [ "$ESPERAR_LIGACOES" = nao ]; then
+    registrar "sem esperar ligações em andamento (--sem-esperar-ligacoes): $1"
+    return 0
+  fi
+  r=0
+  OMNI_DIR="$PWD" sh deploy/ligacoes.sh "$AMBIENTE" --esperar "$ESPERA_LIGACOES_MIN" || r=$?
+  case "$r" in
+    0) return 0 ;;
+    1) registrar "ligação em andamento depois de ${ESPERA_LIGACOES_MIN} min: não foi feito: $1" ;;
+    *) registrar "não deu para conferir as ligações em andamento: não foi feito: $1 (para não conferir: --sem-esperar-ligacoes)" ;;
+  esac
+  return 1
+}
+# Desistiu antes de trocar: nada mudou no ar. Volta o código e as etiquetas das imagens (o build já
+# apontou o latest para as novas; um "up" qualquer depois subiria a versão não conferida).
+desistir() {
+  git checkout --quiet --detach "$ANTERIOR"
+  for s in web worker migrate; do
+    docker image inspect "${PROJETO}-${s}:${CURTO_ANT}" >/dev/null 2>&1 && docker tag "${PROJETO}-${s}:${CURTO_ANT}" "${PROJETO}-${s}:latest"
+  done
+  registrar "desistiu: continua no ar ${CURTO_ANT}; publique de novo quando não houver ligação"
+  exit 1
+}
+esperar_ligacoes "trocar o web e o worker por ${CURTO_NOVO}" || desistir
 $COMPOSE up -d --wait || voltar
 
 # WhatsApp depois do web conferido: o número cai por alguns segundos e reconecta sozinho (sem QR).
 atualizar_whatsapp() {
   [ -n "$EXTRAS" ] || return 0
+  # Uma ligação pode ter começado depois da primeira espera: espera de novo.
+  if ! esperar_ligacoes "trocar${EXTRAS}"; then
+    registrar "ATENÇÃO: ${CURTO_NOVO} está no ar, mas${EXTRAS} ficou na versão anterior; quando não houver ligação: deploy/publicar.sh ${AMBIENTE} --recriar-whatsapp"
+    return 1
+  fi
   if $COMPOSE $PERFIS up -d --no-deps $EXTRAS; then
     registrar "atualizado:${EXTRAS}"
   else
