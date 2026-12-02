@@ -1,17 +1,18 @@
-import { Download, ExternalLink, X, ZoomIn, ZoomOut } from "lucide-react";
+import { Download, ExternalLink, Pencil, X, ZoomIn, ZoomOut } from "lucide-react";
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 
 /**
  * Imagem no chat (WhatsApp, canais da missão): clicar abre a prévia grande na própria tela,
- * com "Abrir em nova aba" e "Baixar". Esc, clique fora ou o X fecham; clicar na imagem
- * alterna o zoom (tamanho real, com rolagem).
+ * com "Abrir em nova aba" e "Baixar" (e "Editar", quando quem mostra sabe editar). Esc, clique
+ * fora ou o X fecham; clicar na imagem alterna o zoom (tamanho real, com rolagem).
  */
 export function ImagemComPrevia({
   src,
   alt,
   nome,
   baixar,
+  aoEditar,
   className = "",
 }: {
   src: string;
@@ -20,6 +21,8 @@ export function ImagemComPrevia({
   nome?: string | null;
   /** Endereço de download, quando é diferente do da imagem (ex.: `?baixar=1`). */
   baixar?: string;
+  /** Abre o editor de imagem (a prévia fecha antes). */
+  aoEditar?: () => void;
   className?: string;
 }) {
   const [aberta, setAberta] = useState(false);
@@ -28,12 +31,28 @@ export function ImagemComPrevia({
       <button type="button" onClick={() => setAberta(true)} className="mb-1 block cursor-zoom-in" aria-label={`Ver a imagem ${nome ?? alt}`}>
         <img src={src} alt={alt} loading="lazy" className={className} />
       </button>
-      {aberta && <PreviaDaImagem src={src} alt={alt} nome={nome ?? null} baixar={baixar ?? src} fechar={() => setAberta(false)} />}
+      {aberta && (
+        <PreviaDaImagem
+          src={src}
+          alt={alt}
+          nome={nome ?? null}
+          baixar={baixar ?? src}
+          fechar={() => setAberta(false)}
+          editar={
+            aoEditar
+              ? () => {
+                  setAberta(false);
+                  aoEditar();
+                }
+              : undefined
+          }
+        />
+      )}
     </>
   );
 }
 
-function PreviaDaImagem({ src, alt, nome, baixar, fechar }: { src: string; alt: string; nome: string | null; baixar: string; fechar: () => void }) {
+function PreviaDaImagem({ src, alt, nome, baixar, fechar, editar }: { src: string; alt: string; nome: string | null; baixar: string; fechar: () => void; editar?: () => void }) {
   const [zoom, setZoom] = useState(false);
   useEffect(() => {
     const tecla = (e: KeyboardEvent) => e.key === "Escape" && fechar();
@@ -57,6 +76,11 @@ function PreviaDaImagem({ src, alt, nome, baixar, fechar }: { src: string; alt: 
         <button type="button" className={botao} onClick={() => setZoom(!zoom)} aria-label={zoom ? "Ajustar à tela" : "Ver no tamanho real"}>
           {zoom ? <ZoomOut size={18} aria-hidden /> : <ZoomIn size={18} aria-hidden />}
         </button>
+        {editar && (
+          <button type="button" className={botao} onClick={editar} aria-label="Editar a imagem" title="Editar a imagem">
+            <Pencil size={18} aria-hidden /> <span className="hidden sm:inline">Editar</span>
+          </button>
+        )}
         <a href={src} target="_blank" rel="noreferrer" className={botao}>
           <ExternalLink size={18} aria-hidden /> <span className="hidden sm:inline">Abrir em nova aba</span>
         </a>

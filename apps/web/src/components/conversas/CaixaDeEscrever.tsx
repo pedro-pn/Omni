@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { FileText, Mic, Send, Timer, Trash2, X } from "lucide-react";
-import { useEffect, useRef, useState, type DragEvent, type FormEvent, type MutableRefObject } from "react";
+import { FileText, Mic, Pencil, Send, Timer, Trash2, X } from "lucide-react";
+import { lazy, Suspense, useEffect, useRef, useState, type DragEvent, type FormEvent, type MutableRefObject } from "react";
 
 import { enviarMensagemWhatsApp, modoEnvioWhatsApp, type ConversaResumo, type MensagemWhatsApp } from "../../lib/conversas-fns.ts";
 import { consultaDeMencao, filtrarParaMarcar, inserirMencao, textoParaEnviar, TODOS, type MencaoEscrita, type ParaMarcar } from "../../lib/mencoes-escrever.ts";
@@ -17,6 +17,11 @@ import { useContaComercial } from "./Comercial.tsx";
 import { consultaDeResposta, filtrarRespostas, inserirResposta, type RespostaRapida } from "../../lib/comercial.ts";
 import { fotoEmPe } from "../../lib/foto-em-pe.ts";
 import { MAX_ARQUIVO_DIRETO, MAX_ARQUIVO_WHATSAPP, porcentagem, vaiEmPartes } from "../../lib/arquivo-grande.ts";
+import { EVENTO_EDITAR_IMAGEM, IMAGEM_EDITAVEL, type PedidoDeEdicao } from "../../lib/editar-imagem.ts";
+import { avisar } from "../comum/Confirmacao.tsx";
+
+// O editor de imagem só carrega quando alguém abre (é grande).
+const EditorDeImagem = lazy(() => import("./EditorDeImagem.tsx").then((m) => ({ default: m.EditorDeImagem })));
 
 /**
  * A caixa de escrever da conversa, como no WhatsApp Web (30/11/2026): rascunho por conversa,
@@ -105,7 +110,7 @@ async function enviarEmPartes(chatId: string, arquivo: File, legenda: string, ao
   }
 }
 
-function Miniatura({ arquivo, tirar }: { arquivo: File; tirar: () => void }) {
+function Miniatura({ arquivo, tirar, editar }: { arquivo: File; tirar: () => void; editar?: () => void }) {
   // O endereço da imagem nasce e morre no mesmo efeito (no modo estrito o efeito roda duas vezes).
   const [url, setUrl] = useState<string | null>(null);
   useEffect(() => {
@@ -116,7 +121,14 @@ function Miniatura({ arquivo, tirar }: { arquivo: File; tirar: () => void }) {
   }, [arquivo]);
   return (
     <li className="group relative flex size-16 shrink-0 items-center justify-center overflow-hidden rounded-md border border-linha bg-superficie-2" title={arquivo.name}>
-      {url ? (
+      {url && editar ? (
+        <button type="button" onClick={editar} aria-label={`Editar ${arquivo.name}`} title="Editar" className="size-full">
+          <img src={url} alt={arquivo.name} className="size-full object-cover" />
+          <span className="absolute bottom-0.5 left-0.5 rounded-full bg-superficie p-0.5 text-ink shadow" aria-hidden>
+            <Pencil size={12} />
+          </span>
+        </button>
+      ) : url ? (
         <img src={url} alt={arquivo.name} className="size-full object-cover" />
       ) : (
         <span className="flex flex-col items-center gap-0.5 px-1 text-center text-[10px] leading-tight text-muted">
@@ -354,6 +366,86 @@ export function CaixaDeEscrever({
     e.preventDefault();
     if (texto.trim() || arquivos.length) enviar.mutate({ texto, arquivos, citada: respondendo, mencoes });
   };
+  // Editor de imagem (02/12/2026): a foto anexada antes de enviar (indice) ou uma foto da conversa,
+  // minha ou recebida, que vai editada como mensagem nova (indice null) sem mexer no que está na caixa.
+  const [editando, setEditando] = useState<{ arquivo: Blob; nome: string; indice: number | null } | null>(null);
+  const [legendaDaEditada, setLegendaDaEditada] = useState("");
+  useEffect(() => {
+    let vivo = true;
+    const abrir = (e: Event) => {
+      const d = (e as CustomEvent<PedidoDeEdicao>).detail;
+      if (d?.chatId !== conversa.id) return;
+      void fetch(d.url)
+        .then(async (r) => {
+          const blob = r.ok ? await r.blob() : null;
+          if (!blob?.type.startsWith("image/")) throw new Error("não é imagem");
+          if (!vivo) return;
+          setLegendaDaEditada("");
+          setEditando({ arquivo: blob, nome: d.nome, indice: null });
+        })
+        .catch(() => void avisar("Não foi possível abrir a imagem para editar."));
+    };
+    window.addEventListener(EVENTO_EDITAR_IMAGEM, abrir);
+    return () => {
+      vivo = false;
+      window.removeEventListener(EVENTO_EDITAR_IMAGEM, abrir);
+    };
+  }, [conversa.id]);
+  const enviarEditada = useMutation({
+    mutationFn: async (v: { arquivo: File; legenda: string }) => {
+      try {
+        await enviarArquivo(conversa.id, v.arquivo, v.legenda, (pct) => setProgresso({ nome: v.arquivo.name, pct }));
+      } finally {
+        setProgresso(null);
+      }
+    },
+    onMutate: async (v) => {
+      await qc.cancelQueries({ queryKey: chaveMensagens });
+      const pendente: MensagemWhatsApp = {
+        deMim: true,
+        autor: null,
+        status: null,
+        pendente: true,
+        em: new Date().toISOString(),
+        id: `pendente-${crypto.randomUUID()}`,
+        tipo: "imagem",
+        texto: v.legenda.trim() || null,
+        arquivo: v.arquivo.name,
+        citada: null,
+      };
+      qc.setQueryData<MensagemWhatsApp[]>(chaveMensagens, (atual) => [...(atual ?? []), pendente]);
+      return { id: pendente.id };
+    },
+    onError: (_e, _v, ctx) => qc.setQueryData<MensagemWhatsApp[]>(chaveMensagens, (atual) => (atual ?? []).filter((m) => m.id !== ctx?.id)),
+    onSettled: () => {
+      void qc.invalidateQueries({ queryKey: chaveMensagens });
+      void qc.invalidateQueries({ queryKey: ["whatsapp", "conversas"] });
+    },
+  });
+  const editor = editando && (
+    <Suspense fallback={null}>
+      <EditorDeImagem
+        arquivo={editando.arquivo}
+        nome={editando.nome}
+        rotuloConcluir={editando.indice === null ? "Enviar" : "Concluir"}
+        legenda={
+          editando.indice === null
+            ? { valor: legendaDaEditada, aoMudar: setLegendaDaEditada }
+            : editando.indice === 0
+              ? { valor: texto, aoMudar: setTexto }
+              : undefined
+        }
+        aoCancelar={() => setEditando(null)}
+        aoConcluir={(editado) => {
+          const { indice } = editando;
+          setEditando(null);
+          if (indice === null) enviarEditada.mutate({ arquivo: editado, legenda: legendaDaEditada });
+          else setArquivos((as) => as.map((f, j) => (j === indice ? editado : f)));
+          requestAnimationFrame(() => caixaTexto.current?.focus());
+        }}
+      />
+    </Suspense>
+  );
   if (modo.data?.modo === "desligado") {
     return <footer className="border-t border-linha bg-superficie px-5 py-3 text-sm text-muted">O envio pelo WhatsApp está desligado neste ambiente.</footer>;
   }
@@ -367,6 +459,8 @@ export function CaixaDeEscrever({
         </p>
       ) : null}
       {enviar.isError && <p className="mb-1 text-sm text-vermelho">{(enviar.error as Error).message}</p>}
+      {enviarEditada.isError && <p className="mb-1 text-sm text-vermelho">{(enviarEditada.error as Error).message}</p>}
+      {editor}
       {(enviarVoz.isError || gravador.erro) && (
         <p role="alert" className="mb-1 text-sm text-vermelho">
           {gravador.erro ?? (enviarVoz.error as Error).message}
@@ -387,7 +481,12 @@ export function CaixaDeEscrever({
         <div className="mb-2">
           <ul aria-label="Arquivos para enviar" className="flex gap-2 overflow-x-auto pb-1">
             {arquivos.map((f, i) => (
-              <Miniatura key={`${f.name}-${f.size}-${f.lastModified}-${i}`} arquivo={f} tirar={() => setArquivos((as) => as.filter((_, j) => j !== i))} />
+              <Miniatura
+                key={`${f.name}-${f.size}-${f.lastModified}-${i}`}
+                arquivo={f}
+                tirar={() => setArquivos((as) => as.filter((_, j) => j !== i))}
+                editar={IMAGEM_EDITAVEL.test(f.type) && !vaiEmPartes(f.size) ? () => setEditando({ arquivo: f, nome: f.name, indice: i }) : undefined}
+              />
             ))}
           </ul>
           <p className="text-xs text-muted">
