@@ -6,6 +6,7 @@ import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { modoEnvioWhatsApp, type MensagemWhatsApp } from "../../lib/conversas-fns.ts";
 import { salvarContatoWhatsApp, votarEnquete } from "../../lib/whatsapp-acoes-fns.ts";
 import { transcreverAudio } from "../../lib/transcricao-fns.ts";
+import { useAudioAntecipado } from "../../lib/audio-antecipado.ts";
 import { abrirConversaNova } from "../../lib/whatsapp-aparelho-fns.ts";
 import { useAcoes } from "./AcoesDaMensagem.tsx";
 
@@ -246,9 +247,10 @@ function TranscricaoDoAudio({ m, deMim }: { m: MensagemWhatsApp; deMim: boolean 
   );
 }
 
-/** Mensagem de voz/áudio com o botão 1× → 1,5× → 2× e a transcrição. */
+/** Mensagem de voz/áudio com o tempo total antes do play, o botão 1× → 1,5× → 2× e a transcrição. */
 export function AudioComVelocidade({ src, deMim, m }: { src: string; deMim: boolean; m?: MensagemWhatsApp }) {
   const audio = useRef<HTMLAudioElement>(null);
+  const fonte = useAudioAntecipado(src, audio);
   const [vel, setVel] = useState(velocidadeEscolhida);
   useEffect(() => {
     if (audio.current) audio.current.playbackRate = vel;
@@ -262,10 +264,13 @@ export function AudioComVelocidade({ src, deMim, m }: { src: string; deMim: bool
     <>
     <span className="mb-1 flex max-w-full items-center gap-1.5">
       <audio
+        // Elemento novo com a cópia local: trocar só o preload antes do src faria o navegador pedir
+        // o arquivo ao servidor de novo, à toa.
+        key={fonte.src}
         ref={audio}
         controls
-        preload="none"
-        src={src}
+        preload={fonte.preload}
+        src={fonte.src}
         // O navegador volta a 1× ao trocar a fonte: reaplica ao tocar.
         onPlay={(e) => (e.currentTarget.playbackRate = vel)}
         className="min-w-0 max-w-full"
