@@ -3,6 +3,7 @@ import { EventEmitter } from 'node:events';
 import { test } from 'node:test';
 
 import { createDecipheriv, createHash, createHmac } from 'node:crypto';
+import { existsSync, readFileSync } from 'node:fs';
 
 import { cifrarVoto, ligacaoDoRegistro, PonteDeAcoes, tiqueDoGrupo } from './acoes.mjs';
 
@@ -489,6 +490,47 @@ test('gif: vídeo com gifPlayback (e a expiração na conversa temporária); rec
   assert.deepEqual(s.chamadas.filter((c) => c[0] === 'send')[1][3], { ephemeralExpiration: 86400 });
   await assert.rejects(p.executar({ telefone: '5547900000001', acao: 'gif', jid: '5547900000077@s.whatsapp.net', base64: mp4, expiracao: 60 }), /dados_invalidos/);
   await assert.rejects(p.executar({ telefone: '5547900000001', acao: 'gif', jid: 'x@broadcast', base64: mp4 }), /dados_invalidos/);
+});
+
+test('arquivo grande: POST /v1/arquivo em fluxo vira documento; o arquivo temporário some; tamanho e dados conferidos', async () => {
+  const porta = 20000 + Math.floor(Math.random() * 20000);
+  const p = new PonteDeAcoes({ token: TOKEN, port: porta });
+  await new Promise((ok) => p.http.once('listening', ok));
+  try {
+    const s = sessao('5547900000001');
+    let lido = null;
+    let caminho = null;
+    s.sock.sendMessage = async (jid, m, o) => {
+      caminho = m.document.url;
+      lido = readFileSync(caminho);
+      s.chamadas.push(['send', jid, { ...m, document: null }, o]);
+      return { key: { id: 'DOC1', remoteJid: jid } };
+    };
+    p.attach(s.sock);
+    const arquivo = Buffer.alloc(3 * 1024 * 1024 + 7, 5);
+    const enviar = (dados, corpo = arquivo, token = TOKEN) =>
+      fetch(`http://127.0.0.1:${porta}/v1/arquivo`, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${token}`, 'content-type': 'application/octet-stream', 'x-omni-envio': Buffer.from(JSON.stringify(dados)).toString('base64url') },
+        body: corpo,
+      });
+    const dados = { telefone: '5547900000001', jid: '5547900000011@s.whatsapp.net', tamanho: arquivo.length, mimetype: 'video/mp4', nome: 'obra/visita.mp4', legenda: ' Vídeo da visita ', expiracao: 604800 };
+    const r = await enviar(dados);
+    assert.equal(r.status, 200);
+    assert.deepEqual(await r.json(), { id: 'DOC1', jid: '5547900000011@s.whatsapp.net' });
+    assert.ok(lido.equals(arquivo));
+    assert.equal(existsSync(caminho), false);
+    assert.deepEqual(s.chamadas.at(-1), ['send', '5547900000011@s.whatsapp.net', { document: null, mimetype: 'video/mp4', fileName: 'obra_visita.mp4', caption: 'Vídeo da visita' }, { ephemeralExpiration: 604800 }]);
+    // Tamanho anunciado diferente do corpo, destino inválido, sem token, linha que não está aqui.
+    assert.equal((await enviar({ ...dados, tamanho: arquivo.length + 1 })).status, 400);
+    assert.equal((await enviar({ ...dados, jid: 'x@broadcast' })).status, 400);
+    assert.equal((await enviar({ ...dados, expiracao: 5 })).status, 400);
+    assert.equal((await enviar(dados, arquivo, 'y'.repeat(40))).status, 401);
+    assert.equal((await enviar({ ...dados, telefone: '5547900000002' })).status, 409);
+    assert.equal(s.chamadas.filter((c) => c[0] === 'send').length, 1);
+  } finally {
+    p.http.close();
+  }
 });
 
 test('ligações do celular: o outro lado, o resultado e o horário; grupo, link e em andamento ficam de fora', () => {
