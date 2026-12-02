@@ -51,5 +51,29 @@ describe("leitura da agenda", () => {
     expect(normal.r).toMatchObject({ encolhidas: 0, contatos: 159 });
     expect(normal.chamadas).toEqual(["trocar-tudo"]);
   });
-});
 
+  it("salvo que vem só pelo @lid ganha o telefone pela ponte (lotes de 100); o que a ponte não sabe segue sem", async () => {
+    let selects = 0;
+    const db = {
+      select: () => ({ from: () => ({ where: async () => (selects++ === 0 ? [{ id: "n1", telefone: "5547900000001" }] : [{ n: 0 }]) }) }),
+      execute: async () => ({ rows: [{ n: 151 }] }),
+    } as unknown as Parameters<typeof lerAgendas>[0];
+    const contatos = [
+      { jid: "5547900000077@s.whatsapp.net", lid: null, telefone: "5547900000077@s.whatsapp.net", nome: "Com telefone" },
+      ...Array.from({ length: 150 }, (_, i) => ({ jid: `${100000 + i}@lid`, lid: `${100000 + i}@lid`, telefone: null, nome: `Só lid ${i}` })),
+    ];
+    const pedidos: number[] = [];
+    const r = await lerAgendas(db, {
+      contatos: async () => ({ contatos, completa: true, diagnostico: null, mensagens: [] }),
+      // A sessão conhece o telefone dos lids pares.
+      lids: async (_linha, lids) => {
+        pedidos.push(lids.length);
+        return { mapa: Object.fromEntries(lids.map((l) => [l, Number(l.split("@")[0]) % 2 === 0 ? `55479${l.split("@")[0]}00` : null])) };
+      },
+    });
+    expect(pedidos).toEqual([100, 50]);
+    expect(r).toMatchObject({ soComLid: 150, telefonesAchados: 75 });
+    expect(contatos.find((c) => c.jid === "100000@lid")?.telefone).toBe("5547910000000@s.whatsapp.net");
+    expect(contatos.find((c) => c.jid === "100001@lid")?.telefone).toBeNull();
+  });
+});

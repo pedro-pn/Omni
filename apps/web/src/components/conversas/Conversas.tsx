@@ -66,6 +66,7 @@ import {
 } from "../../lib/conversas-fns.ts";
 import { listMissoes } from "../../lib/missions-fns.ts";
 import { abrirConversaNova, contatosDoWhatsApp, telefoneComDdi } from "../../lib/whatsapp-aparelho-fns.ts";
+import { contatoBate, contatosParaABusca, semAcento } from "../../lib/contatos-whatsapp.ts";
 import type { Mencao } from "../../lib/nomes-whatsapp.ts";
 import { PreviaDaConversa, usePresencaDoAlto, usePresencaNaConversa } from "./Presenca.tsx";
 import { avisarAtalho, irDepoisDeAbrir, irParaFeito, irParaPendente, ordemDaLista, ouvirAtalho, respostaPendente } from "../../lib/whatsapp-tela.ts";
@@ -437,12 +438,9 @@ function NovaConversa({ numberId, fechar, onAberta }: { numberId: string; fechar
     return () => window.removeEventListener("keydown", esc);
   }, [fechar]);
   const termo = texto.trim().toLowerCase();
-  const digitos = texto.replace(/\D/g, "");
   // Todos os contatos, por ordem alfabética e agrupados pela letra (sem nome vão para "#").
   const grupos = useMemo(() => {
-    const lista = (contatos.data ?? []).filter(
-      (c) => !termo || (c.nome ?? "").toLowerCase().includes(termo) || (digitos.length >= 3 && c.telefone.includes(digitos)),
-    );
+    const lista = (contatos.data ?? []).filter((c) => contatoBate(c, termo));
     const porLetra = new Map<string, typeof lista>();
     for (const c of lista) {
       const l = letraDoContato(c.nome);
@@ -454,7 +452,7 @@ function NovaConversa({ numberId, fechar, onAberta }: { numberId: string; fechar
         cs.sort((a, b) => (a.nome && b.nome ? a.nome.localeCompare(b.nome, "pt-BR", { sensitivity: "base" }) : a.nome ? -1 : b.nome ? 1 : a.telefone.localeCompare(b.telefone))),
       );
     return { porLetra, total: lista.length };
-  }, [contatos.data, termo, digitos]);
+  }, [contatos.data, termo]);
   const numero = telefoneComDdi(texto);
   const ehContato = Boolean(numero && (contatos.data ?? []).some((c) => c.telefone === numero));
   const rolagem = useRef<HTMLDivElement>(null);
@@ -619,6 +617,30 @@ export function ListaConversas({
     meu.data.numero?.status !== "conectado",
   );
   const termo = busca.trim().toLowerCase();
+  // Contatos salvos na busca (como no WhatsApp Web): começar a conversa com quem ainda não está na lista.
+  const qc = useQueryClient();
+  const meuNumero = meu.data?.numero?.status === "conectado" ? meu.data.numero.id : null;
+  const buscaContatos = Boolean(meuNumero && semAcento(termo).length >= 2);
+  const contatos = useQuery({
+    queryKey: ["whatsapp", "contatos", meuNumero],
+    queryFn: () => contatosDoWhatsApp({ data: { numberId: meuNumero! } }),
+    enabled: buscaContatos,
+    staleTime: 10 * 60_000,
+  });
+  const contatosDaBusca = useMemo(
+    () =>
+      buscaContatos && contatos.data
+        ? contatosParaABusca(contatos.data, termo, new Set(conversas.flatMap((c) => (!c.grupo && c.numero.id === meuNumero && c.telefone ? [c.telefone] : []))))
+        : [],
+    [buscaContatos, contatos.data, termo, conversas, meuNumero],
+  );
+  const abrirContato = useMutation({
+    mutationFn: (c: { telefone: string; nome: string | null }) => abrirConversaNova({ data: { numberId: meuNumero!, telefone: c.telefone, nome: c.nome } }),
+    onSuccess: async ({ chatId }) => {
+      await qc.refetchQueries({ queryKey: ["whatsapp", "conversas"] });
+      onSelecionar(chatId);
+    },
+  });
   const org = useOrganizacao("conversa");
   const [aba, setAba] = useAbaOrganizacao("conversa");
   // A aba "Arquivadas" das pastas (0059) passou para a linha do topo.
@@ -652,11 +674,7 @@ export function ListaConversas({
   const [verStatus, setVerStatus] = useState(false);
   // A busca acha tudo, inclusive as arquivadas; sem busca, vale a aba (ou a lista das arquivadas).
   const filtradas = termo
-    ? conversas.filter((c) =>
-        [c.nome, c.telefone ?? "", c.numero.rotulo, c.previa ?? ""].some((x) =>
-          x.toLowerCase().includes(termo),
-        ),
-      )
+    ? conversas.filter((c) => [c.nome, c.telefone ?? "", c.numero.rotulo, c.previa ?? ""].some((x) => semAcento(x).includes(semAcento(termo))))
     : verArquivadas
       ? arquivadas
       : fixadasNoTopo(daAba.filter((c) => !c.concluida));
@@ -757,7 +775,39 @@ export function ListaConversas({
           />
         ))}
         {progressiva.faltam > 0 && <li ref={progressiva.sentinela} className="h-8" aria-hidden />}
-        {!filtradas.length && (
+        {contatosDaBusca.length > 0 && (
+          <li aria-label="Contatos">
+            <h3 className="px-4 pb-1 pt-3 text-xs font-semibold uppercase tracking-wide text-floresta-texto">Contatos</h3>
+            <ul>
+              {contatosDaBusca.map((c) => (
+                <li key={c.jid}>
+                  <button
+                    type="button"
+                    disabled={abrirContato.isPending}
+                    onClick={() => abrirContato.mutate({ telefone: c.telefone, nome: c.nome })}
+                    title="Começar a conversa"
+                    className="flex w-full items-center gap-3 px-4 py-2.5 text-left hover:bg-superficie-2 disabled:opacity-60"
+                  >
+                    <Avatar src={fotoDoContato(meuNumero!, c.telefone)} nome={c.nome ?? ""} tamanho="size-11" />
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate font-medium">{c.nome}</span>
+                      <span className="block truncate text-sm text-muted">
+                        {abrirContato.isPending && abrirContato.variables?.telefone === c.telefone ? "Abrindo a conversa…" : (formatarTelefone(c.telefone) ?? c.telefone)}
+                      </span>
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+            {abrirContato.isError && (
+              <p role="alert" className="px-4 pb-2 text-sm text-vermelho">
+                {abrirContato.error instanceof Error && abrirContato.error.message ? abrirContato.error.message : "Não foi possível abrir a conversa."}
+              </p>
+            )}
+          </li>
+        )}
+        {buscaContatos && contatos.isPending && !filtradas.length && <li className="px-4 py-3"><Carregando rotulo="Procurando nos contatos" /></li>}
+        {!filtradas.length && !contatosDaBusca.length && !(buscaContatos && contatos.isPending) && (
           <li className="px-6 py-8 text-center text-muted">
             {termo
               ? "Nada encontrado."

@@ -10,6 +10,25 @@ import type { EstadoChamada } from "../../server/chamadas.ts";
 import { Carregando } from "../comum/Carregando.tsx";
 
 /**
+ * Contexto do áudio da chamada. A linha é PCM a 16 kHz: no Chrome e no Edge o contexto já roda a
+ * 16 kHz (caminho testado com ligações reais). No iPhone (todo navegador lá é WebKit), no Safari e no
+ * Firefox, o contexto fica na taxa do aparelho e o worklet converte (02/12/2026) — o Firefox recusa
+ * ligar o microfone a um contexto de outra taxa, e o iPhone troca a taxa da sessão ao abrir o microfone.
+ */
+function contextoDeAudio(): AudioContext {
+  if ("userAgentData" in navigator) {
+    try {
+      const c = new AudioContext({ sampleRate: 16000 });
+      if (c.sampleRate === 16000) return c;
+      void c.close().catch(() => undefined);
+    } catch {
+      // Sem a taxa pedida: segue na do aparelho.
+    }
+  }
+  return new AudioContext();
+}
+
+/**
  * Chamadas pelo WhatsApp do próprio usuário (docs/integracoes/chamadas-omni.md).
  * O componente fica montado junto da casca: mudar de tela não derruba o áudio.
  * - Ligar com um clique (de uma conversa ou da lista): microfone, linha e discagem.
@@ -179,11 +198,13 @@ export function Chamadas({
     };
     let context: AudioContext | undefined, stream: MediaStream | undefined, socket: WebSocket | undefined;
     try {
-      context = new AudioContext({ sampleRate: 16000 });
+      context = contextoDeAudio();
       await context.resume();
-      if (context.sampleRate !== 16000) throw new Error("Use Chrome ou Edge para o áudio das chamadas.");
+      if (!navigator.mediaDevices?.getUserMedia) throw new Error("Este navegador não libera o microfone. Abra o Omni pelo endereço com https.");
       stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true }, video: false });
       atual();
+      // No iPhone, liberar o microfone troca a sessão de áudio e pode pausar o contexto: retoma.
+      if (context.state !== "running") await context.resume().catch(() => undefined);
       await context.audioWorklet.addModule("/audio/chamada-worklet.js");
       const node = new AudioWorkletNode(context, "omni-audio", { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1] });
       const r = await acaoChamada({ data: { numberId, action: "ticket" } });
@@ -396,6 +417,9 @@ export function Chamadas({
   // Gravação durante a ligação: pausar ou retomar (retomar confirma o aviso de novo).
   const gravandoAgora = Boolean(chamada && (chamada.recordingActive ?? chamada.recording));
   const emAndamento = Boolean(chamada && chamada.state !== "encerrada" && !tocando);
+  // Ligação em andamento sem áudio neste aparelho (o celular corta o microfone quando o Omni vai para o
+  // fundo ou a tela bloqueia; o navegador só religa com um toque).
+  const semAudio = emAndamento && !audioPronto;
   const alternarGravacao = (ligarGravacao: boolean) => {
     setConfirmarGravar(false);
     acao.mutate({ action: "record", record: ligarGravacao });
@@ -465,6 +489,11 @@ export function Chamadas({
             {!gravandoAgora && chamada.recording && <span className="ml-1 text-muted">gravação pausada</span>}
           </span>
           {controleGravacao}
+          {semAudio && (
+            <button type="button" className={botaoVerde} onClick={() => void garantirAudio()}>
+              <Mic size={16} /> Ativar áudio
+            </button>
+          )}
           {audioPronto && (
             <button
               type="button"
@@ -490,6 +519,7 @@ export function Chamadas({
           <button type="button" className={botaoVermelho} aria-label="Encerrar" onClick={() => acao.mutate({ action: "hangup" })}>
             <PhoneOff size={16} />
           </button>
+          {erro && <p className="w-full text-xs text-vermelho">{erro}</p>}
         </div>
       )}
       {escolhendo && (
@@ -626,6 +656,11 @@ export function Chamadas({
                         {!gravandoAgora && chamada.recording && <span className="ml-1 text-muted">gravação pausada</span>}
                       </span>
                       {controleGravacao}
+                      {semAudio && (
+                        <button type="button" className={botaoVerde} onClick={() => void garantirAudio()}>
+                          <Mic size={16} /> Ativar áudio
+                        </button>
+                      )}
                       {audioPronto && (
                         <button
                           type="button"
