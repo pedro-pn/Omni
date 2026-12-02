@@ -42,7 +42,8 @@ exit 1
   chmodSync(join(pasta, "docker"), 0o755);
   const r = spawnSync("sh", [SCRIPT, ...args], {
     encoding: "utf8",
-    env: { PATH: `${pasta}:${process.env.PATH}`, HOME: pasta, OMNI_DIR: RAIZ },
+    // O "docker" falso primeiro; o resto, só as ferramentas do sistema (sh, date, head, tail, tr).
+    env: { PATH: `${pasta}:/usr/local/bin:/usr/bin:/bin`, HOME: pasta, OMNI_DIR: RAIZ },
     timeout: 20_000,
   });
   return { codigo: r.status, saida: r.stdout, erro: r.stderr, docker: readFileSync(chamadas, "utf8") };
