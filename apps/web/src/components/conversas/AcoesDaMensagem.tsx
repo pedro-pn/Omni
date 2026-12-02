@@ -1,6 +1,6 @@
 import { formatarTelefone } from "@omni/core";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Info, CheckCheck, Sticker,
+import { Info, CheckCheck, Sticker, SquarePen,
   Ban,
   CheckSquare,
   ChevronDown,
@@ -25,6 +25,7 @@ import { createPortal } from "react-dom";
 import type { ConversaResumo, DetalhesDaConversa, MensagemWhatsApp } from "../../lib/conversas-fns.ts";
 import { detalhesDaConversa } from "../../lib/conversas-fns.ts";
 import { responderDepoisDeAbrir } from "../../lib/whatsapp-tela.ts";
+import { nomeDaImagem, pedirEdicaoDaImagem, urlDaMidia } from "../../lib/editar-imagem.ts";
 import { guardarFigurinha } from "../../lib/figurinhas-fns.ts";
 import { abrirConversaNova } from "../../lib/whatsapp-aparelho-fns.ts";
 import {
@@ -235,6 +236,10 @@ export function MenuDaMensagem({ m, children }: { m: MensagemWhatsApp; children:
     // Grupo: quem escreveu e não está salvo na agenda (aparece pelo número e "~ Nome").
     c.grupo && !m.deMim && telefoneDoAutor && responde && m.autorPerfil !== undefined && m.autorPerfil !== null
       ? { rotulo: "Adicionar contato", icone: UserPlus, fazer: () => setContato(true) }
+      : null,
+    // Editar a foto (minha ou recebida) e mandar a versão editada como mensagem nova.
+    responde && m.tipo === "imagem" && !m.apagada && !m.detalhe?.visualizacaoUnica
+      ? { rotulo: "Editar imagem", icone: SquarePen, fazer: () => pedirEdicaoDaImagem({ chatId: c.id, url: urlDaMidia(m), nome: nomeDaImagem(m) }) }
       : null,
     // Texto e, como no WhatsApp, a legenda da foto ou do vídeo (a Evolution só edita esses tipos).
     responde && m.deMim && (m.tipo === "texto" || ((m.tipo === "imagem" || m.tipo === "video") && Boolean(m.texto?.trim()))) && !m.apagada && recente < 15 * 60_000

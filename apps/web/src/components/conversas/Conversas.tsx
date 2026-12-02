@@ -70,6 +70,7 @@ import { contatoBate, contatosParaABusca, semAcento } from "../../lib/contatos-w
 import type { Mencao } from "../../lib/nomes-whatsapp.ts";
 import { PreviaDaConversa, usePresencaDoAlto, usePresencaNaConversa } from "./Presenca.tsx";
 import { comRascunhosNoLugar, useHorasDosRascunhos } from "../../lib/rascunhos.ts";
+import { nomeDaImagem, pedirEdicaoDaImagem } from "../../lib/editar-imagem.ts";
 import { avisarAtalho, irDepoisDeAbrir, irParaFeito, irParaPendente, ordemDaLista, ouvirAtalho, respostaPendente } from "../../lib/whatsapp-tela.ts";
 import { AudioComVelocidade, CartaoDeContato, Enquete, Gif, Localizacao, VisualizacaoUnica } from "./MidiaEspecial.tsx";
 import { AvisoDeBloqueio, DialogoSilenciar, silenciadaAgora } from "./ControleDaConversa.tsx";
@@ -1040,6 +1041,8 @@ const ROTULO_TIPO: Record<MensagemWhatsApp["tipo"], string> = {
 
 function Midia({ m }: { m: MensagemWhatsApp }) {
   const url = m.midia ?? `/api/whatsapp/midia/${m.id}`;
+  // Editar a foto (minha ou recebida) e mandar a versão editada, como no WhatsApp.
+  const acoes = useAcoes();
   const deMim = m.deMim && !m.ensaio;
   // Visualização única: o WhatsApp só abre no celular (nada é baixado aqui).
   if (m.detalhe?.visualizacaoUnica) return <VisualizacaoUnica tipo={m.tipo} deMim={deMim} />;
@@ -1050,7 +1053,12 @@ function Midia({ m }: { m: MensagemWhatsApp }) {
       <ImagemComPrevia
         src={url}
         alt={m.texto ?? "Imagem do WhatsApp"}
-        nome={m.arquivo ?? `whatsapp-${m.em.slice(0, 10)}-${m.id.slice(0, 6)}.${m.tipo === "figurinha" ? "webp" : "jpg"}`}
+        nome={nomeDaImagem(m)}
+        aoEditar={
+          m.tipo === "imagem" && !m.pendente && acoes?.conversa.podeResponder
+            ? () => pedirEdicaoDaImagem({ chatId: acoes.conversa.id, url, nome: nomeDaImagem(m) })
+            : undefined
+        }
         className="max-h-72 rounded-md object-contain"
       />
     );
