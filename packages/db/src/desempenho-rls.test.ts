@@ -60,6 +60,7 @@ describe.skipIf(!available)("regras de acesso em conjunto (0072)", () => {
     await pessoa("liberado", "vendas");
     await pessoa("funcao", "operacao");
     await pessoa("fora", "operacao");
+    await pessoa("noGrupo", "operacao");
     const livres = (
       await q(`SELECT lpad(c::text, 4, '0') AS c FROM generate_series(4000, 4999) c WHERE NOT EXISTS (SELECT 1 FROM missions WHERE code = lpad(c::text, 4, '0')) LIMIT 7`)
     ).rows.map((r) => r.c as string);
@@ -79,7 +80,17 @@ describe.skipIf(!available)("regras de acesso em conjunto (0072)", () => {
     const n2 = (await q("INSERT INTO whatsapp_numbers (instance_name, label, purpose, owner_person_id, status) VALUES ($1, 'Outro', 'outro', $2, 'conectado') RETURNING id", [`omni-desemp${tag}b`, p.fora])).rows[0].id;
     chats.push((await q("INSERT INTO whatsapp_chats (number_id, jid, is_group, phone) VALUES ($1, '5547911110001@s.whatsapp.net', false, '5547911110001') RETURNING id", [n1])).rows[0].id);
     chats.push((await q("INSERT INTO whatsapp_chats (number_id, jid, is_group) VALUES ($1, '120363000000000099@g.us', true) RETURNING id", [n2])).rows[0].id);
+    // "fora": um grupo ligado à m0 só no próprio número (ninguém que vê a m0 o confirma) — não abre a m0.
     await q("INSERT INTO whatsapp_chat_missions (chat_id, mission_id) VALUES ($1, $2)", [chats[1], m[0]]);
+    // 0107: o grupo da m1 no número de "noGrupo" e também no do responsável (que vê a m1): abre a m1.
+    const n3 = (await q("INSERT INTO whatsapp_numbers (instance_name, label, purpose, owner_person_id, status) VALUES ($1, 'No grupo', 'outro', $2, 'conectado') RETURNING id", [`omni-desemp${tag}c`, p.noGrupo])).rows[0].id;
+    const n4 = (await q("INSERT INTO whatsapp_numbers (instance_name, label, purpose, owner_person_id, status) VALUES ($1, 'Líder', 'outro', $2, 'conectado') RETURNING id", [`omni-desemp${tag}d`, p.responsavel])).rows[0].id;
+    const grupoM1 = `1203630000${tag.replace(/\D/g, "1").padEnd(8, "1").slice(0, 8)}@g.us`;
+    for (const numero of [n3, n4]) {
+      const chat = (await q("INSERT INTO whatsapp_chats (number_id, jid, is_group) VALUES ($1, $2, true) RETURNING id", [numero, grupoM1])).rows[0].id;
+      chats.push(chat);
+      await q("INSERT INTO whatsapp_chat_missions (chat_id, mission_id) VALUES ($1, $2)", [chat, m[1]]);
+    }
     // Mensagens nos canais: de pessoas, da IA e da própria pessoa; uma leitura no meio.
     for (const missao of m) {
       await q(
@@ -133,16 +144,18 @@ describe.skipIf(!available)("regras de acesso em conjunto (0072)", () => {
       vistas[k] = r.missoes[0]!.length;
     }
     // E o caso não é trivial: cada vínculo vê o que deve.
-    expect(vistas).toMatchObject({ diretoria: 7, gerente: 7, membro: 2, membroGerencial: 1, responsavel: 1, alocado: 1, liberado: 1, funcao: 1, fora: 0 });
+    expect(vistas).toMatchObject({ diretoria: 7, gerente: 7, membro: 2, membroGerencial: 1, responsavel: 1, alocado: 1, liberado: 1, funcao: 1, fora: 0, noGrupo: 1 });
   });
 
   it("as políticas novas mostram as mesmas missões e conversas pelo papel da tela", async () => {
     const pela = (quem: string, t: ReturnType<typeof sql>) =>
       withPerson(app, quem, (db) => db.execute<{ id: string }>(t)).then((r) => r.rows.map((x) => x.id).filter((x) => m.includes(x) || chats.includes(x)).sort());
     expect(await pela(p.membro!, sql`SELECT id FROM missions`)).toEqual([m[0], m[6]].sort());
-    expect(await pela(p.membro!, sql`SELECT id FROM whatsapp_chats`)).toEqual([...chats].sort()); // o seu e o grupo da missão
+    expect(await pela(p.membro!, sql`SELECT id FROM whatsapp_chats`)).toEqual([chats[0]!, chats[1]!].sort()); // o seu e o grupo da missão
     expect(await pela(p.fora!, sql`SELECT id FROM whatsapp_chats`)).toEqual([chats[1]]); // o grupo do seu número
     expect(await pela(p.fora!, sql`SELECT id FROM missions`)).toEqual([]);
+    // 0107: pelo grupo confirmado, a missão e os RDOs dela; o grupo sozinho (acima, "fora") não.
+    expect(await pela(p.noGrupo!, sql`SELECT id FROM missions`)).toEqual([m[1]]);
   });
 
   it("mensagens novas dos canais: a função dá a mesma contagem que a política dos canais (missões ativas)", { timeout: 60_000 }, async () => {
