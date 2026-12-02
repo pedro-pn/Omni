@@ -109,11 +109,13 @@ export async function enviarPeloWhatsApp(
             ...(alvo.grupo && opcoes.mencionarTodos ? { mencionarTodos: true } : {}),
           });
     await withPerson(getPool(), personId, (db) => db.update(schema.whatsappOutbox).set({ status: "enviada", waId: enviada.id }).where(eq(schema.whatsappOutbox.id, saida)));
+    await avisarEnvio(personId, chatId, "enviada");
     return { modo };
   } catch (error) {
     await withPerson(getPool(), personId, (db) =>
       db.update(schema.whatsappOutbox).set({ status: "erro", error: error instanceof WhatsAppError ? (error.code ?? String(error.status)) : "erro" }).where(eq(schema.whatsappOutbox.id, saida)),
     );
+    await avisarEnvio(personId, chatId, "erro");
     throw new ErroParaTela("A mensagem não saiu. Confira se o número está conectado e tente de novo.");
   }
 }
@@ -122,7 +124,27 @@ export async function enviarPeloWhatsApp(
  * Registra o envio em whatsapp_outbox (RLS: só quem responde pelo número, com ele conectado), depois
  * de conferir a conversa e o limite por minuto. Devolve o registro e para onde a mensagem vai.
  */
+/**
+ * A conversa sobe na lista na hora do envio (02/12/2026), por qualquer caminho que passe por aqui
+ * (caixa, encaminhar, compartilhar contato, figurinha, GIF, enquete, localização, áudio, arquivo): as
+ * telas de quem enviou recebem o aviso (eventos.ts → `marcarEnvio`) antes de o WhatsApp confirmar a
+ * mensagem pelo webhook, que é o que a põe na conversa e na ordem do servidor. Canal próprio, porque
+ * o `omni_whatsapp` também vira notificação no celular (worker). Só identificadores no aviso.
+ */
+async function avisarEnvio(personId: string, chatId: string, fase: "inicio" | "enviada" | "erro") {
+  await getPool()
+    .query("SELECT pg_notify('omni_whatsapp_envio', $1)", [JSON.stringify({ personId, chatId, fase })])
+    .catch(() => undefined);
+}
+
 async function registrarSaida(personId: string, chatId: string, texto: string, modo: "ensaio" | "real", arquivo: { nome: string; mimetype: string; tamanho: number } | null) {
+  const r = await registrarNaSaida(personId, chatId, texto, modo, arquivo);
+  // Em ensaio a mensagem não sai (nem volta pelo webhook): a conversa fica no alto só um instante.
+  await avisarEnvio(personId, chatId, modo === "ensaio" ? "enviada" : "inicio");
+  return r;
+}
+
+async function registrarNaSaida(personId: string, chatId: string, texto: string, modo: "ensaio" | "real", arquivo: { nome: string; mimetype: string; tamanho: number } | null) {
   return withPerson(getPool(), personId, async (db) => {
     const [conversa] = await db
       .select({
@@ -216,11 +238,13 @@ export async function enviarArquivoGrande(personId: string, chatId: string, lege
       expiracao: alvo.grupo ? null : alvo.temporarias,
     });
     await withPerson(getPool(), personId, (db) => db.update(schema.whatsappOutbox).set({ status: "enviada", waId: enviada.id }).where(eq(schema.whatsappOutbox.id, saida)));
+    await avisarEnvio(personId, chatId, "enviada");
     return { modo };
   } catch (error) {
     await withPerson(getPool(), personId, (db) =>
       db.update(schema.whatsappOutbox).set({ status: "erro", error: error instanceof WhatsAppError ? (error.code ?? String(error.status)) : "erro" }).where(eq(schema.whatsappOutbox.id, saida)),
     );
+    await avisarEnvio(personId, chatId, "erro");
     throw new ErroParaTela("O arquivo não saiu. Confira se o número está conectado e tente de novo.");
   }
 }

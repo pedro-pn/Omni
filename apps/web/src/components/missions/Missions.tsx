@@ -31,6 +31,7 @@ import { getCanais } from "../../lib/canais-fns.ts";
 import type { ConversaResumo } from "../../lib/conversas-fns.ts";
 import { quandoCurto } from "../../lib/datas-sp.ts";
 import { porAtividade } from "../../lib/missoes-whatsapp.ts";
+import { useHorasDosRascunhos } from "../../lib/rascunhos.ts";
 import { listAgendaIA } from "../../lib/ia-fns.ts";
 import {
   getPosCampo,
@@ -139,6 +140,7 @@ export function MissionList({
   grupos?: Map<string, ConversaResumo>;
 }) {
   const termo = busca.trim().toLowerCase();
+  const horasDosRascunhos = useHorasDosRascunhos();
   const org = useOrganizacao("missao");
   const [aba, setAba] = useAbaOrganizacao("missao");
   // A busca procura em tudo, inclusive nas arquivadas; sem busca, vale a aba escolhida.
@@ -164,7 +166,7 @@ export function MissionList({
         </p>
       ) : (
         <ul className="flex-1 overflow-y-auto pb-4">
-          {(grupos ? [["", porAtividade(filtradas, grupos)] as [string, MissaoResumo[]]] : agruparPorCliente(filtradas)).map(([cliente, lista]) => (
+          {(grupos ? [["", porAtividade(filtradas, grupos, horasDosRascunhos)] as [string, MissaoResumo[]]] : agruparPorCliente(filtradas)).map(([cliente, lista]) => (
             <li key={cliente}>
               {cliente && lista.length > 1 && (
                 <p className="rotulo px-4 pb-1 pt-3 text-muted">{cliente}</p>

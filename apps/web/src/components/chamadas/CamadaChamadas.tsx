@@ -3,6 +3,7 @@ import { useRouter, useRouterState } from "@tanstack/react-router";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import { receberPresenca, type EstadoPresenca } from "../../lib/presenca.ts";
+import { marcarEnvio, type FaseDoEnvio } from "../../lib/rascunhos.ts";
 import { getMe } from "../../lib/session-fns.ts";
 import { Chamadas } from "./Chamadas.tsx";
 
@@ -59,6 +60,15 @@ function useEventosAoVivo(ativo: boolean) {
         void queryClient.invalidateQueries({ queryKey: ["whatsapp", "conversas"] });
         void queryClient.invalidateQueries({ queryKey: ["whatsapp", "missao"] });
         void queryClient.invalidateQueries({ queryKey: ["whatsapp", "mensagens", chatId] });
+      } catch {
+        // evento malformado: ignora
+      }
+    });
+    // Mensagem saindo pelo Omni (qualquer caminho, em qualquer aba da pessoa): a conversa sobe na hora.
+    fonte.addEventListener("whatsapp-envio", (e) => {
+      try {
+        const { chatId, fase } = JSON.parse((e as MessageEvent<string>).data) as { chatId: string; fase: FaseDoEnvio };
+        if (fase === "inicio" || fase === "enviada" || fase === "erro") marcarEnvio(chatId, fase);
       } catch {
         // evento malformado: ignora
       }

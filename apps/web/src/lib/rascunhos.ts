@@ -6,6 +6,10 @@ import { useSyncExternalStore } from "react";
  * apagado ao sair do Omni junto com o histórico do aparelho; sem armazenamento, fica só na memória.
  * A conversa com rascunho sobe na lista pela hora do rascunho (02/12/2026) e, apagado o rascunho sem
  * enviar, volta ao lugar dela (`comRascunhosNoLugar`).
+ * Envio pelo Omni (02/12/2026), por qualquer caminho — caixa, encaminhar, compartilhar contato,
+ * figurinha, GIF, enquete, localização, áudio, foto editada —: a conversa sobe na hora (`marcarEnvio`,
+ * pelo aviso `whatsapp-envio` do servidor) e fica no alto até a lista trazer a mensagem, que só entra
+ * no servidor quando o WhatsApp a confirma pelo webhook.
  */
 
 const PREFIXO = "omni:rascunho:";
@@ -13,6 +17,10 @@ const PREFIXO_EM = "omni:rascunho:em:";
 const MAX = 4096;
 const memoria = new Map<string, string>();
 const quando = new Map<string, string>(); // conversa -> hora do rascunho (ISO)
+const envios = new Map<string, { em: string; timer: ReturnType<typeof setTimeout> }>(); // conversa -> envio pelo Omni
+/** Enquanto a mensagem sai (um arquivo grande pode levar minutos) e depois que saiu (o webhook chega em segundos). */
+export const ESPERA_SAINDO_MS = 10 * 60_000;
+export const ESPERA_SAIU_MS = 20_000;
 let carregouHoras = false;
 let foto: Readonly<Record<string, string>> | null = null;
 const VAZIO: Readonly<Record<string, string>> = Object.freeze({});
@@ -40,27 +48,20 @@ function notificar() {
 
 /**
  * Guarda o texto não enviado. A hora do rascunho (que sobe a conversa na lista) é renovada no máximo a
- * cada 30 s enquanto se escreve, para a lista não se refazer a cada tecla. Ao enviar (`enviado`), a
- * conversa fica no alto até a lista trazer a mensagem nova (20 s), sem voltar ao lugar antigo no meio.
+ * cada 30 s enquanto se escreve, para a lista não se refazer a cada tecla. Ao enviar (`enviado`), o
+ * rascunho sai e a conversa fica no alto pelo envio (`marcarEnvio`), sem voltar ao lugar antigo no meio.
  */
 export function guardarRascunho(chatId: string, texto: string, opcoes: { enviado?: boolean } = {}) {
   const v = texto.trim() ? texto.slice(0, MAX) : "";
-  if (ler(chatId) === v && !opcoes.enviado) return;
+  if (opcoes.enviado) marcarEnvio(chatId, "inicio");
+  if (ler(chatId) === v) return;
   memoria.set(chatId, v);
   const antes = quando.get(chatId);
   const agora = new Date().toISOString();
-  if (v ? !antes || Date.now() - Date.parse(antes) > 30_000 : opcoes.enviado || antes) {
-    if (v || opcoes.enviado) quando.set(chatId, agora);
+  if (v ? !antes || Date.now() - Date.parse(antes) > 30_000 : antes) {
+    if (v) quando.set(chatId, agora);
     else quando.delete(chatId);
     foto = null;
-  }
-  if (!v && opcoes.enviado) {
-    setTimeout(() => {
-      if (quando.get(chatId) !== agora || ler(chatId)) return;
-      quando.delete(chatId);
-      foto = null;
-      notificar();
-    }, 20_000);
   }
   try {
     if (v) {
@@ -76,10 +77,42 @@ export function guardarRascunho(chatId: string, texto: string, opcoes: { enviado
   notificar();
 }
 
+export type FaseDoEnvio = "inicio" | "enviada" | "erro";
+
+/**
+ * Mensagem saindo pelo Omni nesta conversa: sobe na lista na hora (`inicio`) e fica no alto enquanto
+ * sai; depois de sair (`enviada`), mais 20 s, até a lista trazer a mensagem; se não saiu (`erro`),
+ * volta ao lugar. Não mexe no rascunho da conversa.
+ */
+export function marcarEnvio(chatId: string, fase: FaseDoEnvio) {
+  const antes = envios.get(chatId);
+  if (antes) clearTimeout(antes.timer);
+  if (fase === "erro") {
+    if (!antes) return;
+    envios.delete(chatId);
+  } else {
+    const em = fase === "inicio" || !antes ? new Date().toISOString() : antes.em;
+    const timer: ReturnType<typeof setTimeout> = setTimeout(
+      () => {
+        if (envios.get(chatId)?.timer !== timer) return;
+        envios.delete(chatId);
+        foto = null;
+        notificar();
+      },
+      fase === "inicio" ? ESPERA_SAINDO_MS : ESPERA_SAIU_MS,
+    );
+    envios.set(chatId, { em, timer });
+  }
+  foto = null;
+  notificar();
+}
+
 /** Ao sair do Omni: nenhum rascunho fica no aparelho. */
 export function apagarRascunhos() {
   memoria.clear();
   quando.clear();
+  for (const e of envios.values()) clearTimeout(e.timer);
+  envios.clear();
   foto = null;
   try {
     for (const k of Object.keys(localStorage)) if (k.startsWith(PREFIXO)) localStorage.removeItem(k);
@@ -99,8 +132,11 @@ export function useRascunho(chatId: string): string {
   return useSyncExternalStore(assinar, () => ler(chatId), () => "");
 }
 
-/** Horas dos rascunhos guardados neste aparelho (as de antes desta versão não têm hora: não sobem). */
-function horas(): Readonly<Record<string, string>> {
+/**
+ * Conversa -> hora que a sobe na lista: a do rascunho guardado neste aparelho (os de antes de 02/12/2026
+ * não têm hora: não sobem) ou a do envio pelo Omni, a mais nova.
+ */
+export function horasDosRascunhos(): Readonly<Record<string, string>> {
   if (!carregouHoras) {
     carregouHoras = true;
     try {
@@ -114,12 +150,17 @@ function horas(): Readonly<Record<string, string>> {
       // Sem armazenamento: só a memória.
     }
   }
-  return (foto ??= Object.freeze(Object.fromEntries(quando)));
+  if (!foto) {
+    const r: Record<string, string> = Object.fromEntries(quando);
+    for (const [id, e] of envios) if (!r[id] || e.em > r[id]) r[id] = e.em;
+    foto = Object.freeze(r);
+  }
+  return foto;
 }
 
-/** Conversa -> hora do rascunho, para ordenar a lista. */
+/** Conversa -> hora do rascunho ou do envio pelo Omni, para ordenar a lista. */
 export function useHorasDosRascunhos(): Readonly<Record<string, string>> {
-  return useSyncExternalStore(assinar, horas, () => VAZIO);
+  return useSyncExternalStore(assinar, horasDosRascunhos, () => VAZIO);
 }
 
 const instante = (iso: string | null | undefined) => {
