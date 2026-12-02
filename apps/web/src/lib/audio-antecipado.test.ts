@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { ehAudio, filaLimitada } from "./audio-antecipado.ts";
+import { duracaoValida, ehAudio, filaLimitada, formatarDuracao, tempoNaTela } from "./audio-antecipado.ts";
 
 const esperar = () => new Promise((r) => setTimeout(r, 0));
 
@@ -48,5 +48,23 @@ describe("áudio baixado antes do play", () => {
     expect(ehAudio("text/plain;charset=utf-8")).toBe(false);
     expect(ehAudio("")).toBe(false);
     expect(ehAudio(null)).toBe(false);
+  });
+});
+
+describe("tempo do player", () => {
+  it("formata como o WhatsApp", () => {
+    expect([0, 7, 65, 600, 3723].map(formatarDuracao)).toEqual(["0:00", "0:07", "1:05", "10:00", "1:02:03"]);
+    expect([null, undefined, Number.NaN, Number.POSITIVE_INFINITY, -4, 12.9].map(formatarDuracao)).toEqual(["0:00", "0:00", "0:00", "0:00", "0:00", "0:12"]);
+  });
+
+  it("parado no começo mostra o total; tocando ou pausado no meio, o tempo corrido", () => {
+    expect(tempoNaTela({ tocando: false, atual: 0, total: 12 })).toBe("0:12");
+    expect(tempoNaTela({ tocando: true, atual: 0.4, total: 12 })).toBe("0:00");
+    expect(tempoNaTela({ tocando: false, atual: 5.2, total: 12 })).toBe("0:05");
+    expect(tempoNaTela({ tocando: false, atual: 0, total: null })).toBe("0:00");
+  });
+
+  it("só vale a duração que o arquivo informa de verdade", () => {
+    expect([12.0065, 0, Number.NaN, Number.POSITIVE_INFINITY].map(duracaoValida)).toEqual([12.0065, null, null, null]);
   });
 });

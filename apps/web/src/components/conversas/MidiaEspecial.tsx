@@ -1,12 +1,13 @@
 import { formatarTelefone } from "@omni/core";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, ChartBar, EyeOff, MapPin, MessageCircle, Radio, UserPlus, UserRound } from "lucide-react";
+import { Check, ChartBar, EyeOff, Loader2, MapPin, MessageCircle, Pause, Play, Radio, UserPlus, UserRound } from "lucide-react";
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 
 import { modoEnvioWhatsApp, type MensagemWhatsApp } from "../../lib/conversas-fns.ts";
 import { salvarContatoWhatsApp, votarEnquete } from "../../lib/whatsapp-acoes-fns.ts";
 import { transcreverAudio } from "../../lib/transcricao-fns.ts";
-import { useAudioAntecipado } from "../../lib/audio-antecipado.ts";
+import { duracaoValida, formatarDuracao, tempoNaTela, useAudioAntecipado } from "../../lib/audio-antecipado.ts";
+import { duracoesDosAudios } from "../../lib/audios-fns.ts";
 import { abrirConversaNova } from "../../lib/whatsapp-aparelho-fns.ts";
 import { useAcoes } from "./AcoesDaMensagem.tsx";
 
@@ -247,34 +248,141 @@ function TranscricaoDoAudio({ m, deMim }: { m: MensagemWhatsApp; deMim: boolean 
   );
 }
 
-/** Mensagem de voz/áudio com o tempo total antes do play, o botão 1× → 1,5× → 2× e a transcrição. */
+// Um áudio por vez, como no WhatsApp: tocar outro pausa o que estava tocando.
+let tocandoAgora: HTMLAudioElement | null = null;
+
+/**
+ * Duração do áudio antes do play: a da mensagem (`detalhe.segundos`) ou, nos áudios de antes, a que a
+ * Evolution guarda (uma consulta por conversa, guardada na memória da tela). `conferido`: já se sabe
+ * se há duração (sem ela, o player baixa o arquivo para medir).
+ */
+function useDuracaoDoAudio(m: MensagemWhatsApp | undefined, chatId: string | undefined): { segundos: number | null; conferido: boolean } {
+  const propria = m?.detalhe?.segundos ?? null;
+  const consultar = propria === null && Boolean(chatId && m?.waId && !m.pendente && !m.ensaio);
+  const q = useQuery({
+    queryKey: ["whatsapp", "duracoes", chatId],
+    queryFn: () => duracoesDosAudios({ data: { chatId: chatId! } }),
+    enabled: consultar,
+    staleTime: 30 * 60_000,
+    gcTime: 60 * 60_000,
+    retry: 1,
+  });
+  if (propria !== null) return { segundos: propria, conferido: true };
+  if (!consultar) return { segundos: null, conferido: true };
+  return { segundos: (m?.waId ? q.data?.[m.waId] : undefined) ?? null, conferido: q.isFetched || q.isError };
+}
+
+/**
+ * Mensagem de voz/áudio como no WhatsApp: tocar/pausar, a barra, o tempo total antes do play (o corrido
+ * enquanto toca), o botão 1× → 1,5× → 2× e a transcrição. Baixar fica no menu da mensagem.
+ */
 export function AudioComVelocidade({ src, deMim, m }: { src: string; deMim: boolean; m?: MensagemWhatsApp }) {
   const audio = useRef<HTMLAudioElement>(null);
-  const fonte = useAudioAntecipado(src, audio);
+  const caixa = useRef<HTMLSpanElement>(null);
+  const chatId = useAcoes()?.conversa.id;
+  const duracao = useDuracaoDoAudio(m, chatId);
+  const podeBaixar = !m?.pendente && !m?.ensaio;
+  const fonte = useAudioAntecipado(src, { alvo: caixa, audio }, podeBaixar && duracao.conferido && duracao.segundos === null);
   const [vel, setVel] = useState(velocidadeEscolhida);
+  const [tocando, setTocando] = useState(false);
+  const [carregando, setCarregando] = useState(false);
+  const [atual, setAtual] = useState(0);
+  const [doArquivo, setDoArquivo] = useState<number | null>(null);
+  const [erro, setErro] = useState(false);
+  const total = doArquivo ?? duracao.segundos;
   useEffect(() => {
     if (audio.current) audio.current.playbackRate = vel;
   }, [vel]);
+  useEffect(
+    () => () => {
+      if (tocandoAgora === audio.current) tocandoAgora = null;
+    },
+    [],
+  );
   const trocar = () => {
     const prox = VELOCIDADES[(VELOCIDADES.indexOf(vel) + 1) % VELOCIDADES.length]!;
     velocidadeEscolhida = prox;
     setVel(prox);
   };
+  const alternar = () => {
+    const el = audio.current;
+    if (!el) return;
+    if (!el.paused) return el.pause();
+    if (erro) {
+      setErro(false);
+      el.load();
+    }
+    setCarregando(true);
+    void el.play().catch(() => setCarregando(false));
+  };
+  const lerDuracao = (el: HTMLAudioElement) => {
+    const d = duracaoValida(el.duration);
+    if (d) setDoArquivo(d);
+  };
+  const sub = deMim ? "text-white/80" : "text-muted";
   return (
     <>
-    <span className="mb-1 flex max-w-full items-center gap-1.5">
+    <span ref={caixa} className="mb-1 flex w-72 max-w-full items-center gap-2">
       <audio
         // Elemento novo com a cópia local: trocar só o preload antes do src faria o navegador pedir
         // o arquivo ao servidor de novo, à toa.
         key={fonte.src}
         ref={audio}
-        controls
         preload={fonte.preload}
         src={fonte.src}
-        // O navegador volta a 1× ao trocar a fonte: reaplica ao tocar.
-        onPlay={(e) => (e.currentTarget.playbackRate = vel)}
-        className="min-w-0 max-w-full"
+        onPlay={(e) => {
+          // O navegador volta a 1× ao trocar a fonte: reaplica ao tocar.
+          e.currentTarget.playbackRate = vel;
+          if (tocandoAgora && tocandoAgora !== e.currentTarget) tocandoAgora.pause();
+          tocandoAgora = e.currentTarget;
+          setTocando(true);
+        }}
+        onPlaying={() => setCarregando(false)}
+        onWaiting={() => setCarregando(true)}
+        onPause={() => {
+          setTocando(false);
+          setCarregando(false);
+        }}
+        onEnded={(e) => {
+          e.currentTarget.currentTime = 0;
+          setAtual(0);
+        }}
+        onTimeUpdate={(e) => setAtual(e.currentTarget.currentTime)}
+        onLoadedMetadata={(e) => lerDuracao(e.currentTarget)}
+        onDurationChange={(e) => lerDuracao(e.currentTarget)}
+        onError={() => {
+          // Sem fonte carregando (preload "none"), não é erro de verdade.
+          if (!audio.current?.error) return;
+          setErro(true);
+          setCarregando(false);
+          setTocando(false);
+        }}
       />
+      <button
+        type="button"
+        onClick={alternar}
+        aria-label={tocando ? "Pausar áudio" : "Tocar áudio"}
+        className={`flex size-9 shrink-0 items-center justify-center rounded-full ${deMim ? "bg-white/20 hover:bg-white/30" : "bg-floresta-clara text-floresta-texto hover:opacity-90"}`}
+      >
+        {carregando ? <Loader2 size={16} className="animate-spin" aria-hidden /> : tocando ? <Pause size={16} aria-hidden /> : <Play size={16} className="translate-x-px" aria-hidden />}
+      </button>
+      <input
+        type="range"
+        min={0}
+        max={total ?? 0}
+        step={0.1}
+        value={Math.min(atual, total ?? 0)}
+        disabled={!total}
+        onChange={(e) => {
+          const v = Number(e.target.value);
+          if (audio.current) audio.current.currentTime = v;
+          setAtual(v);
+        }}
+        aria-label="Posição no áudio"
+        aria-valuetext={`${formatarDuracao(atual)} de ${formatarDuracao(total)}`}
+        className={`h-1 min-w-0 flex-1 cursor-pointer disabled:cursor-default ${deMim ? "accent-white" : "accent-floresta"}`}
+      />
+      <span className={`w-10 shrink-0 text-right text-xs tabular-nums ${sub}`}>{tempoNaTela({ tocando, atual, total })}</span>
       <button
         type="button"
         onClick={trocar}
@@ -285,6 +393,7 @@ export function AudioComVelocidade({ src, deMim, m }: { src: string; deMim: bool
         {String(vel).replace(".", ",")}×
       </button>
     </span>
+    {erro && <p className={`mb-1 text-xs ${deMim ? "text-white/90" : "text-vermelho"}`}>Áudio indisponível agora. Toque para tentar de novo.</p>}
     {m && <TranscricaoDoAudio m={m} deMim={deMim} />}
     </>
   );

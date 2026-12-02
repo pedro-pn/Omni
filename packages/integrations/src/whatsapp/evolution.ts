@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { segundosDoAudio } from "./duracao-audio.ts";
 import { WhatsAppError, type ChaveDaMensagem, type ConfigWebhook, type EstadoConexao, type ProdutoDoCatalogo, type WhatsApp } from "./tipos.ts";
 
 /**
@@ -340,6 +341,36 @@ export class EvolutionClient implements WhatsApp {
       .safeParse(r.dados);
     if (!m.success) throw new WhatsAppError("Resposta inesperada da Evolution", 502);
     return { registros: m.data.messages.records, paginas: m.data.messages.pages, total: m.data.messages.total };
+  }
+
+  /**
+   * Duração de cada áudio da conversa guardado na Evolution (id da mensagem → segundos), pelo
+   * `audioMessage.seconds` que o WhatsApp manda na mensagem: sem baixar arquivo nenhum. Para os áudios
+   * de antes de o Omni guardar a duração. `jids`: o endereço da conversa e o @lid (remoteJid ou
+   * remoteJidAlt na Evolution). Até `maxPaginas` páginas de 200 por endereço, das mais novas.
+   */
+  async duracoesDosAudios(instancia: string, jids: string[], maxPaginas = 5): Promise<Map<string, number>> {
+    const r = new Map<string, number>();
+    for (const jid of new Set(jids)) {
+      for (let pagina = 1; pagina <= maxPaginas; pagina += 1) {
+        const resposta = await this.chamar("POST", "chat/findMessages", instancia, {
+          where: { key: { remoteJid: jid, remoteJidAlt: jid }, messageType: "audioMessage" },
+          page: pagina,
+          offset: 200,
+        });
+        if (resposta.status !== 200) this.falha("chat/findMessages", resposta.status);
+        const m = z
+          .object({ messages: z.object({ pages: z.number(), records: z.array(z.object({ key: z.object({ id: z.string() }).loose(), message: z.record(z.string(), z.unknown()).nullable().optional() }).loose()) }) })
+          .safeParse(resposta.dados);
+        if (!m.success) throw new WhatsAppError("Resposta inesperada da Evolution", 502);
+        for (const x of m.data.messages.records) {
+          const segundos = x.message ? segundosDoAudio(x.message) : null;
+          if (segundos) r.set(x.key.id, segundos);
+        }
+        if (pagina >= m.data.messages.pages) break;
+      }
+    }
+    return r;
   }
 
   async midia(instancia: string, waId: string) {

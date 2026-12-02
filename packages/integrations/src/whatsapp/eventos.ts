@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { segundosDoAudio } from "./duracao-audio.ts";
 import { INSTANCIA_VALIDA, telefoneDoJid } from "./evolution.ts";
 
 /**
@@ -22,6 +23,8 @@ export type DetalheDaMensagemWhatsApp = {
   lottie?: true;
   /** Enquete: as opções, se aceita mais de uma resposta e o segredo dela (base64; para votar). */
   enquete?: { opcoes: string[]; multipla: boolean; segredo?: string };
+  /** Áudio: a duração em segundos que o WhatsApp manda na própria mensagem (mostrada antes do play). */
+  segundos?: number;
 };
 /** Presença de alguém na conversa, como o WhatsApp mostra (digitando, gravando áudio, online, visto por último). */
 export type PresencaWhatsApp = "digitando" | "gravando" | "online" | "offline" | "pausado";
@@ -201,6 +204,9 @@ export function detalheDaMensagem(bruta: Record<string, unknown>): DetalheDaMens
   const midia = o(m.imageMessage ?? m.videoMessage ?? m.audioMessage);
   if ("viewOnceMessage" in externa || "viewOnceMessageV2" in externa || "viewOnceMessageV2Extension" in externa || midia.viewOnce === true) d.visualizacaoUnica = true;
   if (o(m.videoMessage).gifPlayback === true) d.gif = true;
+  // Duração do áudio, como o WhatsApp mostra antes de tocar (sem baixar o arquivo).
+  const segundos = segundosDoAudio(m);
+  if (segundos) d.segundos = segundos;
   const fig = o(m.stickerMessage);
   if ("stickerMessage" in m && (fig.isLottie === true || /was|lottie/i.test(String(fig.mimetype ?? "")))) d.lottie = true;
   const loc = o(m.locationMessage ?? m.liveLocationMessage);
