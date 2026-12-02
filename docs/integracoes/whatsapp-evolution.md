@@ -94,7 +94,7 @@ Mensagens de pessoa e de grupo chegaram em tempo real; a foto do grupo abriu pel
 
 ## Ponte de ações do Omni (agenda do celular, adicionar contato, fixar e favoritar)
 
-A Evolution 2.3.7 não expõe em rota o que o WhatsApp Web faz com a agenda e com o fixar/favoritar. A ponte de ações (`experiments/whatsapp-chamada/evolution-bridge/acoes.mjs`, instalada dentro do Baileys da imagem `omni-evolution:2.3.7-chamadas.20`) faz isso pelo próprio socket, só na rede interna, com token:
+A Evolution 2.3.7 não expõe em rota o que o WhatsApp Web faz com a agenda e com o fixar/favoritar. A ponte de ações (`experiments/whatsapp-chamada/evolution-bridge/acoes.mjs`, instalada dentro do Baileys da imagem `omni-evolution:2.3.7-chamadas.21`) faz isso pelo próprio socket, só na rede interna, com token:
 
 - **Agenda:** os contatos **salvos** no celular, com o nome salvo (não o nome de perfil). Na primeira leitura de cada sessão, baixa de novo a coleção dos contatos do WhatsApp (`critical_unblock_low`). O worker lê a cada 6 h (`whatsapp-agenda`, tabela `whatsapp_contacts`, migration 0088). Com a agenda lida, quem não está salvo aparece pelo número e o nome de perfil fica discreto ("~ Nome"), como no WhatsApp Web.
 - **Adicionar contato** (cabeçalho da conversa e menu da mensagem no grupo): salva na agenda do celular, e por ela em todos os aparelhos.
@@ -115,6 +115,10 @@ A Evolution 2.3.7 não expõe em rota o que o WhatsApp Web faz com a agenda e co
   - **Da ponte ao WhatsApp:** a ponte grava numa pasta temporária, manda pelo Baileys (que lê do disco em fluxo) e apaga.
   - **Como chega:** sai como documento, inclusive foto e vídeo, porque o WhatsApp aceita documento de até 2 GB sem comprimir. Até 16 MB, tudo continua pela Evolution, com foto e vídeo como mídia.
   - **No Omni:** abrir arquivo acima de 64 MB continua só pelo celular.
+- **Tiques das minhas mensagens** (sem ação; a ponte só escuta o socket, 02/12/2026, migration 0110). Funciona assim:
+  - **Conversa com pessoa:** a Evolution só repassa o status (entregue, lida) de uma mensagem que já está no banco dela; o que chega antes ("Original message not found for update. Skipping.") se perdia. Contato e arquivo demoram mais a ser gravados e perdiam quase sempre. A ponte emite o mesmo status de novo no socket em 5 s e em 30 s; a Evolution só descarta repetição no mesmo segundo, e o Omni só avança o status.
+  - **Grupo:** o Baileys não manda status de mensagem no grupo, só o recibo de cada participante (`message-receipt.update`), que a Evolution ignora. A ponte soma os recibos (sem contar o próprio número) e emite entregue quando todos receberam e lida quando todos leram, como no WhatsApp. Os participantes do grupo ficam guardados 10 min.
+  - **No Omni:** status pelo `@lid` que a conversa ainda não conhece acha a minha mensagem pelo id dentro do número (0110).
 
 Tudo isso só com `WHATSAPP_ENVIO=real`. Em ensaio, fica só no Omni.
 

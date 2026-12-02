@@ -126,6 +126,27 @@ function meusJids(sock) {
   return [tel ? `${tel}@s.whatsapp.net` : null, lid ? `${lid}@lid` : null];
 }
 
+// Tiques das minhas mensagens (02/12/2026). Status do Baileys: 3 entregue, 4 lida, 5 ouvida.
+const ENTREGUE = 3;
+const LIDA = 4;
+const OUVIDA = 5;
+// A Evolution só repassa o status de uma mensagem que já está no banco dela (senão, "Original message
+// not found for update. Skipping."); o mesmo vale para o Omni. O status que chega antes (o celular de
+// quem recebe responde em milissegundos) se perdia: a ponte emite de novo depois de um tempo (a
+// Evolution só descarta repetição no mesmo segundo).
+const REEMITIR_MS = [5000, 30_000];
+const MAX_TIQUES = 20_000;
+const PARTICIPANTES_MS = 10 * 60_000;
+
+/** Tique do grupo como no WhatsApp: lida quando todos leram, entregue quando todos receberam (sem contar eu). */
+export function tiqueDoGrupo(recibos, participantes, eu = new Set()) {
+  if (!Number.isInteger(participantes) || participantes < 1) return 0;
+  const lista = [...recibos].filter(([quem]) => !eu.has(quem)).map(([, r]) => r);
+  if (lista.filter((r) => r.lida).length >= participantes) return LIDA;
+  if (lista.filter((r) => r.entregue || r.lida).length >= participantes) return ENTREGUE;
+  return 0;
+}
+
 export class PonteDeAcoes {
   constructor({ token, port = 8099, host = '127.0.0.1', hostname = '127.0.0.1', escutar = true, baileys = null }) {
     if (typeof token !== 'string' || token.length < 32 || !Number.isInteger(port) || port < 1024 || port > 65535 ||
@@ -134,6 +155,9 @@ export class PonteDeAcoes {
     this.esperado = `${hostname}:${port}`;
     this.linhas = new Map(); // ws -> { sock, contatos (do histórico): Map<jid, contato> }
     this.recibos = new Map(); // telefone -> Map<id da mensagem, Map<quem, { entregue, lida }>>
+    this.tiquesEmitidos = new Map(); // "<id>:<status>" -> true (os que a ponte emitiu; o ouvinte não repete)
+    this.tiqueDoGrupoEmitido = new Map(); // id -> maior status já emitido pelo total do grupo
+    this.participantes = new Map(); // jid do grupo -> { n (sem eu), em }
     // Ligações do histórico do pareamento, por telefone (sobrevivem a uma reconexão até o worker ler).
     this.ligacoesDoHistorico = new Map(); // telefone -> Map<callId, ligação>
     this.baileys = baileys ? async () => baileys : baileysDaImagem;
@@ -179,6 +203,20 @@ export class PonteDeAcoes {
         }
         const antes = r.get(quem) ?? { entregue: null, lida: null };
         r.set(quem, { entregue: u.receipt.receiptTimestamp ?? antes.entregue ?? u.receipt.readTimestamp ?? null, lida: u.receipt.readTimestamp ?? antes.lida });
+        // Grupo: o Baileys só manda o recibo de cada um; o tique da mensagem sai do total.
+        if (u.key?.fromMe && GRUPO.test(String(u.key.remoteJid ?? ''))) void this.conferirTiqueDoGrupo(sock, u.key, r).catch(() => {});
+      }
+    });
+    // Conversa com pessoa: o status da minha mensagem vai de novo daqui a pouco (ver REEMITIR_MS).
+    sock.ev.on('messages.update', (lista) => {
+      if (!Array.isArray(lista)) return;
+      for (const u of lista) {
+        const status = u?.update?.status;
+        const id = String(u?.key?.id ?? '');
+        if (!u?.key?.fromMe || !PESSOA.test(String(u.key.remoteJid ?? '')) || ![ENTREGUE, LIDA, OUVIDA].includes(status) || !ID.test(id)) continue;
+        if (this.tiquesEmitidos.has(`${id}:${status}`)) continue; // é o que a própria ponte emitiu
+        this.marcarTique(`${id}:${status}`);
+        this.reemitir(sock, u.key, status);
       }
     });
     sock.ev.on('contacts.upsert', (l) => guardar(l, true));
@@ -789,6 +827,48 @@ export class PonteDeAcoes {
       default:
         throw Object.assign(new Error('acao_desconhecida'), { status: 400 });
     }
+  }
+
+  marcarTique(chave) {
+    if (this.tiquesEmitidos.size >= MAX_TIQUES) this.tiquesEmitidos.delete(this.tiquesEmitidos.keys().next().value);
+    this.tiquesEmitidos.set(chave, true);
+  }
+
+  /** Emite o status no próprio socket: a Evolution trata como veio do WhatsApp e repassa ao Omni. */
+  emitirStatus(sock, chave, status) {
+    if (!sock.ws?.isOpen) return;
+    const key = { remoteJid: chave.remoteJid, fromMe: true, id: chave.id };
+    this.marcarTique(`${key.id}:${status}`);
+    sock.ev.emit('messages.update', [{ key, update: { status } }]);
+  }
+
+  reemitir(sock, chave, status) {
+    for (const ms of REEMITIR_MS) {
+      const t = setTimeout(() => this.emitirStatus(sock, chave, status), ms);
+      t.unref?.();
+    }
+  }
+
+  /** Participantes do grupo sem contar eu (guardado 10 min). */
+  async participantesDoGrupo(sock, jid) {
+    const g = this.participantes.get(jid);
+    if (g && Date.now() - g.em < PARTICIPANTES_MS) return g.n;
+    const md = await sock.groupMetadata(jid);
+    const n = Math.max(0, (md?.participants?.length ?? 0) - 1);
+    if (this.participantes.size >= 2000) this.participantes.delete(this.participantes.keys().next().value);
+    this.participantes.set(jid, { n, em: Date.now() });
+    return n;
+  }
+
+  async conferirTiqueDoGrupo(sock, key, recibos) {
+    const me = sock.authState?.creds?.me;
+    const eu = new Set([semAparelho(me?.id), semAparelho(me?.lid)].filter(Boolean));
+    const nivel = tiqueDoGrupo(recibos, await this.participantesDoGrupo(sock, key.remoteJid), eu);
+    if (!nivel || nivel <= (this.tiqueDoGrupoEmitido.get(key.id) ?? 0)) return;
+    if (this.tiqueDoGrupoEmitido.size >= MAX_TIQUES) this.tiqueDoGrupoEmitido.delete(this.tiqueDoGrupoEmitido.keys().next().value);
+    this.tiqueDoGrupoEmitido.set(key.id, nivel);
+    this.emitirStatus(sock, key, nivel);
+    this.reemitir(sock, key, nivel);
   }
 
   /**

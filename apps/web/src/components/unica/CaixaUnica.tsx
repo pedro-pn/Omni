@@ -41,6 +41,7 @@ import { CartaoEmail } from "./CartaoEmail.tsx";
 import { VincularContato } from "./Vincular.tsx";
 import { useListaProgressiva } from "../comum/ListaProgressiva.tsx";
 import { Carregando } from "../comum/Carregando.tsx";
+import { horaComRascunho, useHorasDosRascunhos } from "../../lib/rascunhos.ts";
 
 /**
  * Caixa única (decisão de 17/11/2026): Conversas, E-mails, Missões e Tarefas numa lista,
@@ -184,6 +185,8 @@ export function ListaUnica({
   tarefas: { minhas: number; atrasadas: number } | null;
   onAbrirTarefas: () => void;
 }) {
+  // Conversa com rascunho sobe pela hora dele (como na lista do WhatsApp).
+  const horasDosRascunhos = useHorasDosRascunhos();
   const termo = busca.trim().toLowerCase();
   const soDigitos = digitos(busca);
   const filtrados = termo
@@ -209,7 +212,7 @@ export function ListaUnica({
   > = [
     ...filtrados.map((c) => ({
       k: "contato" as const,
-      em: c.ultimaEm ?? "",
+      em: horaComRascunho(c.ultimaEm, c.conversa ? horasDosRascunhos[c.conversa.id] : undefined),
       c,
     })),
     ...missoes.map((m) => ({ k: "missao" as const, em: m.ultimaEm ?? "", m })),
