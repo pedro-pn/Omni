@@ -37,6 +37,7 @@ as que já estavam inativas em 26/11/2026 receberam a última atualização vind
 | Reuniões do Teams (resumo, decisões, pendências) | igual aos e-mails | apaga |
 | Mensagens do WhatsApp guardadas no Omni | 5 anos | apaga |
 | E-mails e mensagens enviados pelo Omni (`mail_outbox`, `whatsapp_outbox`) | 5 anos | apaga |
+| Ligações do celular (`whatsapp_call_log`, 0108: quem, quando, duração e resultado) | 5 anos (pelo início da ligação) | apaga |
 | Cabeçalhos da caixa pessoal (caixa única, `mail_items`) | 1 ano depois da janela de 90 dias (455 dias) | apaga |
 | Tarefas pessoais (caixa própria, fora de projeto) e anexos | 2 anos depois da desativação da pessoa (`people.deactivated_at`, marcado por gatilho) | apaga; anexos apagados de vez pelo worker |
 | Transcrições e resumos das ligações | seguem a gravação (5 anos) | já em vigor |

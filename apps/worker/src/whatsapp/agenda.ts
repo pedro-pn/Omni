@@ -56,12 +56,19 @@ async function completarTelefones(ponte: PonteDaAgenda, linha: string, contatos:
   return { semTelefone: sem.length, achados };
 }
 
-export async function lerAgendas(db: Db, ponte: PonteDaAgenda): Promise<ResultadoAgenda> {
+/** `numberId`: só esse número (o que acabou de conectar, job whatsapp-ao-conectar, 0106). */
+export async function lerAgendas(db: Db, ponte: PonteDaAgenda, opcoes: { numberId?: string } = {}): Promise<ResultadoAgenda> {
   const r: ResultadoAgenda = { numeros: 0, contatos: 0, erros: 0, vazias: 0, parciais: 0, encolhidas: 0, soComLid: 0, telefonesAchados: 0, diagnosticos: [] };
   const numeros = await db
     .select({ id: schema.whatsappNumbers.id, telefone: schema.whatsappNumbers.phone })
     .from(schema.whatsappNumbers)
-    .where(and(eq(schema.whatsappNumbers.status, "conectado"), isNotNull(schema.whatsappNumbers.phone)));
+    .where(
+      and(
+        eq(schema.whatsappNumbers.status, "conectado"),
+        isNotNull(schema.whatsappNumbers.phone),
+        opcoes.numberId ? eq(schema.whatsappNumbers.id, opcoes.numberId) : undefined,
+      ),
+    );
   for (const n of numeros) {
     r.numeros += 1;
     try {

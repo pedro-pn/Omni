@@ -595,6 +595,18 @@ export class EvolutionClient implements WhatsApp {
     };
   }
 
+  /**
+   * Todos os grupos de que o número participa, numa consulta ao WhatsApp. A Evolution lê também a
+   * foto de cada grupo, um por vez: demora com muitos grupos, então é só para o número recém-conectado.
+   */
+  async nomesDosGrupos(instancia: string): Promise<Array<{ jid: string; nome: string | null }>> {
+    const r = await this.chamar("GET", "group/fetchAllGroups", instancia, undefined, { consulta: { getParticipants: "false" }, timeoutMs: 180_000 });
+    if (r.status !== 200) this.falha("group/fetchAllGroups", r.status);
+    const lista = z.array(z.object({ id: z.string(), subject: z.string().nullish() }).loose()).safeParse(r.dados);
+    if (!lista.success) throw new WhatsAppError("Resposta inesperada da Evolution", 502);
+    return lista.data.filter((g) => GRUPO.test(g.id)).map((g) => ({ jid: g.id, nome: g.subject?.trim() || null }));
+  }
+
   private async noGrupo(rota: string, metodo: "POST" | "DELETE" | "GET", instancia: string, jid: string, corpo?: unknown) {
     this.grupoValido(jid);
     const r = await this.chamar(metodo, rota, instancia, corpo, { consulta: { groupJid: jid }, timeoutMs: 20_000 });

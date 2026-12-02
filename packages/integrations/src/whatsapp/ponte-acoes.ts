@@ -24,6 +24,17 @@ export type ContatoSalvo = { jid: string; lid: string | null; telefone: string |
 /** O que o WhatsApp mandou na leitura (o Baileys não devolve erro quando a coleção falha). */
 export type DiagnosticoDaAgenda = Record<string, number | null>;
 
+/** Uma ligação feita ou recebida no celular (ponte, ação "ligacoes"); início em segundos desde 1970. */
+export type LigacaoDoCelular = {
+  callId: string;
+  jid: string;
+  recebida: boolean;
+  video: boolean;
+  resultado: "atendida" | "perdida" | "recusada" | "nao_atendida" | "atendida_em_outro" | "falhou";
+  inicio: number;
+  duracao: number;
+};
+
 const contatoSchema = z.object({ jid: z.string().max(80), lid: z.string().max(80).nullable(), telefone: z.string().max(80).nullable(), nome: z.string().min(1).max(120) });
 
 export class PonteDeAcoes {
@@ -277,6 +288,34 @@ export class PonteDeAcoes {
     if (!r.success) throw new WhatsAppError("Resposta inesperada da ponte", 502);
     // Sem versão (a coleção não veio), a lista não é completa: só acrescenta.
     return { silenciadas: r.data.silenciadas, completa: (r.data.versao ?? 0) > 0 };
+  }
+
+  /**
+   * Ligações do celular (0108): as do histórico do pareamento (só números pareados com o
+   * patch-historico-ligacoes) e as do app state (as que terminaram depois da conexão). Só leitura.
+   */
+  async ligacoes(telefone: string): Promise<{ ligacoes: LigacaoDoCelular[]; doHistorico: number }> {
+    const d = await this.chamar({ telefone, acao: "ligacoes" }, 90_000);
+    const r = z
+      .object({
+        ligacoes: z
+          .array(
+            z.object({
+              callId: z.string().regex(/^[A-Za-z0-9_.:-]{4,128}$/),
+              jid: z.string().regex(/^\d{5,20}@(s\.whatsapp\.net|lid)$/),
+              recebida: z.boolean(),
+              video: z.boolean(),
+              resultado: z.enum(["atendida", "perdida", "recusada", "nao_atendida", "atendida_em_outro", "falhou"]),
+              inicio: z.number().int().positive(),
+              duracao: z.number().int().min(0).max(172_800),
+            }),
+          )
+          .max(10_000),
+        doHistorico: z.number().int().min(0),
+      })
+      .safeParse(d);
+    if (!r.success) throw new WhatsAppError("Resposta inesperada da ponte", 502);
+    return r.data;
   }
 
   /** Arquivar/desarquivar ou marcar como lida/não lida também no celular (a última mensagem da conversa). */
