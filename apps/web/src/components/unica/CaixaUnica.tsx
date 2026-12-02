@@ -166,6 +166,7 @@ export function ListaUnica({
   onSelecionar,
   busca,
   missoesComNovidade,
+  missaoSelecionada,
   onAbrirMissao,
   tarefas,
   onAbrirTarefas,
@@ -177,6 +178,8 @@ export function ListaUnica({
   onSelecionar: (chave: string) => void;
   busca: string;
   missoesComNovidade: MissaoNaCaixa[];
+  /** A missão aberta ao lado (abre ali mesmo, sem sair de Tudo). */
+  missaoSelecionada: string | null;
   onAbrirMissao: (id: string, aba: string) => void;
   tarefas: { minhas: number; atrasadas: number } | null;
   onAbrirTarefas: () => void;
@@ -267,7 +270,8 @@ export function ListaUnica({
                   <button
                     type="button"
                     onClick={() => onAbrirMissao(missao.id, l.m.aba ?? "interno")}
-                    className="flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-superficie-2"
+                    aria-current={missaoSelecionada === missao.id ? "true" : undefined}
+                    className={`flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-superficie-2 ${missaoSelecionada === missao.id ? "bg-superficie-2" : ""}`}
                   >
                     <span className="flex size-11 shrink-0 items-center justify-center rounded-full bg-floresta/15 text-floresta-texto">
                       <Users size={18} aria-hidden />
@@ -302,14 +306,14 @@ export function ListaUnica({
                       >
                         {dePessoas > 99 ? "99+" : dePessoas}
                       </span>
-                    ) : (
+                    ) : daIa > 0 ? (
                       <span
                         className="rounded-full border border-linha px-1.5 text-[10px] font-semibold leading-4 text-muted"
                         aria-label={`${daIa} avisos da IA`}
                       >
                         IA
                       </span>
-                    )}
+                    ) : null}
                   </button>
                 </li>
               );

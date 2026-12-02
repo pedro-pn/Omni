@@ -184,6 +184,10 @@ export function AppShell({ me }: { me: Me }) {
   const [notificacoesAbertas, setNotificacoesAbertas] = useState(false);
   const [busca, setBusca] = useState("");
   const [missaoId, setMissaoId] = useState<string | null>(null);
+  // Missão aberta pela lista "Tudo" (02/12/2026): abre ali mesmo, sem trocar para WhatsApp › Missões.
+  // Guarda o item da lista para ele seguir no mesmo lugar depois de lido (como a conversa aberta no
+  // filtro "Não lidas" das Conversas).
+  const [missaoNaCaixa, setMissaoNaCaixa] = useState<MissaoNaCaixa | null>(null);
   const [conversaId, setConversaId] = useState<string | null>(null);
   // Conversa aberta de fora (aviso, link, ligação), à espera da lista para saber se é o grupo de uma missão.
   const [deFora, setDeFora] = useState<string | null>(null);
@@ -346,6 +350,7 @@ export function AppShell({ me }: { me: Me }) {
   );
   const selecionarContato = useCallback((chave: string) => {
     setCentroEmail(null);
+    setMissaoNaCaixa(null);
     setContatoUnico(chave);
   }, []);
   // Escolhida na lista (ou pelos atalhos): abre a conversa ali mesmo, também a do grupo de uma missão.
@@ -363,20 +368,26 @@ export function AppShell({ me }: { me: Me }) {
     view === "conversas" && comMissoes && conversaAberta?.missoes.length
       ? (conversaAberta.missoes.map((x) => missoes.data?.find((m) => m.id === x.id)).find(Boolean) ?? null)
       : null;
-  const missao = view === "missoes" ? (missoes.data?.find((m) => m.id === missaoId) ?? null) : missaoDoGrupo;
+  const missoesTudo = useQuery({ queryKey: ["missoes"], queryFn: () => listMissoes(), enabled: naTudo && liberado("missoes"), staleTime: 60_000 });
+  const missao =
+    view === "missoes"
+      ? (missoes.data?.find((m) => m.id === missaoId) ?? null)
+      : naTudo && missaoNaCaixa
+        ? (missoesTudo.data?.find((m) => m.id === missaoNaCaixa.missao.id) ?? missaoNaCaixa.missao)
+        : missaoDoGrupo;
   const conversa = missaoDoGrupo ? null : conversaAberta;
   // A conversa aberta, com os e-mails do mesmo contato (agenda da empresa) na linha do tempo.
   const contatoDaConversa = conversa ? contatosUnicos.find((c) => c.conversa?.id === conversa.id) : undefined;
-  const missoesTudo = useQuery({ queryKey: ["missoes"], queryFn: () => listMissoes(), enabled: naTudo && liberado("missoes"), staleTime: 60_000 });
   // Missões com novidade na lista "Tudo", pela última mensagem de pessoa (a IA não faz subir).
   const novidades = useQuery({ queryKey: ["nao-lidas", "caixa"], queryFn: () => novidadesDasMissoes(), enabled: naTudo, refetchInterval: 60_000 });
   // Em "Tudo", cada missão é um item só: o grupo do WhatsApp dela e o Interno/Gerencial com novidade,
-  // pelo que for mais recente (e abre onde está a novidade).
+  // pelo que for mais recente (e abre onde está a novidade). A missão aberta fica na lista mesmo
+  // depois de lida, no lugar em que estava, até ser fechada.
   const missoesComNovidade: MissaoNaCaixa[] = naTudo
     ? (missoesTudo.data ?? []).flatMap((missao) => {
         const n = novidades.data?.find((x) => x.missionId === missao.id);
         const g = gruposDasMissoes.get(missao.id);
-        if (!n && !g?.ultimaEm) return [];
+        if (!n && !g?.ultimaEm) return missaoNaCaixa?.missao.id === missao.id ? [{ ...missaoNaCaixa, missao, dePessoas: 0, daIa: 0 }] : [];
         const naoLidasGrupo = g ? (g.naoLidas > 0 ? g.naoLidas : g.marcadaNaoLida ? 1 : 0) : 0;
         const grupoMaisNovo = Boolean(g?.ultimaEm) && (!n?.ultimaDePessoaEm || g!.ultimaEm! > n.ultimaDePessoaEm);
         return [
@@ -398,9 +409,19 @@ export function AppShell({ me }: { me: Me }) {
   const revisaoDados = view === "revisao" && veGestao ? revisao.data : undefined;
   const abrirMissao = (id: string, aba = "") => {
     setView("missoes");
+    setMissaoNaCaixa(null);
     setMissaoId(id);
     setAbaMissao(aba);
     setBusca("");
+  };
+  // Tocar numa missão em "Tudo" abre a missão ali mesmo: o filtro continua em Tudo.
+  const abrirMissaoNaCaixa = (id: string, aba: string) => {
+    const item = missoesComNovidade.find((m) => m.missao.id === id);
+    if (!item) return;
+    setCentroEmail(null);
+    setContatoUnico(null);
+    setAbaMissao(aba);
+    setMissaoNaCaixa(item);
   };
   // O grupo de uma missão aberto de fora (aviso, link, ligação) por quem não está nas Conversas: abre
   // a missão, no grupo. Nas Conversas (clicar na lista, arquivar e abrir a próxima, atalhos, a lista se
@@ -421,11 +442,12 @@ export function AppShell({ me }: { me: Me }) {
     Boolean(revisaoDados) ||
     ((view === "emails" || view === "tudo") && centroEmail !== null) ||
     Boolean(unico);
-  useEffect(() => setPainelLado(null), [view, conversaId, missaoId, contatoUnico]);
+  useEffect(() => setPainelLado(null), [view, conversaId, missaoId, contatoUnico, missaoNaCaixa?.missao.id]);
   const escreverEmail = (para: string) => setCentroEmail({ tipo: "escrever", rascunho: { para, cc: "", cco: "", assunto: "", texto: "" } });
   const trocarView = (v: View) => {
     setView(v);
     setMissaoId(null);
+    setMissaoNaCaixa(null);
     setConversaId(null);
     setContatoUnico(null);
     setCentroEmail(null);
@@ -639,7 +661,8 @@ export function AppShell({ me }: { me: Me }) {
             onSelecionar={selecionarContato}
             busca={busca}
             missoesComNovidade={missoesComNovidade}
-            onAbrirMissao={(id, aba) => abrirMissao(id, aba)}
+            missaoSelecionada={missao?.id ?? null}
+            onAbrirMissao={abrirMissaoNaCaixa}
             tarefas={tarefas.data ? { minhas: tarefas.data.minhas, atrasadas: tarefas.data.atrasadas } : null}
             onAbrirTarefas={() => trocarView("tarefas")}
           />
@@ -778,7 +801,7 @@ export function AppShell({ me }: { me: Me }) {
             key={`${missao.id}-${missaoDoGrupo ? "conversas" : abaMissao}`}
             abaInicial={missaoDoGrupo ? "whatsapp" : abaMissao}
             missao={missao}
-            onVoltar={() => (missaoDoGrupo ? setConversaId(null) : setMissaoId(null))}
+            onVoltar={() => (missaoDoGrupo ? setConversaId(null) : naTudo ? setMissaoNaCaixa(null) : setMissaoId(null))}
             meuId={me.id}
             souDiretoria={me.profiles.includes("diretoria")}
           />

@@ -189,4 +189,43 @@ describe("Omni de ponta a ponta", () => {
     await page.waitForTimeout(800);
     expect(erros).toEqual([]);
   });
+
+  it("missão com novidade em Tudo: abre ali mesmo (sem trocar para WhatsApp › Missões) e segue na lista depois de lida", async () => {
+    // O código da missão tem 4 dígitos e é único: usa um livre (o 9901 é do teste do Resumo).
+    const [m] = (
+      await owner.query(
+        `INSERT INTO missions (code, filtroapp_project_id, client_name, is_active, filtroapp_updated_at)
+         SELECT c::text, 'e2e-caixa-' || $1, 'Cliente da caixa', true, now()
+           FROM generate_series(9000, 9899) c
+          WHERE NOT EXISTS (SELECT 1 FROM missions WHERE code = c::text)
+          ORDER BY c LIMIT 1
+         RETURNING id, code`,
+        [String(Date.now())],
+      )
+    ).rows;
+    const code: string = m.code;
+    const autor = await pessoa("e2e.autor@omni.invalid", ["operacao"]);
+    await owner.query(
+      "INSERT INTO mission_messages (mission_id, channel, author_person_id, kind, body) VALUES ($1, 'interno', $2, 'texto', 'Equipe chegou ao cliente.')",
+      [m.id, autor],
+    );
+    const email = `e2e.caixa.${Date.now()}@omni.invalid`;
+    const eu = await pessoa(email, ["diretoria"]);
+    const { page, erros } = await entrar(email, "/?ver=tudo");
+    const item = page.getByRole("button", { name: new RegExp(`${code} · Cliente da caixa`) });
+    await item.click();
+    await page.getByRole("navigation", { name: "Abas da missão" }).waitFor();
+    const filtros = page.getByRole("tablist", { name: "Filtrar a caixa" });
+    expect(await filtros.getByRole("tab", { name: "Tudo" }).getAttribute("aria-selected")).toBe("true");
+    expect(await page.getByRole("tablist", { name: "Conversas e missões" }).count()).toBe(0);
+    // Abriu no Interno (onde estava a novidade), que marca como lida; o item continua na lista, como o aberto.
+    await expect
+      .poll(async () => (await owner.query("SELECT count(*)::int AS n FROM mission_reads WHERE mission_id = $1 AND person_id = $2", [m.id, eu])).rows[0].n, { timeout: 15_000 })
+      .toBeGreaterThan(0);
+    await page.waitForTimeout(1500);
+    expect(await item.getAttribute("aria-current")).toBe("true");
+    expect(erros).toEqual([]);
+    await owner.query("UPDATE missions SET is_active = false WHERE id = $1", [m.id]);
+    await owner.query("UPDATE people SET active = false WHERE email = $1", [email]);
+  });
 });
