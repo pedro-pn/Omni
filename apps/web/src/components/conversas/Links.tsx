@@ -1,9 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
-import { Fragment } from "react";
+import { Fragment, useRef } from "react";
 
 import { previaDeLink } from "../../lib/conversas-fns.ts";
+import { useJaApareceu } from "../../lib/ja-apareceu.ts";
 import { pedacosDeLinks } from "../../lib/links.ts";
 import type { Mencao } from "../../lib/nomes-whatsapp.ts";
+import { filaComRitmo, Ritmo } from "../../lib/ritmo.ts";
 
 /**
  * Links nas mensagens do WhatsApp: clicáveis (abrem em outra aba) e, o primeiro, com prévia, como no
@@ -94,10 +96,26 @@ function ComLinks({ texto, deMim }: { texto: string; deMim: boolean }) {
   );
 }
 
+/**
+ * A prévia só é buscada quando a mensagem aparece na tela, numa fila de 3 por vez e no ritmo de até
+ * 15 de uma vez e 40 por minuto (03/12/2026): o servidor aceita 60 por minuto (`link-previa` em
+ * packages/core/src/limites.ts) e uma conversa cheia de links abria todas de uma vez e batia nele.
+ */
+const naFila = filaComRitmo(new Ritmo(15, 40), 3);
+
 export function PreviaDoLink({ url, deMim }: { url: string; deMim: boolean }) {
-  const q = useQuery({ queryKey: ["whatsapp", "link-previa", url], queryFn: () => previaDeLink({ data: { url } }), staleTime: Infinity, gcTime: 3600_000, retry: false });
+  const marca = useRef<HTMLSpanElement>(null);
+  const apareceu = useJaApareceu(marca);
+  const q = useQuery({
+    queryKey: ["whatsapp", "link-previa", url],
+    queryFn: ({ signal }) => naFila(() => previaDeLink({ data: { url } }), signal),
+    enabled: apareceu,
+    staleTime: Infinity,
+    gcTime: 3600_000,
+    retry: false,
+  });
   const p = q.data;
-  if (!p) return null;
+  if (!p) return <span ref={marca} aria-hidden className="block" />;
   return (
     <a
       href={p.url}
