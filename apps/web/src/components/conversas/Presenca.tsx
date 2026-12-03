@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef } from "react";
 import { presencaNaConversa } from "../../lib/presenca-fns.ts";
 import { receberPresenca, textoDaPresenca, usePresencas } from "../../lib/presenca.ts";
 import { useRascunho } from "../../lib/rascunhos.ts";
+import { Ritmo } from "../../lib/ritmo.ts";
 
 /**
  * Presença como no WhatsApp Web (30/11/2026). Com a conversa aberta e a janela em foco, a tela avisa
@@ -10,10 +11,29 @@ import { useRascunho } from "../../lib/rascunhos.ts";
  * conversa; ao sair da janela, "ausente". Enquanto a pessoa escreve, "digitando" (no máximo a cada
  * 8 s) e "pausado" 5 s depois de parar. Tudo só com o envio real e pelo número da própria pessoa: o
  * servidor responde `real: false` e a tela para de avisar.
+ *
+ * Menos pedidos (03/12/2026; o servidor aceita 60 por minuto, `whatsapp-presenca`): a conversa só
+ * avisa depois de ficar aberta 1 s (passar por várias seguidas, pelos atalhos ou arquivando, não
+ * avisa cada uma); só a mudança de foco conta (clicar no quadro do e-mail tira o foco da janela, mas
+ * não da página) e "ausente" sai 8 s depois de sair, cancelado se a pessoa voltar antes; ao voltar,
+ * "online" só se já mandou "ausente" ou o último "online" tem mais de 15 s. E um teto na tela: até 10
+ * de uma vez e 40 por minuto; passou, o aviso se perde (a renovação seguinte corrige).
  */
+const ABRIR_MS = 1_000;
+const AUSENTE_DEPOIS_MS = 8_000;
+const VOLTAR_MS = 15_000;
 
 const RENOVAR_MS = 20_000;
 let real: boolean | null = null;
+let ultimoOnline = 0;
+let ausenteEnviado = false;
+const ritmo = new Ritmo(10, 40);
+
+/** Manda a presença se couber no teto da tela; senão, nada (null). */
+function mandarPresenca(dados: Parameters<typeof presencaNaConversa>[0]["data"]) {
+  if (!ritmo.tentar()) return null;
+  return presencaNaConversa({ data: dados });
+}
 
 function emFoco() {
   return document.visibilityState === "visible" && document.hasFocus();
@@ -24,9 +44,13 @@ export function usePresencaNaConversa(chatId: string) {
   useEffect(() => {
     let vivo = true;
     let timer: ReturnType<typeof setInterval> | null = null;
+    let ausente: ReturnType<typeof setTimeout> | null = null;
+    let focado = emFoco();
     const online = () =>
-      presencaNaConversa({ data: { chatId, estado: "online" } })
-        .then((r) => {
+      mandarPresenca({ chatId, estado: "online" })
+        ?.then((r) => {
+          ultimoOnline = Date.now();
+          ausenteEnviado = false;
           if (!vivo) return;
           real = r.real;
           for (const p of r.presencas) receberPresenca(chatId, p);
@@ -36,19 +60,40 @@ export function usePresencaNaConversa(chatId: string) {
           }
         })
         .catch(() => undefined);
-    void online();
-    if (real !== false) timer = setInterval(() => emFoco() && void online(), RENOVAR_MS);
+    const abrir = setTimeout(() => {
+      void online();
+      if (real !== false) timer = setInterval(() => emFoco() && void online(), RENOVAR_MS);
+    }, ABRIR_MS);
     const mudou = () => {
       if (real === false) return;
-      if (emFoco()) void online();
-      else void presencaNaConversa({ data: { estado: "ausente" } }).catch(() => undefined);
+      const agora = emFoco();
+      if (agora === focado) return;
+      focado = agora;
+      if (agora) {
+        if (ausente) {
+          clearTimeout(ausente);
+          ausente = null;
+        }
+        if (ausenteEnviado || Date.now() - ultimoOnline > VOLTAR_MS) void online();
+        return;
+      }
+      ausente ??= setTimeout(() => {
+        ausente = null;
+        const pedido = mandarPresenca({ estado: "ausente" });
+        if (pedido) {
+          ausenteEnviado = true;
+          void pedido.catch(() => undefined);
+        }
+      }, AUSENTE_DEPOIS_MS);
     };
     window.addEventListener("focus", mudou);
     window.addEventListener("blur", mudou);
     document.addEventListener("visibilitychange", mudou);
     return () => {
       vivo = false;
+      clearTimeout(abrir);
       if (timer) clearInterval(timer);
+      if (ausente) clearTimeout(ausente);
       window.removeEventListener("focus", mudou);
       window.removeEventListener("blur", mudou);
       document.removeEventListener("visibilitychange", mudou);
@@ -66,7 +111,7 @@ export function useSinalizarEscrita(chatId: string) {
       const agora = Date.now();
       if (estado === ultimo.current.estado && agora - ultimo.current.em < 8_000) return;
       ultimo.current = { estado, em: agora };
-      void presencaNaConversa({ data: { chatId, estado } }).catch(() => undefined);
+      void mandarPresenca({ chatId, estado })?.catch(() => undefined);
     },
     [chatId],
   );
