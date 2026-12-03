@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import { segundosDoAudio } from "./duracao-audio.ts";
 import { INSTANCIA_VALIDA, telefoneDoJid } from "./evolution.ts";
+import { cortarTexto } from "./texto.ts";
 
 /**
  * Eventos do webhook da Evolution → eventos do Omni. Só o necessário: chaves,
@@ -107,7 +108,8 @@ const mensagemSchema = z
   })
   .loose();
 
-const s = (v: unknown, max = 4096) => (typeof v === "string" && v.trim() ? v.slice(0, max) : null);
+// Cortado sem partir emoji (o meio emoji quebrava o jsonb no Postgres; texto.ts).
+const s = (v: unknown, max = 4096) => (typeof v === "string" && v.trim() ? cortarTexto(v, max) : null);
 const o = (v: unknown) => (v && typeof v === "object" ? (v as Record<string, unknown>) : {});
 
 /** Tira os invólucros (temporária, visualização única, documento com legenda, edição). */
@@ -338,8 +340,9 @@ function contextoDaMensagem(bruta: Record<string, unknown>, deFora?: Record<stri
     const citadaBruta = ctx.quotedMessage && typeof ctx.quotedMessage === "object" ? (ctx.quotedMessage as Record<string, unknown>) : null;
     const c = citadaBruta ? conteudoDaMensagem(citadaBruta) : null;
     const rotulo = c && !c.texto ? ({ imagem: "Foto", video: "Vídeo", audio: "Áudio", documento: c.arquivo ?? "Arquivo", figurinha: "Figurinha", localizacao: "Localização", contato: "Contato" } as Record<string, string>)[c.conteudo] ?? null : null;
+    const textoCitado = c?.texto ?? rotulo;
     return {
-      citada: id ? { id, texto: (c?.texto ?? rotulo)?.slice(0, 300) ?? null, autorJid: pessoaValida(s(ctx.participant)) } : null,
+      citada: id ? { id, texto: textoCitado ? cortarTexto(textoCitado, 300) : null, autorJid: pessoaValida(s(ctx.participant)) } : null,
       encaminhada: ctx.isForwarded === true,
       mencoes: Array.isArray(ctx.mentionedJid)
         ? [...new Set(ctx.mentionedJid.flatMap((j) => (typeof j === "string" && /^\d{5,20}@(s\.whatsapp\.net|lid)$/.test(j) ? [j] : [])))].slice(0, 50)
@@ -370,7 +373,7 @@ function eventoEspecial(instancia: string, dados: unknown): EventoWhatsApp | nul
     const alvo = s(o(r.key).id, 128);
     if (!alvo) return null;
     const autorJid = k.fromMe ? null : grupo ? (pessoaValida(k.participantAlt) ?? pessoaValida(k.participant)) : (pessoa?.jid ?? null);
-    return { tipo: "reacao", ...onde, alvoId: alvo, deMim: k.fromMe, autorJid, autorNome: k.fromMe ? null : s(p.data.pushName, 120), emoji: typeof r.text === "string" ? r.text.slice(0, 16) : "", em };
+    return { tipo: "reacao", ...onde, alvoId: alvo, deMim: k.fromMe, autorJid, autorNome: k.fromMe ? null : s(p.data.pushName, 120), emoji: typeof r.text === "string" ? cortarTexto(r.text, 16) : "", em };
   }
   if ("pollUpdateMessage" in m) {
     // A Evolution troca os hashes pelos nomes das opções e diz quem votou (pollUpdates).
@@ -378,7 +381,7 @@ function eventoEspecial(instancia: string, dados: unknown): EventoWhatsApp | nul
     const enqueteId = s(o(u.pollCreationMessageKey).id, 128);
     const escolhidas = o(u.vote).selectedOptions;
     if (!enqueteId || !Array.isArray(escolhidas)) return null;
-    const opcoes = escolhidas.flatMap((x) => (typeof x === "string" && x.trim() ? [x.slice(0, 100)] : [])).slice(0, 12);
+    const opcoes = escolhidas.flatMap((x) => (typeof x === "string" && x.trim() ? [cortarTexto(x, 100)] : [])).slice(0, 12);
     // Ainda cifrado (a Evolution não achou a chave): não dá para saber a escolha.
     if (escolhidas.length && !opcoes.length) return null;
     const pelaEvolution = Array.isArray(p.data.pollUpdates) ? (p.data.pollUpdates as unknown[]).flatMap((x) => (Array.isArray(o(x).voters) ? (o(x).voters as unknown[]) : [])) : [];
