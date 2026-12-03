@@ -213,6 +213,33 @@ test('figurinhas favoritas do celular: lê as coleções só de leitura, tira as
   await assert.rejects(p.executar({ telefone: '5547900000001', acao: 'figurinha', id: '../x' }), /dados_invalidos/);
 });
 
+test('figurinhas favoritas do celular: uma leitura para o painel todo; arquivo vencido no WhatsApp vira 404 e sai da lista', async () => {
+  const fav = (hash) => registroDe(['favoriteSticker', hash], { stickerAction: { imageHash: hash, directPath: `/d/${hash}`, mediaKey: Buffer.alloc(32, 1), url: `https://mmg.invalid/${hash}`, mimetype: 'image/webp', isFavorite: true } });
+  const colecoes = { regular_high: { snapshot: { version: { version: 3 }, records: [fav('AAAA'), fav('VELHA'), fav('RUIMX')] }, patches: [], hasMorePatches: false } };
+  const b = baileys({ snapshot: { version: { version: 1 }, records: [] }, patches: [], hasMorePatches: false }, colecoes);
+  b.downloadContentFromMessage = async (m) => {
+    // Como o Baileys: Boom com o código do servidor de mídia.
+    if (m.directPath === '/d/VELHA') throw Object.assign(new Error('Failed to fetch stream'), { isBoom: true, output: { statusCode: 410 } });
+    if (m.directPath === '/d/RUIMX') throw new Error('bad decrypt');
+    return [Buffer.from(`webp:${m.directPath}`)];
+  };
+  const p = new PonteDeAcoes({ token: TOKEN, escutar: false, baileys: b });
+  const s = sessao('5547900000001');
+  p.attach(s.sock);
+  // O painel pede várias de uma vez, sem a lista guardada (a Evolution reiniciou): uma leitura só.
+  const [a] = await Promise.all(['AAAA', 'AAAA', 'AAAA'].map((id) => p.executar({ telefone: '5547900000001', acao: 'figurinha', id })));
+  assert.equal(Buffer.from(a.base64, 'base64').toString(), 'webp:/d/AAAA');
+  assert.equal(s.chamadas.filter((c) => c[0] === 'query').length, 5);
+  // Id que não existe logo depois da leitura não relê as coleções.
+  await assert.rejects(p.executar({ telefone: '5547900000001', acao: 'figurinha', id: 'NADA' }), (e) => e.status === 404 && /inexistente/.test(e.message));
+  assert.equal(s.chamadas.filter((c) => c[0] === 'query').length, 5);
+  // Arquivo vencido: 404 e some da lista; outra falha segue como falha.
+  await assert.rejects(p.executar({ telefone: '5547900000001', acao: 'figurinha', id: 'VELHA' }), (e) => e.status === 404 && /sem_arquivo/.test(e.message));
+  await assert.rejects(p.executar({ telefone: '5547900000001', acao: 'figurinha', id: 'RUIMX' }), (e) => !e.status && /bad decrypt/.test(e.message));
+  const r = await p.executar({ telefone: '5547900000001', acao: 'figurinhas' });
+  assert.deepEqual(r.figurinhas.map((f) => f.id), ['AAAA', 'RUIMX']);
+});
+
 test('presença: online com renovação (volta a offline sozinho), digitando na conversa, acompanhar quem está nela', async (t) => {
   t.mock.timers.enable({ apis: ['setInterval', 'Date'] });
   const p = new PonteDeAcoes({ token: TOKEN, escutar: false });

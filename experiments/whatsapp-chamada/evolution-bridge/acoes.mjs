@@ -344,6 +344,15 @@ export class PonteDeAcoes {
    */
   async favoritas(linha, recarregar = false) {
     if (!recarregar && linha.figurinhas && Date.now() - linha.figurinhas.em < 10 * 60_000) return linha.figurinhas.mapa;
+    // Uma leitura por vez: o painel pede todas as figurinhas juntas e cada uma lia as cinco
+    // coleções de novo (03/12/2026).
+    linha.lendoFigurinhas ??= this.lerFavoritas(linha).finally(() => {
+      linha.lendoFigurinhas = null;
+    });
+    return linha.lendoFigurinhas;
+  }
+
+  async lerFavoritas(linha) {
     const mapa = new Map();
     for (const colecao of ['regular_high', 'regular_low', 'regular', 'critical_block', 'critical_unblock_low']) {
       try {
@@ -512,21 +521,34 @@ export class PonteDeAcoes {
       }
       case 'figurinhas': {
         const mapa = await this.favoritas(l, corpo.recarregar === true);
-        return { figurinhas: [...mapa.values()].map(({ id, mimetype, largura, altura, animada }) => ({ id, mimetype, largura, altura, animada })) };
+        // As que o WhatsApp já não entrega (arquivo vencido) saem da lista.
+        const semArquivo = l.figurinhasSemArquivo ?? new Set();
+        return { figurinhas: [...mapa.values()].filter((f) => !semArquivo.has(f.directPath)).map(({ id, mimetype, largura, altura, animada }) => ({ id, mimetype, largura, altura, animada })) };
       }
       case 'figurinha': {
         const id = String(corpo.id ?? '');
         if (!/^[A-Za-z0-9+/=_-]{4,120}$/.test(id)) throw Object.assign(new Error('dados_invalidos'), { status: 400 });
         let f = (await this.favoritas(l)).get(id);
-        if (!f) f = (await this.favoritas(l, true)).get(id);
+        // Não achou: relê, mas não a cada pedido (o painel pede várias de uma vez).
+        if (!f && Date.now() - (l.figurinhas?.em ?? 0) > 30_000) f = (await this.favoritas(l, true)).get(id);
         if (!f) throw Object.assign(new Error('inexistente'), { status: 404 });
         const B = await this.baileys();
         const partes = [];
         let total = 0;
-        for await (const parte of await B.downloadContentFromMessage({ url: f.url, directPath: f.directPath, mediaKey: f.mediaKey }, 'sticker')) {
-          total += parte.length;
-          if (total > 1024 * 1024) throw Object.assign(new Error('grande_demais'), { status: 413 });
-          partes.push(parte);
+        try {
+          for await (const parte of await B.downloadContentFromMessage({ url: f.url, directPath: f.directPath, mediaKey: f.mediaKey }, 'sticker')) {
+            total += parte.length;
+            if (total > 1024 * 1024) throw Object.assign(new Error('grande_demais'), { status: 413 });
+            partes.push(parte);
+          }
+        } catch (e) {
+          // Favorita antiga cujo arquivo o servidor do WhatsApp já apagou ou não assina mais
+          // (403/404/410): não é falha da ponte. Responde 404 e tira da lista (03/12/2026).
+          if (!e?.status && [403, 404, 410].includes(e?.output?.statusCode)) {
+            (l.figurinhasSemArquivo ??= new Set()).add(f.directPath);
+            throw Object.assign(new Error('sem_arquivo'), { status: 404 });
+          }
+          throw e;
         }
         return { mimetype: f.animada ? 'application/x-lottie' : f.mimetype, base64: Buffer.concat(partes).toString('base64') };
       }

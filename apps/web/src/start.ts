@@ -1,8 +1,7 @@
 import { isNotFound, isRedirect } from "@tanstack/react-router";
 import { createMiddleware, createStart } from "@tanstack/react-start";
 import { getRequest, setResponseHeader, setResponseStatus } from "@tanstack/react-start/server";
-import { ehDesistenciaDoCliente, ehErroDeValidacao } from "@omni/core";
-import { ZodError } from "zod";
+import { avaliarValidacao, ehDesistenciaDoCliente, problemasDeValidacao } from "@omni/core";
 
 import { ErroParaTela } from "./lib/erros.ts";
 import { medirFuncao } from "./server/desempenho.ts";
@@ -30,19 +29,27 @@ const errosSeguros = createMiddleware({ type: "function" }).server(async ({ next
     return r;
   } catch (error) {
     // Tempo por função (E19): só o erro inesperado conta como erro.
-    // Validação também pelo formato: o instanceof falha quando o erro vem de outra cópia do Zod.
-    const validacao = error instanceof ZodError || ehErroDeValidacao(error);
+    // Validação pelo formato: o ZodError (também de outra cópia do Zod) e o Error do validador do
+    // TanStack, com a lista do Zod em JSON. Mensagem nossa vai para a tela; a padrão do Zod quer
+    // dizer que a tela mandou o que o servidor não aceita, e vira erro do sistema.
+    const problemas = problemasDeValidacao(error);
+    const validacao = problemas ? avaliarValidacao(problemas) : null;
     // Quem pediu desistiu (trocou de tela, fechou a aba): não é falha do Omni.
     const desistiu = ehDesistenciaDoCliente(error, getRequest()?.signal?.aborted ?? false);
-    const esperado = error instanceof ErroParaTela || isRedirect(error) || isNotFound(error) || validacao || desistiu;
+    const esperado = error instanceof ErroParaTela || isRedirect(error) || isNotFound(error) || (validacao !== null && !validacao.registrar) || desistiu;
     medirFuncao(serverFnMeta?.name, performance.now() - inicio, !esperado);
     if (error instanceof ErroParaTela || isRedirect(error) || isNotFound(error)) throw error;
-    if (validacao) throw new ErroParaTela((error as ZodError).issues[0]?.message ?? "Confira os dados e tente de novo.");
+    const local = `fn ${serverFnMeta?.name ?? "?"} (${serverFnMeta?.filename ?? "?"})`;
+    if (validacao) {
+      // Só o campo e a regra (o valor nunca entra); a pilha do validador não diz nada.
+      if (validacao.registrar) await registrarErroDoWeb(Object.assign(new Error(validacao.registrar), { name: "Validação", stack: undefined }), local);
+      throw new ErroParaTela(validacao.paraTela ?? "Não foi possível concluir. Tente de novo.");
+    }
     if (desistiu) throw new ErroParaTela("A requisição foi interrompida.");
     const causa = (error as { cause?: { message?: string; code?: string } }).cause;
     console.error("[servidor] erro inesperado:", causa?.code ?? "", causa?.message ?? (error as Error)?.name ?? "erro");
     // Erro do sistema (E09): registrado já limpo, com a função e o arquivo; o worker avisa quem administra.
-    await registrarErroDoWeb(error, `fn ${serverFnMeta?.name ?? "?"} (${serverFnMeta?.filename ?? "?"})`);
+    await registrarErroDoWeb(error, local);
     throw new ErroParaTela("Não foi possível concluir. Tente de novo.");
   }
 });

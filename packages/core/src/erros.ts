@@ -180,8 +180,55 @@ export function ehFalhaPassageira(erro: unknown): boolean {
 /** Seis falhas passageiras seguidas do mesmo job (duas rodadas com as novas tentativas do pg-boss). */
 export const FALHAS_PASSAGEIRAS_PARA_AVISAR = 6;
 
-/** Erro de validação (Zod), também quando vem de outra cópia da biblioteca (o instanceof falha). */
-export function ehErroDeValidacao(erro: unknown): boolean {
+/** Um problema de validação do Zod: o campo (caminho com pontos) e a mensagem. */
+export type ProblemaDeValidacao = { caminho: string; mensagem: string };
+
+/**
+ * Os problemas de um erro de validação (Zod), nas duas formas que chegam às server functions: o
+ * ZodError (também de outra cópia da biblioteca, quando o instanceof falha) e o Error do validador
+ * do TanStack Start, que põe a lista do Zod em JSON na mensagem (`Error [ { "code": … } ]`): o Zod 4
+ * é "Standard Schema" e o TanStack não repassa o ZodError. Sem reconhecer essa forma, a mensagem de
+ * validação nunca chegava à tela e toda validação virava erro do sistema (03/12/2026). Null quando
+ * não é validação.
+ */
+export function problemasDeValidacao(erro: unknown): ProblemaDeValidacao[] | null {
   const e = comoErro(erro);
-  return Boolean(e && e.name === "ZodError" && Array.isArray(e.issues));
+  if (!e) return null;
+  let lista: unknown = e.name === "ZodError" ? e.issues : null;
+  if (lista == null && typeof e.message === "string" && e.message.trimStart().startsWith("[")) {
+    try {
+      lista = JSON.parse(e.message);
+    } catch {
+      return null;
+    }
+  }
+  if (!Array.isArray(lista) || !lista.length) return null;
+  const problemas: ProblemaDeValidacao[] = [];
+  for (const p of lista as Array<{ code?: unknown; message?: unknown; path?: unknown } | null>) {
+    if (!p || typeof p.code !== "string" || typeof p.message !== "string") return null;
+    problemas.push({ caminho: Array.isArray(p.path) ? p.path.map(String).join(".") : "", mensagem: p.message });
+  }
+  return problemas;
+}
+
+/**
+ * Mensagem padrão do Zod (em inglês, `zod/v4/locales/en`): a regra não tem mensagem nossa. As regras
+ * que a pessoa pode quebrar digitando têm mensagem em português; as outras a tela deveria cumprir.
+ */
+export function ehMensagemPadraoDoZod(mensagem: string): boolean {
+  return /^(Invalid(\s|$)|Too (big|small): |Unrecognized keys?: )/.test(mensagem);
+}
+
+/**
+ * O que fazer com a validação que falhou numa server function. Mensagem nossa: o que a pessoa
+ * digitou; vai para a tela e não é erro do sistema. Mensagem padrão do Zod: a tela mandou o que o
+ * servidor não aceita (falha do Omni, como a citação longa demais de 02/12/2026); vira erro do sistema
+ * só com o campo e a regra (o valor nunca entra) e a tela recebe a mensagem genérica.
+ */
+export function avaliarValidacao(problemas: ProblemaDeValidacao[]): { paraTela: string | null; registrar: string | null } {
+  const padrao = problemas.filter((p) => ehMensagemPadraoDoZod(p.mensagem));
+  return {
+    paraTela: problemas.find((p) => !ehMensagemPadraoDoZod(p.mensagem))?.mensagem ?? null,
+    registrar: padrao.length ? padrao.map((p) => (p.caminho ? `${p.caminho}: ${p.mensagem}` : p.mensagem)).join("; ") : null,
+  };
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { avaliarOperacao, deveAvisarErro, ehDesistenciaDoCliente, ehErroDeValidacao, ehFalhaPassageira, limparTextoDeErro, normalizarCaminho, resumirErro } from "./erros.ts";
+import { avaliarOperacao, avaliarValidacao, deveAvisarErro, ehDesistenciaDoCliente, ehFalhaPassageira, ehMensagemPadraoDoZod, limparTextoDeErro, normalizarCaminho, problemasDeValidacao, resumirErro } from "./erros.ts";
 
 describe("limparTextoDeErro", () => {
   it("tira e-mail, CPF, CNPJ, telefone e o valor citado pelo Postgres", () => {
@@ -132,8 +132,24 @@ describe("classificação dos erros", () => {
     expect(ehFalhaPassageira(Object.assign(new Error("read ECONNRESET"), { code: "ECONNRESET" }))).toBe(true);
     expect(ehFalhaPassageira(new TypeError("x is not a function"))).toBe(false);
   });
-  it("erro de validação pelo formato (outra cópia do Zod)", () => {
-    expect(ehErroDeValidacao({ name: "ZodError", issues: [{ code: "too_big" }] })).toBe(true);
-    expect(ehErroDeValidacao(new Error("x"))).toBe(false);
+  it("erro de validação: o ZodError (outra cópia) e o Error do validador do TanStack, com a lista em JSON", () => {
+    expect(problemasDeValidacao({ name: "ZodError", issues: [{ code: "too_small", message: "Escreva a mensagem.", path: ["texto"] }] })).toEqual([{ caminho: "texto", mensagem: "Escreva a mensagem." }]);
+    const tanstack = new Error(JSON.stringify([{ origin: "string", code: "too_big", maximum: 300, inclusive: true, path: ["citada", "texto"], message: "Too big: expected string to have <=300 characters" }], undefined, 2));
+    expect(problemasDeValidacao(tanstack)).toEqual([{ caminho: "citada.texto", mensagem: "Too big: expected string to have <=300 characters" }]);
+    expect(problemasDeValidacao(new Error("x"))).toBeNull();
+    expect(problemasDeValidacao(new Error("[1, 2]"))).toBeNull();
+    expect(problemasDeValidacao(new Error("[nem json"))).toBeNull();
+    expect(problemasDeValidacao(new Error("[]"))).toBeNull();
+    expect(problemasDeValidacao(null)).toBeNull();
+  });
+  it("validação: mensagem nossa vai para a tela; a padrão do Zod vira erro do sistema, sem o valor", () => {
+    for (const m of ["Invalid input", "Invalid input: expected string, received number", "Invalid UUID", "Invalid option: expected one of \"a\"|\"b\"", "Too big: expected string to have <=300 characters", "Too small: expected array to have >=1 items", "Unrecognized key: \"x\""]) {
+      expect(ehMensagemPadraoDoZod(m)).toBe(true);
+    }
+    for (const m of ["Escreva a mensagem.", "Mensagem longa demais.", "Informe o assunto.", "Invalidar"]) expect(ehMensagemPadraoDoZod(m)).toBe(false);
+    expect(avaliarValidacao([{ caminho: "texto", mensagem: "Mensagem longa demais." }])).toEqual({ paraTela: "Mensagem longa demais.", registrar: null });
+    expect(avaliarValidacao([{ caminho: "citada.texto", mensagem: "Too big: expected string to have <=300 characters" }])).toEqual({ paraTela: null, registrar: "citada.texto: Too big: expected string to have <=300 characters" });
+    // As duas juntas: a pessoa vê a nossa e a da tela fica registrada.
+    expect(avaliarValidacao([{ caminho: "chatId", mensagem: "Invalid UUID" }, { caminho: "texto", mensagem: "Escreva a mensagem." }])).toEqual({ paraTela: "Escreva a mensagem.", registrar: "chatId: Invalid UUID" });
   });
 });
