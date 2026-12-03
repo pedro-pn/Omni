@@ -1,6 +1,7 @@
 import { QueryClient } from "@tanstack/react-query";
 import { createRouter } from "@tanstack/react-router";
 
+import { ErroDaPagina } from "./components/comum/ErroDaPagina.tsx";
 import { routeTree } from "./routeTree.gen";
 
 /** No servidor, o nonce da CSP desta requisição (apps/web/src/server/csp.ts); no navegador, nada. */
@@ -15,6 +16,8 @@ export function getRouter() {
     scrollRestoration: true,
     defaultPreload: "intent",
     defaultPreloadStaleTime: 0,
+    // Erro numa rota: a tela do Omni (manutenção durante o deploy), nunca o texto cru do erro.
+    defaultErrorComponent: ErroDaPagina,
   });
 }
 
