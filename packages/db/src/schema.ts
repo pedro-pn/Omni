@@ -1116,6 +1116,8 @@ export const whatsappMessages = pgTable("whatsapp_messages", {
   detail: jsonb("detail").$type<DetalheDaMensagem>(),
   /** Mensagem temporária: some do Omni quando vence (0098). */
   expiresAt: timestamp("expires_at", { withTimezone: true }),
+  /** Áudio recebido: quando o dono do número ouviu no Omni (0112; nulo = não ouvido). */
+  heardAt: timestamp("heard_at", { withTimezone: true }),
 });
 
 /** Conversas concluídas por pessoa (0035): voltam quando chega mensagem nova do contato. */
