@@ -4,6 +4,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 
 import { receberPresenca, type EstadoPresenca } from "../../lib/presenca.ts";
 import { marcarEnvio, type FaseDoEnvio } from "../../lib/rascunhos.ts";
+import { recargasAgrupadas } from "../../lib/recarga-agrupada.ts";
 import { getMe } from "../../lib/session-fns.ts";
 import { Chamadas } from "./Chamadas.tsx";
 
@@ -44,6 +45,9 @@ function useEventosAoVivo(ativo: boolean) {
   useEffect(() => {
     if (!ativo || typeof EventSource === "undefined") return;
     const fonte = new EventSource(receber ? "/api/eventos?receber=1" : "/api/eventos");
+    // Rajadas de eventos do WhatsApp: uma recarga por lista, sem cancelar a que está no servidor.
+    const listas = recargasAgrupadas(queryClient, { espera: 1000, maximo: 4000 });
+    const conversaAberta = recargasAgrupadas(queryClient, { espera: 250, maximo: 1000 });
     fonte.addEventListener("mensagem", (e) => {
       try {
         const { missionId, channel } = JSON.parse((e as MessageEvent<string>).data) as { missionId: string; channel: string };
@@ -57,9 +61,9 @@ function useEventosAoVivo(ativo: boolean) {
     fonte.addEventListener("whatsapp", (e) => {
       try {
         const { chatId } = JSON.parse((e as MessageEvent<string>).data) as { chatId: string };
-        void queryClient.invalidateQueries({ queryKey: ["whatsapp", "conversas"] });
-        void queryClient.invalidateQueries({ queryKey: ["whatsapp", "missao"] });
-        void queryClient.invalidateQueries({ queryKey: ["whatsapp", "mensagens", chatId] });
+        listas.pedir(["whatsapp", "conversas"]);
+        listas.pedir(["whatsapp", "missao"]);
+        conversaAberta.pedir(["whatsapp", "mensagens", chatId]);
       } catch {
         // evento malformado: ignora
       }
@@ -97,7 +101,11 @@ function useEventosAoVivo(ativo: boolean) {
       void queryClient.invalidateQueries({ queryKey: ["avisos"] });
       void queryClient.invalidateQueries({ queryKey: ["tarefas"] });
     });
-    return () => fonte.close();
+    return () => {
+      fonte.close();
+      listas.encerrar();
+      conversaAberta.encerrar();
+    };
   }, [ativo, queryClient, receber]);
 }
 

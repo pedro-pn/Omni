@@ -359,6 +359,18 @@ services:
     logging: *logging
     profiles: [whatsapp]
     image: postgres:16-alpine
+    # Consultas acima de 500 ms no log, sem os parâmetros (têm o conteúdo das mensagens): para achar
+    # o que falta de índice nas tabelas da Evolution (03/12/2026). Mudou aqui, o publicar.sh não
+    # recria este serviço: docker compose --profile whatsapp up -d evolution-postgres (sem ligação
+    # em andamento; o WhatsApp reconecta sozinho em segundos).
+    command:
+      - postgres
+      - -c
+      - log_min_duration_statement=500
+      - -c
+      - log_parameter_max_length=0
+      - -c
+      - log_parameter_max_length_on_error=0
     restart: unless-stopped
     environment:
       POSTGRES_DB: evolution
@@ -371,7 +383,8 @@ services:
       interval: 10s
       timeout: 5s
       retries: 10
-    mem_limit: 512m
+    # 512 MiB ficava no limite (454 MiB, muita recuperação de memória; medição de 03/12/2026).
+    mem_limit: 1g
     networks: [whatsapp-dados]
 
   evolution-redis:

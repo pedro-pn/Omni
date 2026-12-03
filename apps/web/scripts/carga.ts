@@ -8,7 +8,8 @@
  *
  * Volume (por pessoa "de escritório", o caso pesado): 50 mil cabeçalhos de e-mail com
  * 2 mil correspondentes, 2 mil conversas de WhatsApp com 200 mil mensagens; 200 missões
- * com 40 mil mensagens nos canais. Falha (código 1) se o p95 de alguma consulta passar
+ * com 40 mil mensagens nos canais; 16 números nos grupos de 100 missões (a missão pelo grupo,
+ * 0107/0111). Falha (código 1) se o p95 de alguma consulta passar
  * do limite. Nada sai do banco de teste; os dados são fictícios (@carga.invalid).
  */
 import { randomUUID } from "node:crypto";
@@ -100,14 +101,38 @@ async function semear() {
     `INSERT INTO mission_members (mission_id, channel, person_id, added_by) SELECT m, 'interno', $2, $2 FROM unnest($1::uuid[]) m`,
     [missoes.slice(0, 20), operacao],
   );
-  await q("ANALYZE mail_items; ANALYZE whatsapp_chats; ANALYZE whatsapp_messages; ANALYZE mission_messages; ANALYZE missions");
+  // Grupos das missões (0107/0111): 16 números (o do gerente, o da operação e 14 colegas) em ~60% dos
+  // grupos de 100 missões, cada grupo ligado à missão em todos os números; os colegas são responsáveis.
+  const colegas = [];
+  for (let i = 0; i < 14; i++) colegas.push(await pessoa(`colega${i}`, "lider_projetos"));
+  const numeros = [numero];
+  for (const [i, dono] of [operacao, ...colegas].entries()) {
+    numeros.push((await q("INSERT INTO whatsapp_numbers (instance_name, label, purpose, owner_person_id, status) VALUES ($1, 'Carga', 'outro', $2, 'conectado') RETURNING id", [`omni-carga${tag}g${i}`, dono])).rows[0].id as string);
+  }
+  await q(
+    `INSERT INTO mission_responsibles (mission_id, role, name, email, filtroapp_updated_at)
+     SELECT m, 'LEADER', 'Colega', 'colega' || (n % 14) || '-' || $2 || '@carga.invalid', now() FROM unnest($1::uuid[]) WITH ORDINALITY AS x(m, n)`,
+    [missoes.slice(0, 100), tag],
+  );
+  await q(
+    `WITH grupos AS (
+       INSERT INTO whatsapp_chats (number_id, jid, is_group, name, last_message_at, last_preview)
+       SELECT nu, '1203639' || lpad(mi::text, 5, '0') || '@g.us', true, 'Obra ' || mi, now() - make_interval(mins => mi::int), 'ok'
+         FROM unnest($1::uuid[]) WITH ORDINALITY AS a(nu, ni), generate_series(1, 100) mi
+        WHERE (mi * 13 + ni * 7) % 10 < 6
+       RETURNING id, jid)
+     INSERT INTO whatsapp_chat_missions (chat_id, mission_id)
+     SELECT g.id, ($2::uuid[])[substring(g.jid, 8, 5)::int] FROM grupos g`,
+    [numeros, missoes.slice(0, 100)],
+  );
+  await q("ANALYZE mail_items; ANALYZE whatsapp_chats; ANALYZE whatsapp_messages; ANALYZE mission_messages; ANALYZE missions; ANALYZE whatsapp_chat_missions");
   console.log(`Dados fictícios criados em ${((Date.now() - t0) / 1000).toFixed(1)} s`);
   return { gerente, operacao, numero, caixa, missoes };
 }
 
 async function limpar(t = tag) {
   await owner.query("DELETE FROM missions WHERE filtroapp_project_id LIKE $1", [`carga-${t}-%`]);
-  await owner.query("DELETE FROM whatsapp_numbers WHERE instance_name = $1", [`omni-carga${t}`]);
+  await owner.query("DELETE FROM whatsapp_numbers WHERE instance_name LIKE $1", [`omni-carga${t}%`]);
   await owner.query("DELETE FROM mail_mailboxes WHERE email = $1", [`gerente-${t}@carga.invalid`]);
   await owner.query("UPDATE people SET active = false WHERE email LIKE $1", [`%-${t}@carga.invalid`]);
 }
@@ -153,6 +178,17 @@ function cenarios(chatId: string): Cenario[] {
     { nome: "Missões com novidade (gerente)", quem: "gerente", rodar: (db) => lerNovidadesDasMissoes(db) },
     { nome: "Missões com novidade (operação)", quem: "operacao", rodar: (db) => lerNovidadesDasMissoes(db) },
     { nome: "Lista de missões (operação, RLS)", quem: "operacao", rodar: (db) => db.select().from(schema.missions).where(and(eq(schema.missions.isActive, true))) },
+    { nome: "Lista de missões (gerente, RLS)", quem: "gerente", rodar: (db) => db.select().from(schema.missions).where(and(eq(schema.missions.isActive, true))) },
+    {
+      // Como listarConversas: as missões dos grupos da lista (RLS de missions, com a missão pelo grupo).
+      nome: "Missões dos grupos (operação)",
+      quem: "operacao",
+      rodar: (db) =>
+        db
+          .select({ chatId: schema.whatsappChatMissions.chatId, id: schema.missions.id, code: schema.missions.code })
+          .from(schema.whatsappChatMissions)
+          .innerJoin(schema.missions, eq(schema.missions.id, schema.whatsappChatMissions.missionId)),
+    },
   ];
 }
 
@@ -169,7 +205,7 @@ async function main() {
   const dados = await semear();
   let falhou = false;
   try {
-    const chat = (await owner.query("SELECT id FROM whatsapp_chats WHERE number_id = $1 ORDER BY last_message_at DESC LIMIT 1", [dados.numero])).rows[0].id as string;
+    const chat = (await owner.query("SELECT id FROM whatsapp_chats WHERE number_id = $1 AND NOT is_group ORDER BY last_message_at DESC LIMIT 1", [dados.numero])).rows[0].id as string;
     console.log(`\n${PESSOAS} pessoas ao mesmo tempo × ${RODADAS} rodadas · limite p95 ${LIMITE_P95_MS} ms\n`);
     console.log(`${"Consulta".padEnd(42)} ${"p50".padStart(7)} ${"p95".padStart(7)} ${"máx".padStart(7)}  linhas`);
     for (const c of cenarios(chat)) {
