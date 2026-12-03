@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, ChartBar, EyeOff, Loader2, MapPin, MessageCircle, Pause, Play, Radio, UserPlus, UserRound } from "lucide-react";
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 
-import { modoEnvioWhatsApp, type MensagemWhatsApp } from "../../lib/conversas-fns.ts";
+import { marcarAudioOuvido, modoEnvioWhatsApp, type MensagemWhatsApp } from "../../lib/conversas-fns.ts";
 import { salvarContatoWhatsApp, votarEnquete } from "../../lib/whatsapp-acoes-fns.ts";
 import { transcreverAudio } from "../../lib/transcricao-fns.ts";
 import { duracaoValida, formatarDuracao, tempoNaTela, useAudioAntecipado } from "../../lib/audio-antecipado.ts";
@@ -290,6 +290,17 @@ export function AudioComVelocidade({ src, deMim, m }: { src: string; deMim: bool
   const [doArquivo, setDoArquivo] = useState<number | null>(null);
   const [erro, setErro] = useState(false);
   const total = doArquivo ?? duracao.segundos;
+  // Não ouvido (0112): botão na cor do contador de não lidas e um ponto ao lado do tempo, como o
+  // microfone verde do WhatsApp. Só o dono do número recebe a marca; tocar tira na hora.
+  const qc = useQueryClient();
+  const [ouviuAgora, setOuviuAgora] = useState(false);
+  const naoOuvido = Boolean(m?.naoOuvido) && !deMim && !ouviuAgora;
+  const marcarOuvido = () => {
+    if (!naoOuvido || !m) return;
+    setOuviuAgora(true);
+    qc.setQueryData<MensagemWhatsApp[]>(["whatsapp", "mensagens", chatId], (l) => l?.map((x) => (x.id === m.id ? { ...x, naoOuvido: false } : x)));
+    void marcarAudioOuvido({ data: { messageId: m.id } }).catch(() => undefined);
+  };
   useEffect(() => {
     if (audio.current) audio.current.playbackRate = vel;
   }, [vel]);
@@ -336,6 +347,7 @@ export function AudioComVelocidade({ src, deMim, m }: { src: string; deMim: bool
           if (tocandoAgora && tocandoAgora !== e.currentTarget) tocandoAgora.pause();
           tocandoAgora = e.currentTarget;
           setTocando(true);
+          marcarOuvido();
         }}
         onPlaying={() => setCarregando(false)}
         onWaiting={() => setCarregando(true)}
@@ -361,8 +373,8 @@ export function AudioComVelocidade({ src, deMim, m }: { src: string; deMim: bool
       <button
         type="button"
         onClick={alternar}
-        aria-label={tocando ? "Pausar áudio" : "Tocar áudio"}
-        className={`flex size-9 shrink-0 items-center justify-center rounded-full ${deMim ? "bg-white/20 hover:bg-white/30" : "bg-floresta-clara text-floresta-texto hover:opacity-90"}`}
+        aria-label={tocando ? "Pausar áudio" : naoOuvido ? "Tocar áudio (não ouvido)" : "Tocar áudio"}
+        className={`flex size-9 shrink-0 items-center justify-center rounded-full transition-colors ${deMim ? "bg-white/20 hover:bg-white/30" : naoOuvido ? "bg-contador text-contador-texto hover:opacity-90" : "bg-floresta-clara text-floresta-texto hover:opacity-90"}`}
       >
         {carregando ? <Loader2 size={16} className="animate-spin" aria-hidden /> : tocando ? <Pause size={16} aria-hidden /> : <Play size={16} className="translate-x-px" aria-hidden />}
       </button>
@@ -380,9 +392,12 @@ export function AudioComVelocidade({ src, deMim, m }: { src: string; deMim: bool
         }}
         aria-label="Posição no áudio"
         aria-valuetext={`${formatarDuracao(atual)} de ${formatarDuracao(total)}`}
-        className={`h-1 min-w-0 flex-1 cursor-pointer disabled:cursor-default ${deMim ? "accent-white" : "accent-floresta"}`}
+        className={`h-1 min-w-0 flex-1 cursor-pointer disabled:cursor-default ${deMim ? "accent-white" : naoOuvido ? "accent-contador" : "accent-floresta"}`}
       />
-      <span className={`w-10 shrink-0 text-right text-xs tabular-nums ${sub}`}>{tempoNaTela({ tocando, atual, total })}</span>
+      <span className={`flex w-12 shrink-0 items-center justify-end gap-1 text-xs tabular-nums ${sub}`}>
+        {naoOuvido && <span className="size-1.5 shrink-0 rounded-full bg-contador" title="Não ouvido" aria-hidden />}
+        {tempoNaTela({ tocando, atual, total })}
+      </span>
       <button
         type="button"
         onClick={trocar}

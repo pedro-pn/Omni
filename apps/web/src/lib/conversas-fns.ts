@@ -82,6 +82,8 @@ export type MensagemWhatsApp = {
   tipo: "texto" | "imagem" | "video" | "audio" | "documento" | "figurinha" | "localizacao" | "contato" | "enquete" | "outro";
   /** Mensagem de voz transcrita (0100), quando alguém pediu. */
   transcricao?: string | null;
+  /** Mensagem de voz recebida que o dono do número ainda não ouviu (0112; só para ele). */
+  naoOuvido?: boolean;
   /** Enquete (0099): quem votou e a escolha atual (só as enquetes que o Omni guarda). */
   votos?: Array<{ quem: string; deMim: boolean; opcoes: string[]; em: string }>;
   texto: string | null;
@@ -398,6 +400,12 @@ export const mensagensDaConversa = createServerFn({ method: "GET" })
       }
       // Mensagens de voz já transcritas (0100).
       const audios = linhas.filter((x) => x.kind === "audio").map((x) => x.id);
+      // Não ouvidas (0112): como no WhatsApp, só o dono do número vê (quem vê o grupo pela missão, não).
+      const naoOuvidos = new Set(linhas.filter((x) => x.kind === "audio" && !x.fromMe && !x.heardAt && !x.deletedAt).map((x) => x.id));
+      if (naoOuvidos.size && conversa) {
+        const [num] = await db.select({ dono: schema.whatsappNumbers.ownerPersonId }).from(schema.whatsappNumbers).where(eq(schema.whatsappNumbers.id, conversa.numberId));
+        if (num?.dono === personId) for (const msg of todas) if (naoOuvidos.has(msg.id)) msg.naoOuvido = true;
+      }
       if (audios.length) {
         const ts = await db
           .select({ id: schema.whatsappTranscriptions.messageId, texto: schema.whatsappTranscriptions.text })
@@ -455,6 +463,15 @@ export const mensagensDaConversa = createServerFn({ method: "GET" })
       }
       return todas.sort((a, b) => a.em.localeCompare(b.em));
     });
+  });
+
+/** Mensagem de voz ouvida (0112): o dono do número tocou o áudio no Omni. Outra pessoa não marca. */
+export const marcarAudioOuvido = createServerFn({ method: "POST" })
+  .validator(z.object({ messageId: z.uuid() }))
+  .handler(async ({ data }) => {
+    const personId = await pessoa();
+    await withPerson(getPool(), personId, (db) => db.execute(sql`select app.whatsapp_marcar_audio_ouvido(${data.messageId})`));
+    return { ok: true };
   });
 
 export const ligarConversaMissao = createServerFn({ method: "POST" })
