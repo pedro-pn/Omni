@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { CABECALHO_WEBHOOK, EvolutionClient, EVENTOS_WEBHOOK, lerEventoWebhook, lerMensagemEvolution, PonteDeAcoes, WhatsAppError } from "./index.ts";
+import { CABECALHO_WEBHOOK, cortarTexto, EvolutionClient, EVENTOS_WEBHOOK, lerEventoWebhook, lerMensagemEvolution, PonteDeAcoes, WhatsAppError } from "./index.ts";
 
 const CHAVE = "k".repeat(64);
 const SEGREDO = "s".repeat(64);
@@ -646,5 +646,34 @@ describe("duração dos áudios (tempo total antes do play, 02/12/2026)", () => 
     expect(chamadas).toHaveLength(2);
     const falha = evolution({ "POST chat/findMessages/omni-abc123": [{ status: 500, body: {} }] });
     await expect(falha.c.duracoesDosAudios("omni-abc123", ["5547900000078@s.whatsapp.net"])).rejects.toBeInstanceOf(WhatsAppError);
+  });
+});
+
+describe("corte de texto sem partir emoji (03/12/2026)", () => {
+  it("não deixa meio emoji no fim, tira o nulo e troca a metade solta", () => {
+    const longo = "a".repeat(299) + "😀b";
+    expect(cortarTexto(longo, 300)).toBe("a".repeat(299));
+    expect(cortarTexto(longo, 301)).toBe("a".repeat(299) + "😀");
+    expect(cortarTexto("ok\u0000!", 10)).toBe("ok!");
+    expect(cortarTexto("x\ud83d", 10)).toBe("x�");
+    expect(cortarTexto("\ude00y", 10)).toBe("�y");
+    expect(cortarTexto("👍", 16)).toBe("👍");
+  });
+
+  it("a citação com emoji no corte vira JSON que o Postgres aceita (o lote do worker falhava com 22P02)", () => {
+    const [r] = lerEventoWebhook({
+      event: "messages.upsert",
+      instance: "omni-teste01",
+      data: {
+        key: { remoteJid: "5547900000078@s.whatsapp.net", fromMe: false, id: "M9" },
+        pushName: "Bruno",
+        message: { conversation: "Certo" },
+        contextInfo: { stanzaId: "Q1", quotedMessage: { conversation: "b".repeat(299) + "🔧 depois" } },
+        messageTimestamp: 1764100000,
+      },
+    });
+    const texto = (r as { citada: { texto: string } }).citada.texto;
+    expect(texto).toBe("b".repeat(299));
+    expect(JSON.stringify(texto)).not.toMatch(/\\ud[89a-f]/i);
   });
 });

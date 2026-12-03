@@ -1,5 +1,5 @@
 import { schema, type Db } from "@omni/db";
-import { lerMensagemEvolution, WhatsAppError, type EventoWhatsApp, type WhatsApp } from "@omni/integrations/whatsapp";
+import { cortarTexto, lerMensagemEvolution, WhatsAppError, type EventoWhatsApp, type WhatsApp } from "@omni/integrations/whatsapp";
 import { and, eq, ne, sql } from "drizzle-orm";
 
 /**
@@ -62,15 +62,15 @@ export async function guardarMensagens(db: Db, numberId: string, mensagens: Mens
             authorJid: m.autorJid,
             authorName: m.autorNome,
             kind: m.conteudo,
-            body: m.texto?.slice(0, 4096) ?? null,
-            fileName: m.arquivo?.slice(0, 255) ?? null,
+            body: m.texto ? cortarTexto(m.texto, 4096) : null,
+            fileName: m.arquivo ? cortarTexto(m.arquivo, 255) : null,
             sentAt: m.em,
             status: m.deMim ? ("enviada" as const) : null,
             detail: m.detalhe ?? null,
             expiresAt: m.expiracao ? new Date(m.em.getTime() + m.expiracao * 1000) : null,
             // Citação, encaminhada e marcações (como o webhook grava).
             quotedWaId: m.citada?.id ?? null,
-            quotedBody: m.citada?.texto?.slice(0, 300) ?? null,
+            quotedBody: m.citada?.texto ? cortarTexto(m.citada.texto, 300) : null,
             quotedAuthor: m.citada?.autorJid ?? null,
             forwarded: m.encaminhada ?? false,
             mentions: m.mencoes ?? [],
@@ -103,7 +103,7 @@ export async function completarContexto(db: Db, numberId: string, mensagens: Men
     .map((m) => ({
       wa_id: m.id,
       cit_id: m.citada?.id ?? null,
-      cit_texto: m.citada?.texto?.slice(0, 300) ?? null,
+      cit_texto: m.citada?.texto ? cortarTexto(m.citada.texto, 300) : null,
       cit_autor: m.citada?.autorJid ?? null,
       encaminhada: Boolean(m.encaminhada),
       mencoes: m.mencoes ?? [],
