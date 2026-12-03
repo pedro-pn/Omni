@@ -403,12 +403,15 @@ export class GraphClient {
   }
 
   /** Mensagens de uma pasta, mais recentes primeiro, de 50 em 50; com `busca`, a pesquisa do Exchange (até 50). */
-  async mensagensDaPasta(caixa: string, pastaId: string, opcoes: { inicio?: number; busca?: string } = {}): Promise<{ mensagens: ResumoDeEmail[]; haMais: boolean }> {
+  async mensagensDaPasta(caixa: string, pastaId: string, opcoes: { inicio?: number; busca?: string; naoLidas?: boolean } = {}): Promise<{ mensagens: ResumoDeEmail[]; haMais: boolean }> {
     if (!ID_MENSAGEM.test(pastaId)) throw new GraphError("Identificador da pasta inválido", 400, "invalidId");
     const campos = "id,subject,from,toRecipients,receivedDateTime,sentDateTime,bodyPreview,hasAttachments,isRead,importance,isDraft";
     const busca = opcoes.busca?.replace(/["\\]/g, " ").trim().slice(0, 120);
     const base = `${this.caixa(caixa)}/mailFolders/${encodeURIComponent(pastaId)}/messages?$select=${campos}&$top=50`;
-    const url = busca ? `${base}&$search=${encodeURIComponent(`"${busca}"`)}` : `${base}&$orderby=receivedDateTime desc&$skip=${Math.max(0, Math.min(opcoes.inicio ?? 0, 5000))}`;
+    // Só não lidas: o Graph recusa $filter com $orderby se a propriedade ordenada não vier antes no
+    // filtro (InefficientFilter). Com a pesquisa ($search não aceita $filter), o filtro é feito aqui.
+    const filtro = opcoes.naoLidas && !busca ? `&$filter=${encodeURIComponent("receivedDateTime ge 1900-01-01T00:00:00Z and isRead eq false")}` : "";
+    const url = busca ? `${base}&$search=${encodeURIComponent(`"${busca}"`)}` : `${base}${filtro}&$orderby=receivedDateTime desc&$skip=${Math.max(0, Math.min(opcoes.inicio ?? 0, 5000))}`;
     const item = z
       .object({
         id: z.string(),
@@ -427,7 +430,7 @@ export class GraphClient {
     const corpo = z.object({ value: z.array(item), "@odata.nextLink": z.string().optional() }).parse(await (await this.get(url)).json());
     const pessoa = (d: z.infer<typeof destinatarioSchema> | null | undefined) => (d ? { nome: d.emailAddress.name ?? null, endereco: d.emailAddress.address?.toLowerCase() ?? "" } : null);
     return {
-      mensagens: corpo.value.map((m) => ({
+      mensagens: corpo.value.filter((m) => !(opcoes.naoLidas && busca && m.isRead !== false)).map((m) => ({
         id: m.id,
         assunto: m.subject?.trim() || "(sem assunto)",
         de: pessoa(m.from),

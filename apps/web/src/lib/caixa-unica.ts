@@ -157,3 +157,12 @@ export function ordemDaCaixa<T extends { em: string; fixadaEm?: string | null }>
   const fixadas = porHora.filter((l) => l.fixadaEm).sort((a, b) => b.fixadaEm!.localeCompare(a.fixadaEm!));
   return [...fixadas, ...porHora.filter((l) => !l.fixadaEm)];
 }
+
+/**
+ * Contato não lido em "Tudo" (o mesmo que deixa o item em negrito): a conversa do WhatsApp com
+ * mensagens depois da leitura ou marcada como não lida (só a do meu número), ou e-mails não lidos.
+ */
+export function contatoNaoLido(c: Pick<ContatoUnico, "conversa" | "emailsNaoLidos">): boolean {
+  const conversa = Boolean(c.conversa?.podeResponder && (c.conversa.naoLidas > 0 || c.conversa.marcadaNaoLida));
+  return conversa || c.emailsNaoLidos > 0;
+}

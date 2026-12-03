@@ -16,6 +16,7 @@ import { memo, useEffect, useMemo, useState } from "react";
 import type { ConversaResumo } from "../../lib/conversas-fns.ts";
 import type { MissaoResumo } from "../../lib/missions-fns.ts";
 import {
+  contatoNaoLido,
   digitos,
   ordemDaCaixa,
   telefonesParaAgenda,
@@ -48,6 +49,7 @@ import { CartaoEmail } from "./CartaoEmail.tsx";
 import { VincularContato } from "./Vincular.tsx";
 import { useListaProgressiva } from "../comum/ListaProgressiva.tsx";
 import { Carregando } from "../comum/Carregando.tsx";
+import { FiltroNaoLidas, useSoNaoLidas } from "../comum/FiltroNaoLidas.tsx";
 import { horaComRascunho, useHorasDosRascunhos } from "../../lib/rascunhos.ts";
 
 /**
@@ -206,6 +208,9 @@ export function ListaUnica({
   const meu = useQuery({ queryKey: ["whatsapp", "meu"], queryFn: () => meuWhatsApp(), staleTime: 30_000, enabled: comWhatsApp });
   const [verStatus, setVerStatus] = useState(false);
   const [verFavoritas, setVerFavoritas] = useState(false);
+  // Só não lidas (como o filtro da aba WhatsApp): o item aberto fica até sair dele; na busca, vale tudo.
+  const [soNaoLidas, setSoNaoLidas] = useSoNaoLidas("tudo");
+  const filtrando = soNaoLidas && !busca.trim();
   // Conversa com rascunho sobe pela hora dele (como na lista do WhatsApp).
   const horasDosRascunhos = useHorasDosRascunhos();
   const termo = busca.trim().toLowerCase();
@@ -219,14 +224,14 @@ export function ListaUnica({
           (soDigitos.length >= 4 &&
             c.telefones.some((t) => t.includes(soDigitos))),
       )
-    : contatos.filter((c) => !c.conversa?.concluida || c.emailsNaoLidos > 0);
+    : contatos.filter((c) => (!c.conversa?.concluida || c.emailsNaoLidos > 0) && (!filtrando || contatoNaoLido(c) || c.chave === selecionado));
   const missoes = termo
     ? missoesComNovidade.filter((m) =>
         [m.missao.code, m.missao.clientName, m.previa ?? ""].some((x) =>
           x.toLowerCase().includes(termo),
         ),
       )
-    : missoesComNovidade;
+    : missoesComNovidade.filter((m) => !filtrando || m.dePessoas > 0 || m.daIa > 0 || m.missao.id === missaoSelecionada);
   const linhas: Array<
     | { k: "contato"; em: string; fixadaEm?: string | null; c: ContatoUnico }
     | { k: "missao"; em: string; fixadaEm?: string | null; m: MissaoNaCaixa }
@@ -256,9 +261,10 @@ export function ListaUnica({
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       {comWhatsApp && <BarraDoWhatsApp numero={meu.data?.numero ?? null} onSelecionar={onAbrirConversa} onFavoritas={() => setVerFavoritas(true)} onStatus={() => setVerStatus(true)} />}
+      {!termo && <FiltroNaoLidas so={soNaoLidas} onMudar={setSoNaoLidas} rotulo="Filtrar Tudo" />}
       <div className="min-h-0 flex-1 overflow-y-auto">
-        {!termo && <SugestoesDeVinculo contatos={contatos} />}
-        {!termo && tarefas && (tarefas.minhas > 0 || tarefas.atrasadas > 0) && (
+        {!termo && !filtrando && <SugestoesDeVinculo contatos={contatos} />}
+        {!termo && !filtrando && tarefas && (tarefas.minhas > 0 || tarefas.atrasadas > 0) && (
           <ul className="border-b border-linha">
             {tarefas && (tarefas.minhas > 0 || tarefas.atrasadas > 0) && (
               <li>
@@ -298,7 +304,9 @@ export function ListaUnica({
           <p className="px-6 py-10 text-center text-muted">
             {termo
               ? "Nada encontrado."
-              : "Nenhuma conversa ou e-mail nos últimos 90 dias."}
+              : filtrando
+                ? "Nada não lido. Tudo em dia."
+                : "Nenhuma conversa ou e-mail nos últimos 90 dias."}
           </p>
         ) : (
           <ul>
@@ -397,10 +405,10 @@ const ItemMissao = memo(function ItemMissao({ m, selecionada, onAbrir }: { m: Mi
 const ItemContato = memo(function ItemContato({ c, selecionado, onSelecionar }: { c: ContatoUnico; selecionado: boolean; onSelecionar: (chave: string) => void }) {
   const qc = useQueryClient();
   const marcarConversa = useMarcarConversaLida();
-  const conversaNaoLida = Boolean(c.conversa && c.conversa.podeResponder && (c.conversa.naoLidas > 0 || c.conversa.marcadaNaoLida));
+  const conversaNaoLida = contatoNaoLido({ conversa: c.conversa, emailsNaoLidos: 0 });
   const naoLidas = (c.conversa?.naoLidas ?? 0) + c.emailsNaoLidos;
   const [lidaLocal, setLidaLocal] = useState<boolean | null>(null);
-  const lida = lidaLocal ?? (!conversaNaoLida && c.emailsNaoLidos === 0);
+  const lida = lidaLocal ?? !contatoNaoLido(c);
   useEffect(() => setLidaLocal(null), [conversaNaoLida, c.emailsNaoLidos]);
   const emails = useMutation({
     mutationFn: (v: boolean) => marcarEmailsDoContato({ data: { enderecos: c.enderecos.slice(0, 20), lido: v } }),
