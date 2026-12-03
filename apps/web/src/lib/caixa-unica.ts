@@ -145,3 +145,15 @@ export function sugestoesPorNome(contatos: ContatoUnico[], recusadas: Set<string
   return out;
 }
 
+
+/**
+ * Ordem da lista "Tudo": as conversas fixadas no topo, como no WhatsApp (a fixada por último
+ * primeiro; 0087, até 3, as mesmas da lista do WhatsApp, também o grupo de uma missão), e o resto
+ * pela hora da última mensagem. Na busca, só pela hora.
+ */
+export function ordemDaCaixa<T extends { em: string; fixadaEm?: string | null }>(linhas: T[], comFixadas: boolean): T[] {
+  const porHora = [...linhas].sort((a, b) => b.em.localeCompare(a.em));
+  if (!comFixadas) return porHora;
+  const fixadas = porHora.filter((l) => l.fixadaEm).sort((a, b) => b.fixadaEm!.localeCompare(a.fixadaEm!));
+  return [...fixadas, ...porHora.filter((l) => !l.fixadaEm)];
+}

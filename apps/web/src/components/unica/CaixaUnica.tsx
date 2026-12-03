@@ -8,6 +8,8 @@ import {
   Mail,
   MessageCircle,
   PenSquare,
+  Pin,
+  BellOff,
   Users, User } from "lucide-react";
 import { memo, useEffect, useMemo, useState } from "react";
 
@@ -15,9 +17,12 @@ import type { ConversaResumo } from "../../lib/conversas-fns.ts";
 import type { MissaoResumo } from "../../lib/missions-fns.ts";
 import {
   digitos,
+  ordemDaCaixa,
   telefonesParaAgenda,
   type ContatoUnico,
 } from "../../lib/caixa-unica.ts";
+import { meuWhatsApp } from "../../lib/meu-whatsapp-fns.ts";
+import { silenciadaAgora } from "../conversas/ControleDaConversa.tsx";
 import { SugestoesDeVinculo } from "./Sugestoes.tsx";
 import { AvisoNaoLidas, SetaParaBaixo, useRolagemDoChat } from "../comum/RolagemDoChat.tsx";
 import { acaoLida, BotaoLida, useDeslizarLados, useMenuDeContexto } from "../comum/MarcarLida.tsx";
@@ -36,7 +41,9 @@ export {
 } from "../../lib/caixa-unica.ts";
 import { FalhaAoCarregar } from "../comum/TentarDeNovo.tsx";
 import { PreviaDaConversa } from "../conversas/Presenca.tsx";
-import { TiqueDaLista, FotoConversa, quandoCurto, useMarcarConversaLida } from "../conversas/Conversas.tsx";
+import { BarraDoWhatsApp, ListaDeFavoritas, TiqueDaLista, FotoConversa, quandoCurto, useAcoesDaConversa, useMarcarConversaLida } from "../conversas/Conversas.tsx";
+import { EtiquetasNaLinha } from "../conversas/Comercial.tsx";
+import { ListaDeStatus } from "../conversas/Status.tsx";
 import { CartaoEmail } from "./CartaoEmail.tsx";
 import { VincularContato } from "./Vincular.tsx";
 import { useListaProgressiva } from "../comum/ListaProgressiva.tsx";
@@ -154,6 +161,8 @@ export type MissaoNaCaixa = {
   previa: string | null;
   /** A missão tem o grupo do WhatsApp (0093). */
   grupo?: boolean;
+  /** O grupo da missão: o botão direito tem as ações da conversa (fixar, silenciar, arquivar…). */
+  conversa?: ConversaResumo;
   /** Onde abrir: "" = o padrão da missão (o grupo), "interno" quando a novidade é do Interno. */
   aba?: string;
 };
@@ -171,6 +180,9 @@ export function ListaUnica({
   onAbrirMissao,
   tarefas,
   onAbrirTarefas,
+  comWhatsApp,
+  conversas,
+  onAbrirConversa,
 }: {
   contatos: ContatoUnico[];
   carregando: boolean;
@@ -184,7 +196,16 @@ export function ListaUnica({
   onAbrirMissao: (id: string, aba: string) => void;
   tarefas: { minhas: number; atrasadas: number } | null;
   onAbrirTarefas: () => void;
+  /** Módulo do WhatsApp liberado: a barra do WhatsApp (nova conversa, grupo, status…) no topo, como na aba WhatsApp. */
+  comWhatsApp: boolean;
+  /** Todas as conversas (nomes nas mensagens favoritas). */
+  conversas: ConversaResumo[];
+  /** Abrir uma conversa pelo id (nova conversa, novo grupo, mensagem favorita). */
+  onAbrirConversa: (chatId: string) => void;
 }) {
+  const meu = useQuery({ queryKey: ["whatsapp", "meu"], queryFn: () => meuWhatsApp(), staleTime: 30_000, enabled: comWhatsApp });
+  const [verStatus, setVerStatus] = useState(false);
+  const [verFavoritas, setVerFavoritas] = useState(false);
   // Conversa com rascunho sobe pela hora dele (como na lista do WhatsApp).
   const horasDosRascunhos = useHorasDosRascunhos();
   const termo = busca.trim().toLowerCase();
@@ -207,129 +228,166 @@ export function ListaUnica({
       )
     : missoesComNovidade;
   const linhas: Array<
-    | { k: "contato"; em: string; c: ContatoUnico }
-    | { k: "missao"; em: string; m: MissaoNaCaixa }
+    | { k: "contato"; em: string; fixadaEm?: string | null; c: ContatoUnico }
+    | { k: "missao"; em: string; fixadaEm?: string | null; m: MissaoNaCaixa }
   > = [
     ...filtrados.map((c) => ({
       k: "contato" as const,
       em: horaComRascunho(c.ultimaEm, c.conversa ? horasDosRascunhos[c.conversa.id] : undefined),
+      fixadaEm: c.conversa?.fixadaEm,
       c,
     })),
-    ...missoes.map((m) => ({ k: "missao" as const, em: m.ultimaEm ?? "", m })),
-  ].sort((a, b) => b.em.localeCompare(a.em));
-  const progressiva = useListaProgressiva(linhas.length, termo);
+    ...missoes.map((m) => ({ k: "missao" as const, em: m.ultimaEm ?? "", fixadaEm: m.conversa?.fixadaEm, m })),
+  ];
+  const ordenadas = ordemDaCaixa(linhas, !termo);
+  const progressiva = useListaProgressiva(ordenadas.length, termo);
+  if (verStatus)
+    return (
+      <div className="flex min-h-0 flex-1 flex-col">
+        <ListaDeStatus onVoltar={() => setVerStatus(false)} />
+      </div>
+    );
+  if (verFavoritas)
+    return (
+      <div className="flex min-h-0 flex-1 flex-col">
+        <ListaDeFavoritas conversas={conversas} onVoltar={() => setVerFavoritas(false)} onSelecionar={onAbrirConversa} />
+      </div>
+    );
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto">
-      {!termo && <SugestoesDeVinculo contatos={contatos} />}
-      {!termo && tarefas && (tarefas.minhas > 0 || tarefas.atrasadas > 0) && (
-        <ul className="border-b border-linha">
-          {tarefas && (tarefas.minhas > 0 || tarefas.atrasadas > 0) && (
-            <li>
-              <button
-                type="button"
-                onClick={onAbrirTarefas}
-                className="flex w-full items-center gap-3 px-4 py-2.5 text-left hover:bg-superficie-2"
-              >
-                <span className="flex size-11 shrink-0 items-center justify-center rounded-full bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200">
-                  <ListChecks size={18} aria-hidden />
-                </span>
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate font-medium">
-                    Minhas tarefas
+    <div className="flex min-h-0 flex-1 flex-col">
+      {comWhatsApp && <BarraDoWhatsApp numero={meu.data?.numero ?? null} onSelecionar={onAbrirConversa} onFavoritas={() => setVerFavoritas(true)} onStatus={() => setVerStatus(true)} />}
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        {!termo && <SugestoesDeVinculo contatos={contatos} />}
+        {!termo && tarefas && (tarefas.minhas > 0 || tarefas.atrasadas > 0) && (
+          <ul className="border-b border-linha">
+            {tarefas && (tarefas.minhas > 0 || tarefas.atrasadas > 0) && (
+              <li>
+                <button
+                  type="button"
+                  onClick={onAbrirTarefas}
+                  className="flex w-full items-center gap-3 px-4 py-2.5 text-left hover:bg-superficie-2"
+                >
+                  <span className="flex size-11 shrink-0 items-center justify-center rounded-full bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200">
+                    <ListChecks size={18} aria-hidden />
                   </span>
-                  <span className="block truncate text-xs text-muted">
-                    {tarefas.minhas} aberta{tarefas.minhas === 1 ? "" : "s"}
-                    {tarefas.atrasadas
-                      ? ` · ${tarefas.atrasadas} atrasada${tarefas.atrasadas === 1 ? "" : "s"}`
-                      : ""}
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate font-medium">
+                      Minhas tarefas
+                    </span>
+                    <span className="block truncate text-xs text-muted">
+                      {tarefas.minhas} aberta{tarefas.minhas === 1 ? "" : "s"}
+                      {tarefas.atrasadas
+                        ? ` · ${tarefas.atrasadas} atrasada${tarefas.atrasadas === 1 ? "" : "s"}`
+                        : ""}
+                    </span>
                   </span>
-                </span>
-              </button>
-            </li>
-          )}
-        </ul>
-      )}
-      {falha && !contatos.length ? (
-        <FalhaAoCarregar
-          mensagem="Não foi possível carregar a caixa."
-          consulta={falha}
-          className="px-6 py-10"
-        />
-      ) : carregando && !contatos.length ? (
-        <Carregando className="px-6 py-10" />
-      ) : !linhas.length ? (
-        <p className="px-6 py-10 text-center text-muted">
-          {termo
-            ? "Nada encontrado."
-            : "Nenhuma conversa ou e-mail nos últimos 90 dias."}
-        </p>
-      ) : (
-        <ul>
-          {linhas.slice(0, progressiva.limite).map((l) => {
-            if (l.k === "missao") {
-              const { missao, dePessoas, daIa, previa } = l.m;
-              return (
-                <li key={`m:${missao.id}`} className="border-b border-linha">
-                  <button
-                    type="button"
-                    onClick={() => onAbrirMissao(missao.id, l.m.aba ?? "interno")}
-                    aria-current={missaoSelecionada === missao.id ? "true" : undefined}
-                    className={`flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-superficie-2 ${missaoSelecionada === missao.id ? "bg-superficie-2" : ""}`}
-                  >
-                    <span className="flex size-11 shrink-0 items-center justify-center rounded-full bg-floresta/15 text-floresta-texto">
-                      <Users size={18} aria-hidden />
-                    </span>
-                    <span className="min-w-0 flex-1">
-                      <span className="flex items-baseline justify-between gap-2">
-                        <span
-                          className={`truncate ${dePessoas ? "font-semibold" : "font-medium"}`}
-                        >
-                          {missao.code} · {missao.clientName}
-                        </span>
-                        <span className="shrink-0 text-xs text-muted">
-                          {quandoCurto(l.m.ultimaEm)}
-                        </span>
-                      </span>
-                      {previa && (
-                        <span className="block truncate text-sm text-muted">
-                          {previa}
-                        </span>
-                      )}
-                      <span className="block truncate text-xs text-muted">
-                        {l.m.grupo ? "Missão · WhatsApp, Interno e Gerencial" : "Missão · Interno e Gerencial"}
-                        {daIa
-                          ? ` · ${daIa} aviso${daIa === 1 ? "" : "s"} da IA`
-                          : ""}
-                      </span>
-                    </span>
-                    {dePessoas > 0 ? (
-                      <span
-                        className="min-w-5 rounded-full bg-contador px-1.5 text-center text-xs font-semibold leading-5 text-contador-texto"
-                        aria-label={`${dePessoas} mensagens novas`}
-                      >
-                        {dePessoas > 99 ? "99+" : dePessoas}
-                      </span>
-                    ) : daIa > 0 ? (
-                      <span
-                        className="rounded-full border border-linha px-1.5 text-[10px] font-semibold leading-4 text-muted"
-                        aria-label={`${daIa} avisos da IA`}
-                      >
-                        IA
-                      </span>
-                    ) : null}
-                  </button>
-                </li>
-              );
-            }
-            const c = l.c;
-            return <ItemContato key={c.chave} c={c} selecionado={selecionado === c.chave} onSelecionar={onSelecionar} />;
-          })}
-          {progressiva.faltam > 0 && <li ref={progressiva.sentinela} className="h-8" aria-hidden />}
-        </ul>
-      )}
+                </button>
+              </li>
+            )}
+          </ul>
+        )}
+        {falha && !contatos.length ? (
+          <FalhaAoCarregar
+            mensagem="Não foi possível carregar a caixa."
+            consulta={falha}
+            className="px-6 py-10"
+          />
+        ) : carregando && !contatos.length ? (
+          <Carregando className="px-6 py-10" />
+        ) : !ordenadas.length ? (
+          <p className="px-6 py-10 text-center text-muted">
+            {termo
+              ? "Nada encontrado."
+              : "Nenhuma conversa ou e-mail nos últimos 90 dias."}
+          </p>
+        ) : (
+          <ul>
+            {ordenadas.slice(0, progressiva.limite).map((l) => {
+              if (l.k === "missao") {
+                return <ItemMissao key={`m:${l.m.missao.id}`} m={l.m} selecionada={missaoSelecionada === l.m.missao.id} onAbrir={onAbrirMissao} />;
+              }
+              const c = l.c;
+              return <ItemContato key={c.chave} c={c} selecionado={selecionado === c.chave} onSelecionar={onSelecionar} />;
+            })}
+            {progressiva.faltam > 0 && <li ref={progressiva.sentinela} className="h-8" aria-hidden />}
+          </ul>
+        )}
+      </div>
     </div>
   );
 }
+
+/**
+ * Uma missão na lista "Tudo" (o grupo do WhatsApp dela e o Interno/Gerencial). Com o grupo, o botão
+ * direito tem as ações da conversa, como na aba WhatsApp: lida/não lida (do grupo), silenciar,
+ * etiquetar, fixar, favorita e arquivar.
+ */
+const ItemMissao = memo(function ItemMissao({ m, selecionada, onAbrir }: { m: MissaoNaCaixa; selecionada: boolean; onAbrir: (id: string, aba: string) => void }) {
+  const { missao, dePessoas, daIa, previa } = m;
+  const g = m.conversa ?? null;
+  const marcar = useMarcarConversaLida();
+  const grupoLido = !g || (g.naoLidas === 0 && !g.marcadaNaoLida);
+  const acoes = useAcoesDaConversa(g, g?.podeResponder ? acaoLida(grupoLido, () => marcar.mutate({ chatId: g.id, lida: !grupoLido })) : undefined);
+  const menu = useMenuDeContexto(acoes.itens);
+  const silenciada = g ? silenciadaAgora(g) : false;
+  return (
+    <li className="border-b border-linha" onContextMenu={acoes.itens.length ? menu.abrir : undefined}>
+      <button
+        type="button"
+        onClick={() => onAbrir(missao.id, m.aba ?? "interno")}
+        aria-current={selecionada ? "true" : undefined}
+        className={`flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-superficie-2 ${selecionada ? "bg-superficie-2" : ""}`}
+      >
+        <span className="flex size-11 shrink-0 items-center justify-center rounded-full bg-floresta/15 text-floresta-texto">
+          <Users size={18} aria-hidden />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="flex items-baseline justify-between gap-2">
+            <span
+              className={`truncate ${dePessoas ? "font-semibold" : "font-medium"}`}
+            >
+              {missao.code} · {missao.clientName}
+            </span>
+            <span className="flex shrink-0 items-center gap-1 text-xs text-muted">
+              {g && <EtiquetasNaLinha chatId={g.id} />}
+              {silenciada && <BellOff size={12} aria-label="Silenciada" />}
+              {g?.fixadaEm && <Pin size={12} aria-label="Fixada" className="rotate-45" />}
+              {quandoCurto(m.ultimaEm)}
+            </span>
+          </span>
+          {previa && (
+            <span className="block truncate text-sm text-muted">
+              {previa}
+            </span>
+          )}
+          <span className="block truncate text-xs text-muted">
+            {m.grupo ? "Missão · WhatsApp, Interno e Gerencial" : "Missão · Interno e Gerencial"}
+            {daIa
+              ? ` · ${daIa} aviso${daIa === 1 ? "" : "s"} da IA`
+              : ""}
+          </span>
+        </span>
+        {dePessoas > 0 ? (
+          <span
+            className="min-w-5 rounded-full bg-contador px-1.5 text-center text-xs font-semibold leading-5 text-contador-texto"
+            aria-label={`${dePessoas} mensagens novas`}
+          >
+            {dePessoas > 99 ? "99+" : dePessoas}
+          </span>
+        ) : daIa > 0 ? (
+          <span
+            className="rounded-full border border-linha px-1.5 text-[10px] font-semibold leading-4 text-muted"
+            aria-label={`${daIa} avisos da IA`}
+          >
+            IA
+          </span>
+        ) : null}
+      </button>
+      {menu.menu}
+      {acoes.dialogos}
+    </li>
+  );
+});
 
 /**
  * Um contato na lista "Tudo". Não lido: WhatsApp com mensagens depois da leitura (ou marcado)
@@ -363,10 +421,13 @@ const ItemContato = memo(function ItemContato({ c, selecionado, onSelecionar }: 
     else if (c.enderecos.length) emails.mutate(false);
   };
   const podeMarcar = Boolean(c.conversa?.podeResponder || c.enderecos.length);
-  const { dx, moveu, fundo, handlers } = useDeslizarLados({ direita: podeMarcar ? acaoLida(lida, alternar) : undefined });
-  const menu = useMenuDeContexto(podeMarcar ? [acaoLida(lida, alternar)] : []);
+  // Com conversa do WhatsApp, as mesmas ações da aba WhatsApp (a lida vale também para os e-mails).
+  const acoes = useAcoesDaConversa(c.conversa, podeMarcar ? acaoLida(lida, alternar) : undefined);
+  const { dx, moveu, fundo, handlers } = useDeslizarLados({ direita: podeMarcar ? acaoLida(lida, alternar) : undefined, esquerda: acoes.arquivar });
+  const menu = useMenuDeContexto(acoes.itens);
+  const silenciada = c.conversa ? silenciadaAgora(c.conversa) : false;
   return (
-    <li className="group relative border-b border-linha" onContextMenu={podeMarcar ? menu.abrir : undefined}>
+    <li className="group relative border-b border-linha" onContextMenu={acoes.itens.length ? menu.abrir : undefined}>
       {fundo}
       <button
         type="button"
@@ -383,7 +444,12 @@ const ItemContato = memo(function ItemContato({ c, selecionado, onSelecionar }: 
         <span className="min-w-0 flex-1">
           <span className="flex items-baseline justify-between gap-2">
             <span className={`truncate ${lida ? "font-medium" : "font-semibold"}`}>{c.nome}</span>
-            <span className={`shrink-0 text-xs ${lida ? "text-muted" : "font-semibold text-floresta-texto"}`}>{quandoCurto(c.ultimaEm)}</span>
+            <span className={`flex shrink-0 items-center gap-1 text-xs ${lida ? "text-muted" : "font-semibold text-floresta-texto"}`}>
+              {c.conversa && <EtiquetasNaLinha chatId={c.conversa.id} />}
+              {silenciada && <BellOff size={12} aria-label="Silenciada" className="text-muted" />}
+              {c.conversa?.fixadaEm && <Pin size={12} aria-label="Fixada" className="rotate-45 text-muted" />}
+              {quandoCurto(c.ultimaEm)}
+            </span>
           </span>
           {c.previa && (
             <span className={`flex items-center gap-1 truncate text-sm ${lida ? "text-muted" : "text-ink"}`}>
@@ -426,6 +492,7 @@ const ItemContato = memo(function ItemContato({ c, selecionado, onSelecionar }: 
         </p>
       )}
       {menu.menu}
+      {acoes.dialogos}
     </li>
   );
 });

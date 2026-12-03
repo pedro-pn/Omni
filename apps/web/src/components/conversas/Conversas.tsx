@@ -105,7 +105,7 @@ import { ResumoChamada } from "../chamadas/ResumoChamada.tsx";
 import { FalhaAoCarregar, TentarDeNovo } from "../comum/TentarDeNovo.tsx";
 import { emailsDoContato, type EmailDoContato } from "../../lib/unica-fns.ts";
 import { CartaoEmail } from "../unica/CartaoEmail.tsx";
-import { acaoLida, BotaoLida, useDeslizarLados, useMenuDeContexto } from "../comum/MarcarLida.tsx";
+import { acaoLida, BotaoLida, useDeslizarLados, useMenuDeContexto, type AcaoDeslize } from "../comum/MarcarLida.tsx";
 import { AvisoNaoLidas, SetaParaBaixo, useRolagemDoChat } from "../comum/RolagemDoChat.tsx";
 import { VincularContato } from "../unica/Vincular.tsx";
 import { ImagemComPrevia } from "../comum/ImagemComPrevia.tsx";
@@ -288,8 +288,8 @@ export function AvisoConversas() {
   );
 }
 
-/** Topo da lista: andamento da cópia do histórico para este aparelho e "Nova conversa". */
-function BarraDoWhatsApp({ numero, onSelecionar, onFavoritas, onStatus }: { numero: MeuWhatsApp["numero"]; onSelecionar: (id: string) => void; onFavoritas?: () => void; onStatus?: () => void }) {
+/** Topo da lista (do WhatsApp e de Tudo): andamento da cópia do histórico para este aparelho, nova conversa, novo grupo, status, favoritas, atalhos e meu perfil. */
+export function BarraDoWhatsApp({ numero, onSelecionar, onFavoritas, onStatus }: { numero: MeuWhatsApp["numero"]; onSelecionar: (id: string) => void; onFavoritas?: () => void; onStatus?: () => void }) {
   const [nova, setNova] = useState(false);
   const [novoGrupo, setNovoGrupo] = useState(false);
   // Ctrl+Alt+N e Ctrl+Alt+Shift+N (como no WhatsApp Web).
@@ -850,7 +850,7 @@ export function useFavoritarConversa() {
 }
 
 /** Mensagens favoritas (todas as conversas), como no WhatsApp Web: tocar abre a conversa nela. */
-function ListaDeFavoritas({ conversas, onVoltar, onSelecionar }: { conversas: ConversaResumo[]; onVoltar: () => void; onSelecionar: (id: string) => void }) {
+export function ListaDeFavoritas({ conversas, onVoltar, onSelecionar }: { conversas: ConversaResumo[]; onVoltar: () => void; onSelecionar: (id: string) => void }) {
   const q = useQuery({ queryKey: ["whatsapp", "favoritas"], queryFn: () => mensagensFavoritas({ data: {} }), staleTime: 30_000 });
   const nomes = new Map(conversas.map((c) => [c.id, c.nome]));
   return (
@@ -920,6 +920,47 @@ export function TiqueDaLista({ status }: { status: ConversaResumo["minhaUltima"]
   return <Check size={15} aria-label="Enviada" className="shrink-0 text-muted" />;
 }
 
+/**
+ * Ações de uma conversa no botão direito, as mesmas na lista do WhatsApp e em Tudo (03/12/2026):
+ * lida/não lida (quem chama passa a dela: em Tudo vale também para os e-mails do contato),
+ * silenciar, etiquetar (WhatsApp Business), fixar (até 3, 0087), favorita e arquivar. Sem
+ * conversa (contato só de e-mail), só a lida. `dialogos` vai junto do item na tela.
+ */
+export function useAcoesDaConversa(c: ConversaResumo | null, lida?: AcaoDeslize) {
+  const qc = useQueryClient();
+  const concluir = useConcluirConversa();
+  const fixar = useMutation({
+    mutationFn: (v: { chatId: string; fixar: boolean }) => fixarConversa({ data: v }),
+    onMutate: (v) =>
+      qc.setQueryData<ConversaResumo[]>(["whatsapp", "conversas"], (l) => l?.map((x) => (x.id === v.chatId ? { ...x, fixadaEm: v.fixar ? new Date().toISOString() : null } : x))),
+    onError: (e) => void avisar(e instanceof Error ? e.message : "Não foi possível fixar."),
+    onSettled: () => void qc.invalidateQueries({ queryKey: ["whatsapp", "conversas"] }),
+  });
+  const favoritar = useFavoritarConversa();
+  const [silenciar, setSilenciar] = useState(false);
+  const [etiquetar, setEtiquetar] = useState(false);
+  // WhatsApp Business: etiquetar pela lista.
+  const comercial = useContaComercial(Boolean(c?.podeResponder));
+  if (!c) return { itens: lida ? [lida] : [], arquivar: undefined, dialogos: null };
+  const silenciada = silenciadaAgora(c);
+  const arquivar: AcaoDeslize = { rotulo: c.concluida ? "Desarquivar" : "Arquivar", icone: c.concluida ? ArchiveRestore : Archive, acao: () => concluir.mutate({ conversa: c, concluir: !c.concluida }) };
+  const itens: AcaoDeslize[] = [
+    ...(lida ? [lida] : []),
+    ...(c.podeResponder ? [{ rotulo: silenciada ? "Ativar notificações" : "Silenciar notificações", icone: silenciada ? Bell : BellOff, acao: () => setSilenciar(true) }] : []),
+    ...(c.podeResponder && comercial.data?.disponivel && comercial.data.etiquetas.length ? [{ rotulo: "Etiquetar conversa", icone: Tag, acao: () => setEtiquetar(true) }] : []),
+    { rotulo: c.fixadaEm ? "Desafixar conversa" : "Fixar conversa", icone: c.fixadaEm ? PinOff : Pin, acao: () => fixar.mutate({ chatId: c.id, fixar: !c.fixadaEm }) },
+    { rotulo: c.favorita ? "Tirar das favoritas" : "Adicionar às favoritas", icone: c.favorita ? HeartOff : Heart, acao: () => favoritar.mutate({ chatId: c.id, favorita: !c.favorita }) },
+    arquivar,
+  ];
+  const dialogos = (
+    <>
+      {silenciar && <DialogoSilenciar conversa={c} fechar={() => setSilenciar(false)} />}
+      {etiquetar && <DialogoEtiquetas conversa={c} fechar={() => setEtiquetar(false)} />}
+    </>
+  );
+  return { itens, arquivar, dialogos };
+}
+
 const ItemConversa = memo(function ItemConversa({
   c,
   selecionada,
@@ -930,31 +971,14 @@ const ItemConversa = memo(function ItemConversa({
   onSelecionar: (id: string) => void;
 }) {
   const qc = useQueryClient();
-  const concluir = useConcluirConversa();
   const marcar = useMarcarConversaLida();
   // Não lida: mensagens do contato depois da leitura, ou marcada como não lida (0075).
   const lida = c.naoLidas === 0 && !c.marcadaNaoLida;
   const alternarLida = () => marcar.mutate({ chatId: c.id, lida: !lida });
-  const concluirOuReabrir = { rotulo: c.concluida ? "Desarquivar" : "Arquivar", icone: c.concluida ? ArchiveRestore : Archive, acao: () => concluir.mutate({ conversa: c, concluir: !c.concluida }) };
-  const { dx, moveu, fundo, handlers } = useDeslizarLados({ direita: c.podeResponder ? acaoLida(lida, alternarLida) : undefined, esquerda: concluirOuReabrir });
-  // Fixar no topo da lista (até 3, como no WhatsApp; 0087).
-  const fixar = useMutation({
-    mutationFn: () => fixarConversa({ data: { chatId: c.id, fixar: !c.fixadaEm } }),
-    onError: (e) => void avisar(e instanceof Error ? e.message : "Não foi possível fixar."),
-    onSettled: () => void qc.invalidateQueries({ queryKey: ["whatsapp", "conversas"] }),
-  });
-  const fixarOuDesafixar = { rotulo: c.fixadaEm ? "Desafixar conversa" : "Fixar conversa", icone: c.fixadaEm ? PinOff : Pin, acao: () => fixar.mutate() };
-  const favoritar = useFavoritarConversa();
+  const acoes = useAcoesDaConversa(c, c.podeResponder ? acaoLida(lida, alternarLida) : undefined);
+  const { dx, moveu, fundo, handlers } = useDeslizarLados({ direita: c.podeResponder ? acaoLida(lida, alternarLida) : undefined, esquerda: acoes.arquivar });
   const silenciada = silenciadaAgora(c);
-  const [silenciar, setSilenciar] = useState(false);
-  const silencio = { rotulo: silenciada ? "Ativar notificações" : "Silenciar notificações", icone: silenciada ? Bell : BellOff, acao: () => setSilenciar(true) };
-  // WhatsApp Business: etiquetar pela lista.
-  const comercial = useContaComercial();
-  const [etiquetar, setEtiquetar] = useState(false);
-  const comEtiquetas = c.podeResponder && Boolean(comercial.data?.disponivel && comercial.data.etiquetas.length);
-  const etiquetas = { rotulo: "Etiquetar conversa", icone: Tag, acao: () => setEtiquetar(true) };
-  const favorita = { rotulo: c.favorita ? "Tirar das favoritas" : "Adicionar às favoritas", icone: c.favorita ? HeartOff : Heart, acao: () => favoritar.mutate({ chatId: c.id, favorita: !c.favorita }) };
-  const menu = useMenuDeContexto([...(c.podeResponder ? [acaoLida(lida, alternarLida), silencio] : []), ...(comEtiquetas ? [etiquetas] : []), fixarOuDesafixar, favorita, concluirOuReabrir]);
+  const menu = useMenuDeContexto(acoes.itens);
   return (
     <li className="group relative border-b border-linha" onContextMenu={menu.abrir}>
       {fundo}
@@ -1014,8 +1038,7 @@ const ItemConversa = memo(function ItemConversa({
         </div>
       )}
       {menu.menu}
-      {silenciar && <DialogoSilenciar conversa={c} fechar={() => setSilenciar(false)} />}
-      {etiquetar && <DialogoEtiquetas conversa={c} fechar={() => setEtiquetar(false)} />}
+      {acoes.dialogos}
     </li>
   );
 });

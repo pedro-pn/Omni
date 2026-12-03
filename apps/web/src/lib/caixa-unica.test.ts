@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { acharContato, juntarContatos, sugestoesPorNome } from "./caixa-unica.ts";
+import { acharContato, juntarContatos, ordemDaCaixa, sugestoesPorNome } from "./caixa-unica.ts";
 import type { ConversaResumo } from "./conversas-fns.ts";
 import type { ContatoDaAgenda, Correspondente } from "./unica-fns.ts";
 
@@ -101,5 +101,20 @@ describe("caixa única: juntar WhatsApp e e-mail por contato", () => {
     const s = sugestoesPorNome(itens, new Set());
     expect(s.map((x) => [x.endereco, x.telefone])).toEqual([["bruno@fornecedor.exemplo", "5547911112222"]]);
     expect(sugestoesPorNome(itens, new Set(["bruno@fornecedor.exemplo|5547911112222"]))).toEqual([]);
+  });
+});
+
+describe("caixa única: fixadas no topo", () => {
+  const linhas = [
+    { id: "a", em: "2026-12-03T10:00:00Z" },
+    { id: "b", em: "2026-12-01T10:00:00Z", fixadaEm: "2026-12-02T08:00:00Z" },
+    { id: "c", em: "2026-12-03T11:00:00Z" },
+    { id: "d", em: "2026-11-20T10:00:00Z", fixadaEm: "2026-12-02T09:00:00Z" },
+  ];
+  it("a fixada por último primeiro, depois o resto pela hora", () => {
+    expect(ordemDaCaixa(linhas, true).map((l) => l.id)).toEqual(["d", "b", "c", "a"]);
+  });
+  it("na busca, só pela hora", () => {
+    expect(ordemDaCaixa(linhas, false).map((l) => l.id)).toEqual(["c", "a", "b", "d"]);
   });
 });
