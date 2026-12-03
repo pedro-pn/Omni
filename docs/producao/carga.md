@@ -15,7 +15,8 @@ CARGA_DETALHE=1 npm run carga                   # mostra as etapas lentas da cri
 ```
 
 Volume: 50 mil cabeçalhos de e-mail (2 mil correspondentes), 2 mil conversas de WhatsApp com
-200 mil mensagens, 200 missões com 40 mil mensagens nos canais. Sai com código 1 se o p95 de
+200 mil mensagens, 200 missões com 40 mil mensagens nos canais, 16 números nos grupos de 100
+missões. Sai com código 1 se o p95 de
 alguma consulta passar do limite.
 
 ## Resultado (24/11/2026, notebook de desenvolvimento, WSL + Docker)
@@ -36,8 +37,32 @@ A causa comum: as políticas de acesso chamavam funções **por linha** (`app.ve
 calculados uma vez por consulta, com a mesma regra — `packages/db/src/desempenho-rls.test.ts`
 confere que as duas formas dão o mesmo resultado para cada tipo de vínculo.
 
+## Missão pelo grupo do WhatsApp (03/12/2026)
+
+A 0107 (a missão liberada para quem está no grupo dela) levou o Postgres da produção a 240–400%
+de CPU: listar conversas chegou a 114 s e listar missões a 69 s. No plano, `app.ve_missao_de` era
+chamada para cada número de WhatsApp **antes** de conferir se o número estava no grupo, e
+`app.missoes_que_vejo` fazia esse cálculo em toda consulta com RLS de missão — até para quem é
+gestão e já vê todas. A 0111 mantém a regra e muda a ordem: primeiro os grupos da pessoa, depois os
+outros números com o mesmo grupo, e a confirmação pelas regras de sempre como consultas por índice
+só nesses pares; gestão vê todas sem calcular o resto. O teste agora cria 16 números nos grupos de
+100 missões. p95 com 20 pessoas ao mesmo tempo:
+
+| Consulta | 0107 | 0111 |
+|---|---|---|
+| Lista de missões (operação) | 0,92 s | 0,07 s |
+| Lista de missões (gerente) | 1,51 s | 0,08 s |
+| Missões dos grupos da lista de conversas (operação) | 0,91 s | 0,06 s |
+
+A tela também deixou de recarregar a lista de conversas a cada evento do WhatsApp: os eventos de
+uma rajada viram uma recarga só, que não cancela a anterior (cancelar no navegador não para a
+consulta no banco) — `apps/web/src/lib/recarga-agrupada.ts`.
+
 ## Quando rodar
 
 - Antes de entrar em produção com mais pessoas e depois de mexer em políticas de acesso (RLS),
   nas consultas da caixa única, das conversas ou das missões.
 - Ao criar política nova: prefira `coluna IN (SELECT app.<conjunto>())` a uma função por linha.
+- Dentro de um conjunto, também não chame função cara por linha numa junção: o planejador pode
+  avaliá-la antes do filtro que reduz as linhas (foi o caso da 0107). Separe o conjunto pequeno
+  (CTE `MATERIALIZED`) e confira com `EXISTS` pelos índices.
