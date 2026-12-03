@@ -38,6 +38,8 @@
   --fundo-cinza: #e3e5e4;
   --fundo-grafite: #c9cecb;
   --fundo-traco: rgb(0 0 0 / 0.07);
+  /* Véu sobre a imagem própria de fundo (0113), para as mensagens continuarem legíveis. */
+  --fundo-veu: rgb(232 232 232 / 0.18);
   color-scheme: light;
 }
 
@@ -64,6 +66,7 @@
     --fundo-cinza: #1b1e1c;
     --fundo-grafite: #0b0d0c;
     --fundo-traco: rgb(255 255 255 / 0.06);
+    --fundo-veu: rgb(15 18 16 / 0.35);
     color-scheme: dark;
   }
 }
@@ -90,6 +93,7 @@
   --fundo-cinza: #1b1e1c;
   --fundo-grafite: #0b0d0c;
   --fundo-traco: rgb(255 255 255 / 0.06);
+  --fundo-veu: rgb(15 18 16 / 0.35);
   color-scheme: dark;
 }
 
@@ -202,4 +206,10 @@ html.tela-unica body {
 @media (prefers-reduced-motion: reduce) { .omni-carregando__giro { animation: none; } }
 /* Tema escuro: o centro (o "F" verde) fica branco, como o modo adaptativo do filtroAPP. */
 :root[data-theme="dark"] .omni-carregando { --omni-carregando-centro: brightness(0) invert(1); }
+
+/* Plano de fundo das conversas (0113): o desenho em SVG tem versão clara e escura nas variáveis do
+   elemento (lib/fundos-desenhos.ts); aqui o tema escolhe. A imagem própria vem no estilo do elemento. */
+.fundo-conversa { background-image: var(--desenho-claro, none); }
+:root[data-theme="dark"] .fundo-conversa { background-image: var(--desenho-escuro, none); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .fundo-conversa { background-image: var(--desenho-escuro, none); } }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .omni-carregando { --omni-carregando-centro: brightness(0) invert(1); } }

@@ -79,6 +79,9 @@ describe.skipIf(!available)("retenção", () => {
     const contagem = (await worker.query("SELECT app.aplicar_retencao(false) AS r")).rows[0].r;
     expect(contagem.aplicado).toBe(false);
     expect(contagem.sessoes).toBeGreaterThanOrEqual(1);
+    // A 0108 tinha perdido a regra das figurinhas (0095); a 0113 a devolve e inclui as imagens de fundo.
+    expect(contagem).toHaveProperty("figurinhas");
+    expect(contagem).toHaveProperty("imagens_de_fundo");
     expect(await estado()).toEqual(antes);
 
     const r = (await worker.query("SELECT app.aplicar_retencao(true) AS r")).rows[0].r;

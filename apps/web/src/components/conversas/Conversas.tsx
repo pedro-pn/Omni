@@ -79,7 +79,7 @@ import { ListaDeStatus } from "./Status.tsx";
 import { FiguraLottie } from "./FiguraLottie.tsx";
 import { corDaEtiqueta } from "../../lib/comercial.ts";
 import { CaixaDeEscrever, useSoltarNaConversa, type AnexarNaCaixa } from "./CaixaDeEscrever.tsx";
-import { EscolherFundo, estiloDoFundo, useFundoDaConversa } from "./FundoConversa.tsx";
+import { CLASSE_DO_FUNDO, EscolherFundo, estiloDoFundo, useFundoDaConversa } from "./FundoConversa.tsx";
 import {
   mensagensDoAparelho,
   pessoaDoAparelho,
@@ -1637,7 +1637,7 @@ export function PainelConversa({
       ) : (
       <>
       <div className="relative flex min-h-0 flex-1 flex-col">
-      <div ref={rolagem.caixa} onScroll={rolagem.aoRolar} className="min-h-0 flex-1 space-y-2 overflow-y-auto p-5" style={estiloDoFundo(fundo)}>
+      <div ref={rolagem.caixa} onScroll={rolagem.aoRolar} className={`min-h-0 flex-1 space-y-2 overflow-y-auto p-5 ${CLASSE_DO_FUNDO}`} style={estiloDoFundo(fundo)}>
         {q.isPending && <Carregando />}
         {q.isError && (
           <p className="text-center text-vermelho">
