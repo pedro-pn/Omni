@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"sync"
 
@@ -135,7 +136,12 @@ func (b *shadowBackend) receive(r *shadowRelay, wa *whatsmeow.Client) {
 			if kids := node.GetChildren(); len(kids) > 0 {
 				filho = kids[0].Tag
 			}
-			diag("ponte: recebido %s/%s de %s", node.Tag, filho, node.AttrGetter().OptionalString("from"))
+			// "from" vem como JID (não texto); o diag mascara o número e deixa o aparelho (…1234:23@lid).
+			de := ""
+			if v, ok := node.Attrs["from"]; ok {
+				de = fmt.Sprint(v)
+			}
+			diag("ponte: recebido %s/%s de %s", node.Tag, filho, de)
 			if err := wa.InjectNode(r.ctx, &node); err != nil {
 				diag("ponte: o motor recusou %s/%s (%v); a ponte será fechada", node.Tag, filho, err)
 				return
@@ -155,7 +161,7 @@ func (b *shadowBackend) Dial(ctx context.Context, peer string) (voiceCall, error
 	if err != nil {
 		return nil, err
 	}
-	return &realCall{call: c, wa: wa}, nil
+	return &realCall{call: c, wa: wa, saida: true}, nil
 }
 
 func (b *shadowBackend) Close() {

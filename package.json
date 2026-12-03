@@ -24,7 +24,7 @@
     "whatsapp:down": "docker compose -f docker-compose.whatsapp.yml down",
     "chamada:poc": "sh experiments/whatsapp-chamada/run.sh",
     "chamada:docker": "docker compose -f docker-compose.chamada.yml up --build",
-    "chamada:test": "cd experiments/whatsapp-chamada && go test -race ./...",
+    "chamada:test": "cd experiments/whatsapp-chamada && sh meowcaller/aplicar.sh && go test -race ./...",
     "db:migrate": "npm run migrate -w @omni/db",
     "db:seed-dev": "npm run seed-dev -w @omni/db",
     "db:ficticios": "npm run ficticios -w @omni/db --",

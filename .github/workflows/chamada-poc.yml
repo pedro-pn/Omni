@@ -27,6 +27,11 @@ jobs:
           node-version-file: .nvmrc
       - run: node --test audio-worklet.test.mjs
         working-directory: experiments/whatsapp-chamada
+      # Correções do Omni no motor de chamadas (go.mod: replace para .meowcaller).
+      - run: sh meowcaller/aplicar.sh
+        working-directory: experiments/whatsapp-chamada
+      - run: go test -run 'Rekey|Unqualified|Omni|AnsweringDevice' .
+        working-directory: experiments/whatsapp-chamada/.meowcaller
       - run: go test -race ./...
         working-directory: experiments/whatsapp-chamada
       - run: go vet ./...
