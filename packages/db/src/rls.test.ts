@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 
-import { eq, sql } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import * as callSchema from "./schema.ts";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -21,6 +21,8 @@ import {
   whatsappStatuses,
   whatsappTranscriptions,
   whatsappFigurinhas,
+  whatsappFundoImagens,
+  whatsappFundos,
 } from "./schema.ts";
 import { login, logout, resolveSession } from "./sessions.ts";
 
@@ -593,6 +595,54 @@ describe.skipIf(!available)("RLS e sessões", () => {
       expect(apagadasPorOutro).toHaveLength(0);
       expect(await withPerson(app, commonId, (db) => db.select({ id: whatsappFigurinhas.id }).from(whatsappFigurinhas).where(eq(whatsappFigurinhas.id, minha!.id)))).toHaveLength(1);
       await withPerson(app, commonId, (db) => db.delete(whatsappFigurinhas).where(eq(whatsappFigurinhas.id, minha!.id)));
+    });
+  });
+
+  describe("imagem própria no fundo das conversas (0113)", () => {
+    it("só a pessoa vê a imagem; o fundo só usa imagem dela; a imagem que nenhum fundo usa sai sozinha", async () => {
+      const jpg = Buffer.from([0xff, 0xd8, 0xff, 1, 2, 3]);
+      const [img] = await withPerson(app, commonId, (db) =>
+        db.insert(whatsappFundoImagens).values({ personId: commonId, imagem: jpg, mimetype: "image/jpeg" }).returning({ id: whatsappFundoImagens.id }),
+      );
+      const existe = async () => (await owner.query<{ n: number }>("SELECT count(*)::int AS n FROM whatsapp_fundo_imagens WHERE id = $1", [img!.id])).rows[0]!.n;
+      expect(await withPerson(app, adminId, (db) => db.select({ id: whatsappFundoImagens.id }).from(whatsappFundoImagens).where(eq(whatsappFundoImagens.id, img!.id)))).toHaveLength(0);
+      await expectDbError(
+        withPerson(app, adminId, (db) => db.insert(whatsappFundoImagens).values({ personId: commonId, imagem: jpg, mimetype: "image/jpeg" })),
+        /row-level security/,
+      );
+
+      const geral = and(eq(whatsappFundos.personId, commonId), isNull(whatsappFundos.chatId));
+      await withPerson(app, commonId, (db) => db.insert(whatsappFundos).values({ personId: commonId, chatId: null, fundo: `imagem|${img!.id}`, imagemId: img!.id }));
+      // A imagem de outra pessoa não serve (a chave estrangeira leva a pessoa junto).
+      await expectDbError(
+        withPerson(app, adminId, (db) => db.insert(whatsappFundos).values({ personId: adminId, chatId: null, fundo: `imagem|${img!.id}`, imagemId: img!.id })),
+        /foreign key/,
+      );
+      // O texto do fundo e a imagem precisam bater.
+      await expectDbError(withPerson(app, commonId, (db) => db.update(whatsappFundos).set({ fundo: "padrao|pontos" }).where(geral)), /whatsapp_fundos_fundo_check/);
+      await expectDbError(withPerson(app, commonId, (db) => db.update(whatsappFundos).set({ fundo: "padrao|xadrez", imagemId: null }).where(geral)), /whatsapp_fundos_fundo_check/);
+
+      // Trocar por um desenho novo: a imagem deixa de ser usada e sai.
+      expect(await existe()).toBe(1);
+      await withPerson(app, commonId, (db) => db.update(whatsappFundos).set({ fundo: "padrao|tubulacao", imagemId: null }).where(geral));
+      expect(await existe()).toBe(0);
+      await withPerson(app, commonId, (db) => db.delete(whatsappFundos).where(eq(whatsappFundos.personId, commonId)));
+    });
+
+    it("imagem usada por dois fundos só sai quando o último deixa de usar; apagar a imagem leva o fundo junto", async () => {
+      const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 9]);
+      const instancia = `omni-fundo${randomUUID().slice(0, 8)}`;
+      const numero = (await owner.query<{ id: string }>("INSERT INTO whatsapp_numbers (instance_name, label, purpose, owner_person_id, phone, status) VALUES ($1, 'Fundo', 'outro', $2, '5547900000099', 'conectado') RETURNING id", [instancia, commonId])).rows[0]!.id;
+      const chat = (await owner.query<{ id: string }>("INSERT INTO whatsapp_chats (number_id, jid, is_group, phone) VALUES ($1, '5547900000098@s.whatsapp.net', false, '5547900000098') RETURNING id", [numero])).rows[0]!.id;
+      await owner.query("DELETE FROM whatsapp_fundos WHERE person_id = $1", [commonId]);
+      const img = (await owner.query<{ id: string }>("INSERT INTO whatsapp_fundo_imagens (person_id, imagem, mimetype) VALUES ($1, $2, 'image/png') RETURNING id", [commonId, png])).rows[0]!.id;
+      await owner.query("INSERT INTO whatsapp_fundos (person_id, chat_id, fundo, imagem_id) VALUES ($1, NULL, $2, $3), ($1, $4, $2, $3)", [commonId, `imagem|${img}`, img, chat]);
+      await owner.query("DELETE FROM whatsapp_fundos WHERE person_id = $1 AND chat_id IS NOT NULL", [commonId]);
+      expect((await owner.query("SELECT 1 FROM whatsapp_fundo_imagens WHERE id = $1", [img])).rowCount).toBe(1);
+      await owner.query("DELETE FROM whatsapp_fundo_imagens WHERE id = $1", [img]);
+      expect((await owner.query("SELECT 1 FROM whatsapp_fundos WHERE person_id = $1", [commonId])).rowCount).toBe(0);
+      await owner.query("DELETE FROM whatsapp_chats WHERE id = $1", [chat]);
+      await owner.query("DELETE FROM whatsapp_numbers WHERE id = $1", [numero]);
     });
   });
 });

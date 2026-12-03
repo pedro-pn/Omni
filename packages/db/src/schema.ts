@@ -1138,6 +1138,8 @@ export const whatsappFundos = pgTable("whatsapp_fundos", {
   chatId: uuid("chat_id").references(() => whatsappChats.id, { onDelete: "cascade" }),
   fundo: text("fundo").notNull(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  // 0113: fundo com imagem própria ("imagem|<id>"); a chave composta (imagem_id, person_id) fica na migration.
+  imagemId: uuid("imagem_id"),
 });
 
 // ---------------------------------------------------------------- 0028: WhatsApp na missão, histórico e envio
@@ -1808,4 +1810,20 @@ export const whatsappFigurinhas = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [unique().on(t.personId, t.sha256)],
+);
+
+// ---------------------------------------------------------------- 0113: imagem própria no fundo das conversas
+
+export const whatsappFundoImagens = pgTable(
+  "whatsapp_fundo_imagens",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    personId: uuid("person_id")
+      .notNull()
+      .references(() => people.id, { onDelete: "cascade" }),
+    imagem: bytea("imagem").notNull(),
+    mimetype: text("mimetype").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [unique().on(t.id, t.personId)],
 );

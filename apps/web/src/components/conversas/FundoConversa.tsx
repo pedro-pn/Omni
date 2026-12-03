@@ -1,13 +1,18 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, Palette } from "lucide-react";
+import { Check, ImagePlus, Palette } from "lucide-react";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 
-import { CORES_DE_FUNDO, meusFundos, PADROES_DE_FUNDO, salvarFundo, type MeusFundos } from "../../lib/fundos-fns.ts";
+import { aplicarFundoEmTodos, meusFundos, salvarFundo, type MeusFundos } from "../../lib/fundos-fns.ts";
+import { camadaDoDesenho } from "../../lib/fundos-desenhos.ts";
+import { CORES_DE_FUNDO, DESENHOS_LIVRES, lerFundo, NOME_DO_DESENHO, type Desenho } from "../../lib/fundos.ts";
+import { prepararImagemDeFundo } from "../../lib/imagem-de-fundo.ts";
+import { confirmar } from "../comum/Confirmacao.tsx";
 
 /**
- * Plano de fundo das conversas (0061): cor da lista (com versão escura) ou uma cor
- * escolhida, com um padrão leve por cima. Geral para todas as conversas ou só desta;
- * o da conversa vale sobre o geral. Guardado por pessoa (vale em todos os aparelhos).
+ * Plano de fundo das conversas (0061, 0113): cor da lista (com versão escura) ou uma cor escolhida,
+ * com um desenho leve por cima, ou uma imagem própria. Escolhido na conversa; "Aplicar em todos os
+ * chats" leva para as outras. Sem escolha, o desenho do setor da pessoa (ou Pontos). Guardado por
+ * pessoa (vale em todos os aparelhos). Regras em lib/fundos.ts, desenhos em lib/fundos-desenhos.ts.
  */
 
 const CHAVE = ["whatsapp", "fundos"] as const;
@@ -23,33 +28,56 @@ const NOME_DA_COR: Record<(typeof CORES_DE_FUNDO)[number], string> = {
   cinza: "Cinza",
   grafite: "Grafite",
 };
-const NOME_DO_PADRAO: Record<(typeof PADROES_DE_FUNDO)[number], string> = { nenhum: "Liso", pontos: "Pontos", grade: "Grade", listras: "Listras" };
 
 const corCss = (cor: string) => (cor.startsWith("#") ? cor : cor === "padrao" ? undefined : `var(--fundo-${cor})`);
 
-/** Estilo do fundo (`"<cor>|<padrão>"`); sem fundo, nada (fica o da tela). */
+/** A classe que escolhe o desenho claro ou escuro pelo tema (styles.css); vai junto com `estiloDoFundo`. */
+export const CLASSE_DO_FUNDO = "fundo-conversa";
+
+/** Estilo do fundo; sem fundo, nada (fica o da tela). */
 export function estiloDoFundo(fundo: string | null | undefined): CSSProperties {
-  if (!fundo) return {};
-  const [cor = "padrao", padrao = "nenhum"] = fundo.split("|");
-  const estilo: CSSProperties = { backgroundColor: corCss(cor) };
-  if (padrao === "pontos") Object.assign(estilo, { backgroundImage: "radial-gradient(var(--fundo-traco) 1.3px, transparent 1.5px)", backgroundSize: "16px 16px" });
-  if (padrao === "grade")
-    Object.assign(estilo, {
-      backgroundImage: "linear-gradient(var(--fundo-traco) 1px, transparent 1px), linear-gradient(90deg, var(--fundo-traco) 1px, transparent 1px)",
-      backgroundSize: "24px 24px",
-    });
-  if (padrao === "listras") Object.assign(estilo, { backgroundImage: "repeating-linear-gradient(45deg, var(--fundo-traco) 0 1px, transparent 1px 12px)" });
-  return estilo;
+  const f = lerFundo(fundo);
+  if (!f) return {};
+  if (f.tipo === "imagem")
+    return {
+      backgroundImage: `linear-gradient(var(--fundo-veu), var(--fundo-veu)), url("/api/whatsapp/fundo/${f.id}")`,
+      backgroundSize: "cover",
+      backgroundPosition: "center",
+      backgroundColor: "var(--fundo)",
+    };
+  const estilo: Record<string, string> = {};
+  const cor = corCss(f.cor);
+  if (cor) estilo.backgroundColor = cor;
+  const c = camadaDoDesenho(f.desenho);
+  if (c) Object.assign(estilo, { "--desenho-claro": c.claro, "--desenho-escuro": c.escuro, backgroundSize: c.tamanho, backgroundPosition: c.posicao });
+  return estilo as CSSProperties;
 }
 
 export function useFundos() {
   return useQuery({ queryKey: CHAVE, queryFn: () => meusFundos(), staleTime: 5 * 60_000 });
 }
 
-/** Fundo que vale nesta conversa: o dela ou o geral. */
+/** Fundo que vale nesta conversa: o dela, o geral ou o padrão da pessoa. */
 export function useFundoDaConversa(chatId: string) {
   const q = useFundos();
-  return q.data?.conversas[chatId] ?? q.data?.geral ?? null;
+  return q.data?.conversas[chatId] ?? q.data?.geral ?? q.data?.padrao ?? null;
+}
+
+function Amostra({ fundo, nome, escolhida, padrao, aoEscolher }: { fundo: string; nome: string; escolhida: boolean; padrao: boolean; aoEscolher: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={aoEscolher}
+      aria-pressed={escolhida}
+      title={padrao ? `${nome} (padrão)` : nome}
+      className={`flex min-w-0 flex-col items-center gap-1 rounded-md border p-1 text-xs ${escolhida ? "border-floresta ring-1 ring-floresta" : "border-linha hover:bg-superficie-2"}`}
+    >
+      <span className={`relative h-9 w-full rounded ${CLASSE_DO_FUNDO}`} style={{ backgroundColor: "var(--fundo)", ...estiloDoFundo(fundo) }} aria-hidden>
+        {padrao && <span className="absolute right-0.5 top-0.5 rounded bg-floresta px-1 text-[9px] font-semibold leading-tight text-white">Padrão</span>}
+      </span>
+      <span className="w-full truncate text-center">{nome}</span>
+    </button>
+  );
 }
 
 /** Botão do cabeçalho da conversa que abre a escolha do plano de fundo. */
@@ -57,10 +85,13 @@ export function EscolherFundo({ chatId }: { chatId: string }) {
   const qc = useQueryClient();
   const q = useFundos();
   const [aberto, setAberto] = useState(false);
-  const [alcance, setAlcance] = useState<"conversa" | "geral">("conversa");
+  const [enviando, setEnviando] = useState(false);
+  const [aviso, setAviso] = useState<{ tipo: "ok" | "erro"; texto: string } | null>(null);
   const caixa = useRef<HTMLDivElement>(null);
+  const arquivo = useRef<HTMLInputElement>(null);
   useEffect(() => {
     if (!aberto) return;
+    setAviso(null);
     const fora = (e: PointerEvent) => !caixa.current?.contains(e.target as Node) && setAberto(false);
     const esc = (e: KeyboardEvent) => e.key === "Escape" && setAberto(false);
     document.addEventListener("pointerdown", fora);
@@ -70,31 +101,93 @@ export function EscolherFundo({ chatId }: { chatId: string }) {
       document.removeEventListener("keydown", esc);
     };
   }, [aberto]);
+
+  const mudarNaTela = (mudar: (base: MeusFundos) => MeusFundos) => {
+    const antes = qc.getQueryData<MeusFundos>(CHAVE);
+    if (antes) qc.setQueryData<MeusFundos>(CHAVE, mudar(antes));
+    return { antes };
+  };
   const salvar = useMutation({
-    mutationFn: (v: { chatId: string | null; fundo: string | null }) => salvarFundo({ data: v }),
+    mutationFn: (fundo: string | null) => salvarFundo({ data: { chatId, fundo } }),
     // Muda na hora; o servidor confirma (e, se falhar, volta ao que estava).
-    onMutate: async (v) => {
+    onMutate: async (fundo) => {
       await qc.cancelQueries({ queryKey: CHAVE });
-      const antes = qc.getQueryData<MeusFundos>(CHAVE);
-      const base = antes ?? { geral: null, conversas: {} };
-      const conversas = { ...base.conversas };
-      if (v.chatId) {
-        if (v.fundo) conversas[v.chatId] = v.fundo;
-        else delete conversas[v.chatId];
-      }
-      qc.setQueryData<MeusFundos>(CHAVE, { geral: v.chatId ? base.geral : v.fundo, conversas });
-      return { antes };
+      return mudarNaTela((base) => {
+        const conversas = { ...base.conversas };
+        if (fundo) conversas[chatId] = fundo;
+        else delete conversas[chatId];
+        return { ...base, conversas };
+      });
     },
-    onError: (_e, _v, ctx) => qc.setQueryData(CHAVE, ctx?.antes),
+    onError: (_e, _v, ctx) => {
+      qc.setQueryData(CHAVE, ctx?.antes);
+      setAviso({ tipo: "erro", texto: "Não foi possível salvar o fundo." });
+    },
     onSettled: () => void qc.invalidateQueries({ queryKey: CHAVE }),
   });
-  const proprio = q.data?.conversas[chatId] ?? null;
-  const atual = alcance === "conversa" ? (proprio ?? q.data?.geral ?? null) : (q.data?.geral ?? null);
-  const [cor, padrao] = (atual ?? "padrao|nenhum").split("|") as [string, string];
-  const escolher = (novaCor: string, novoPadrao: string) => {
-    const fundo = novaCor === "padrao" && novoPadrao === "nenhum" ? null : `${novaCor}|${novoPadrao}`;
-    salvar.mutate({ chatId: alcance === "conversa" ? chatId : null, fundo });
+  const aplicar = useMutation({
+    mutationFn: () => aplicarFundoEmTodos({ data: { chatId } }),
+    onMutate: async () => {
+      await qc.cancelQueries({ queryKey: CHAVE });
+      return mudarNaTela((base) => {
+        const deste = base.conversas[chatId];
+        const geral = deste === undefined ? base.geral : deste === base.padrao ? null : deste;
+        return { ...base, geral, conversas: {} };
+      });
+    },
+    onSuccess: () => setAviso({ tipo: "ok", texto: "Aplicado em todos os chats." }),
+    onError: (_e, _v, ctx) => {
+      qc.setQueryData(CHAVE, ctx?.antes);
+      setAviso({ tipo: "erro", texto: "Não foi possível aplicar em todos os chats." });
+    },
+    onSettled: () => void qc.invalidateQueries({ queryKey: CHAVE }),
+  });
+
+  const enviarImagem = async (escolhido: File | undefined) => {
+    if (!escolhido) return;
+    setAviso(null);
+    setEnviando(true);
+    try {
+      const imagem = await prepararImagemDeFundo(escolhido);
+      const r = await fetch(`/api/whatsapp/fundo?conversa=${encodeURIComponent(chatId)}`, { method: "POST", body: imagem, headers: { "Content-Type": imagem.type } });
+      const corpo = (await r.json().catch(() => ({}))) as { fundo?: string; erro?: string };
+      if (!r.ok || !corpo.fundo) throw new Error(corpo.erro ?? "Não foi possível usar esta imagem.");
+      const fundo = corpo.fundo;
+      mudarNaTela((base) => ({ ...base, conversas: { ...base.conversas, [chatId]: fundo } }));
+      void qc.invalidateQueries({ queryKey: CHAVE });
+    } catch (error) {
+      setAviso({ tipo: "erro", texto: error instanceof Error ? error.message : "Não foi possível usar esta imagem." });
+    } finally {
+      setEnviando(false);
+      if (arquivo.current) arquivo.current.value = "";
+    }
   };
+
+  const dados = q.data;
+  const padrao = dados?.padrao ?? "padrao|pontos";
+  const proprio = dados?.conversas[chatId] ?? null;
+  const atual = proprio ?? dados?.geral ?? padrao;
+  const lido = lerFundo(atual);
+  const lidoPadrao = lerFundo(padrao);
+  const desenhoPadrao: Desenho = lidoPadrao?.tipo === "desenho" ? lidoPadrao.desenho : "pontos";
+  const cor = lido?.tipo === "desenho" ? lido.cor : null;
+  const desenho = lido?.tipo === "desenho" ? lido.desenho : null;
+  const imagem = lido?.tipo === "imagem" ? atual : null;
+  const outras = Object.keys(dados?.conversas ?? {}).filter((id) => id !== chatId).length;
+  const escolher = (novaCor: string, novoDesenho: Desenho) => salvar.mutate(`${novaCor}|${novoDesenho}`);
+  const aplicarEmTodos = async () => {
+    if (outras > 0) {
+      const ok = await confirmar("Aplicar este fundo em todos os chats?", {
+        detalhe: outras === 1 ? "1 conversa tem fundo próprio e passa a usar este." : `${outras} conversas têm fundo próprio e passam a usar este.`,
+        confirmar: "Aplicar",
+      });
+      if (!ok) return;
+    }
+    aplicar.mutate();
+  };
+  const setores = dados?.setores ?? [];
+  const desenhoDaAmostra = (d: Desenho) => `${cor ?? "padrao"}|${d}`;
+
   return (
     <div ref={caixa} className="relative">
       <button
@@ -108,79 +201,88 @@ export function EscolherFundo({ chatId }: { chatId: string }) {
         <Palette size={18} aria-hidden />
       </button>
       {aberto && (
-        <div role="dialog" aria-label="Plano de fundo" className="absolute right-0 top-11 z-30 w-72 rounded-lg border border-linha bg-superficie p-3 shadow-xl">
-          <div role="radiogroup" aria-label="Onde vale" className="mb-3 grid grid-cols-2 rounded-md bg-superficie-2 p-0.5 text-sm">
-            {(["conversa", "geral"] as const).map((a) => (
-              <button
-                key={a}
-                type="button"
-                role="radio"
-                aria-checked={alcance === a}
-                onClick={() => setAlcance(a)}
-                className={`rounded px-2 py-1 ${alcance === a ? "bg-superficie font-medium shadow-sm" : "text-muted"}`}
-              >
-                {a === "conversa" ? "Esta conversa" : "Todas as conversas"}
-              </button>
-            ))}
-          </div>
+        <div role="dialog" aria-label="Plano de fundo" className="absolute right-0 top-11 z-30 max-h-[min(80vh,680px)] w-80 overflow-y-auto rounded-lg border border-linha bg-superficie p-3 shadow-xl">
+          <p className="mb-2 text-sm font-semibold">Fundo desta conversa</p>
           <p className="rotulo mb-1.5 text-muted">Cor</p>
           <div className="grid grid-cols-5 gap-2">
             {CORES_DE_FUNDO.map((c) => (
               <button
                 key={c}
                 type="button"
-                onClick={() => escolher(c, padrao)}
+                onClick={() => escolher(c, desenho ?? desenhoPadrao)}
                 aria-label={NOME_DA_COR[c]}
                 aria-pressed={cor === c}
                 title={NOME_DA_COR[c]}
                 className={`flex size-10 items-center justify-center rounded-full border ${cor === c ? "border-floresta ring-2 ring-floresta" : "border-linha"}`}
-                style={{ background: corCss(c) ?? "var(--superficie-2)" }}
+                style={{ background: corCss(c) ?? "var(--fundo)" }}
               >
                 {cor === c && <Check size={16} aria-hidden className="text-ink" />}
               </button>
             ))}
             <label
               title="Outra cor"
-              className={`relative flex size-10 cursor-pointer items-center justify-center overflow-hidden rounded-full border ${cor.startsWith("#") ? "border-floresta ring-2 ring-floresta" : "border-linha"}`}
-              style={{ background: cor.startsWith("#") ? cor : "conic-gradient(#f87171, #fbbf24, #34d399, #60a5fa, #a78bfa, #f87171)" }}
+              className={`relative flex size-10 cursor-pointer items-center justify-center overflow-hidden rounded-full border ${cor?.startsWith("#") ? "border-floresta ring-2 ring-floresta" : "border-linha"}`}
+              style={{ background: cor?.startsWith("#") ? cor : "conic-gradient(#f87171, #fbbf24, #34d399, #60a5fa, #a78bfa, #f87171)" }}
             >
               <span className="sr-only">Outra cor</span>
               <input
                 type="color"
-                value={cor.startsWith("#") ? cor : "#dcefe3"}
-                onChange={(e) => escolher(e.target.value.toLowerCase(), padrao)}
+                value={cor?.startsWith("#") ? cor : "#dcefe3"}
+                onChange={(e) => escolher(e.target.value.toLowerCase(), desenho ?? desenhoPadrao)}
                 className="absolute inset-0 cursor-pointer opacity-0"
               />
             </label>
           </div>
-          <p className="rotulo mb-1.5 mt-3 text-muted">Padrão</p>
-          <div className="grid grid-cols-4 gap-2">
-            {PADROES_DE_FUNDO.map((p) => (
-              <button
-                key={p}
-                type="button"
-                onClick={() => escolher(cor, p)}
-                aria-pressed={padrao === p}
-                className={`flex flex-col items-center gap-1 rounded-md border p-1 text-xs ${padrao === p ? "border-floresta ring-1 ring-floresta" : "border-linha"}`}
-              >
-                <span className="h-8 w-full rounded" style={{ backgroundColor: "var(--superficie-2)", ...estiloDoFundo(`${cor}|${p}`) }} aria-hidden />
-                {NOME_DO_PADRAO[p]}
-              </button>
+          {setores.length > 0 && (
+            <>
+              <p className="rotulo mb-1.5 mt-3 text-muted">Do seu setor</p>
+              <div className="grid grid-cols-2 gap-2">
+                {setores.map((d) => (
+                  <Amostra key={d} fundo={desenhoDaAmostra(d)} nome={NOME_DO_DESENHO[d]} escolhida={desenho === d} padrao={d === desenhoPadrao} aoEscolher={() => escolher(cor ?? "padrao", d)} />
+                ))}
+              </div>
+            </>
+          )}
+          <p className="rotulo mb-1.5 mt-3 text-muted">Desenhos</p>
+          <div className="grid grid-cols-3 gap-2">
+            {DESENHOS_LIVRES.map((d) => (
+              <Amostra key={d} fundo={desenhoDaAmostra(d)} nome={NOME_DO_DESENHO[d]} escolhida={desenho === d} padrao={d === desenhoPadrao} aoEscolher={() => escolher(cor ?? "padrao", d)} />
             ))}
           </div>
-          <div className="mt-3 flex justify-end gap-2 text-sm">
-            {alcance === "conversa" && proprio && (
-              <button type="button" onClick={() => salvar.mutate({ chatId, fundo: null })} className="rounded-md px-2 py-1 text-floresta-texto hover:bg-superficie-2">
-                Usar o fundo geral
-              </button>
-            )}
-            {alcance === "geral" && q.data?.geral && (
-              <button type="button" onClick={() => salvar.mutate({ chatId: null, fundo: null })} className="rounded-md px-2 py-1 text-floresta-texto hover:bg-superficie-2">
-                Voltar ao padrão
-              </button>
-            )}
+          <p className="rotulo mb-1.5 mt-3 text-muted">Imagem</p>
+          <div className="flex items-center gap-2">
+            {imagem && <span className={`h-12 w-16 shrink-0 rounded border border-floresta ring-1 ring-floresta ${CLASSE_DO_FUNDO}`} style={estiloDoFundo(imagem)} aria-label="Imagem atual" role="img" />}
+            <button
+              type="button"
+              onClick={() => arquivo.current?.click()}
+              disabled={enviando}
+              className="inline-flex items-center gap-1.5 rounded-md border border-linha px-2.5 py-1.5 text-sm hover:bg-superficie-2 disabled:opacity-50"
+            >
+              <ImagePlus size={16} aria-hidden /> {enviando ? "Enviando…" : imagem ? "Trocar imagem" : "Enviar imagem"}
+            </button>
+            <input ref={arquivo} type="file" accept="image/*" className="hidden" onChange={(e) => void enviarImagem(e.target.files?.[0])} />
           </div>
-          {salvar.isError && <p className="mt-1 text-xs text-vermelho">Não foi possível salvar o fundo.</p>}
+          <div className="mt-3 flex flex-wrap justify-end gap-2 border-t border-linha pt-3 text-sm">
+            {proprio && (
+              <button type="button" onClick={() => salvar.mutate(null)} className="rounded-md px-2 py-1 text-floresta-texto hover:bg-superficie-2">
+                Usar o fundo de todos os chats
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => void aplicarEmTodos()}
+              disabled={(!proprio && outras === 0) || aplicar.isPending}
+              title={!proprio && outras === 0 ? "Este fundo já vale em todos os chats." : undefined}
+              className="rounded-md bg-floresta px-2.5 py-1 font-medium text-white hover:opacity-90 disabled:opacity-40"
+            >
+              Aplicar em todos os chats
+            </button>
+          </div>
+          {aviso && (
+            <p role={aviso.tipo === "erro" ? "alert" : "status"} className={`mt-2 text-xs ${aviso.tipo === "erro" ? "text-vermelho" : "text-floresta-texto"}`}>
+              {aviso.texto}
+            </p>
+          )}
         </div>
       )}
     </div>
