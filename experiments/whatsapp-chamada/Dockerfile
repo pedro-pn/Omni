@@ -1,7 +1,10 @@
 FROM golang:1.27.3-alpine AS build
 WORKDIR /src
+RUN apk add --no-cache patch
 COPY go.mod go.sum ./
-RUN go mod download
+# Correções do Omni no motor de chamadas (go.mod: replace para .meowcaller).
+COPY meowcaller/ meowcaller/
+RUN sh meowcaller/aplicar.sh && go mod download
 COPY . .
 RUN CGO_ENABLED=0 go build -trimpath -o /out/chamada-poc . \
     && mkdir -p /out/data \

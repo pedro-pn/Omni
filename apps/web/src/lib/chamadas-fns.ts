@@ -9,6 +9,7 @@ import { personIdFromRequest } from "../server/session.ts";
 import { getGraph } from "../server/graph.ts";
 import { chamadasConfiguradas, controlarLinha, idTarefaDaChamada, servicoChamadas } from "../server/chamadas.ts";
 import { ErroParaTela } from "./erros.ts";
+import { juntarParaLigar } from "./ligar-busca.ts";
 import { exigirModulo } from "../server/modulos.ts";
 
 /** Resumo pela IA (0038): só o que quem já ouve a gravação vê (RLS de whatsapp_calls). */
@@ -91,6 +92,39 @@ export const painelChamadas = createServerFn({ method: "GET" }).handler(async ()
   });
 });
 export type PainelChamadas = Awaited<ReturnType<typeof painelChamadas>>;
+
+/**
+ * Contatos para a busca do campo de ligar (03/12/2026): a agenda do celular (0088) e as conversas
+ * com pessoa do número, só do banco (RLS: só os meus números). Regras em `lib/ligar-busca.ts`.
+ */
+export const contatosParaLigar = createServerFn({ method: "POST" })
+  .validator(z.object({ numberId: z.uuid() }))
+  .handler(async ({ data }) => {
+    const me = await pessoa();
+    return withPerson(getPool(), me, async (db) => {
+      const [numero] = await db
+        .select({ id: schema.whatsappNumbers.id })
+        .from(schema.whatsappNumbers)
+        .where(and(eq(schema.whatsappNumbers.id, data.numberId), eq(schema.whatsappNumbers.ownerPersonId, me), ne(schema.whatsappNumbers.status, "removido")));
+      if (!numero) throw new ErroParaTela("WhatsApp não encontrado.");
+      const agenda = await db
+        .select({ jid: schema.whatsappContacts.jid, lid: schema.whatsappContacts.lid, phone: schema.whatsappContacts.phone, savedName: schema.whatsappContacts.savedName })
+        .from(schema.whatsappContacts)
+        .where(eq(schema.whatsappContacts.numberId, numero.id));
+      const conversas = await db
+        .select({
+          jid: schema.whatsappChats.jid,
+          lid: schema.whatsappChats.lid,
+          telefone: schema.whatsappChats.phone,
+          nome: schema.whatsappChats.name,
+          nomeManual: schema.whatsappChats.nameManual,
+          em: schema.whatsappChats.lastMessageAt,
+        })
+        .from(schema.whatsappChats)
+        .where(and(eq(schema.whatsappChats.numberId, numero.id), eq(schema.whatsappChats.isGroup, false)));
+      return juntarParaLigar(agenda, conversas.map((c) => ({ ...c, em: c.em?.toISOString() ?? null })));
+    });
+  });
 export const acaoChamada = createServerFn({ method: "POST" })
   .validator(z.object({ numberId: z.uuid(), action: z.enum(["status", "connect", "disconnect", "ticket", "dial", "answer", "hangup", "reject", "record"]),
     peer: z.string().regex(/^[1-9][0-9]{9,14}$/).optional(), id: z.string().regex(/^[a-f0-9]{32}$/).optional(), record: z.boolean().optional(), notified: z.boolean().optional() }))

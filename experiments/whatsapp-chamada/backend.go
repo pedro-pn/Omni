@@ -185,7 +185,7 @@ func (b *realBackend) Dial(ctx context.Context, peer string) (voiceCall, error) 
 	if err != nil {
 		return nil, err
 	}
-	return &realCall{call: c, wa: wa}, nil
+	return &realCall{call: c, wa: wa, saida: true}, nil
 }
 
 func (b *realBackend) Close() {
@@ -206,6 +206,10 @@ func (b *realBackend) Close() {
 type realCall struct {
 	call *meowcaller.Call
 	wa   *whatsmeow.Client
+	// saida: ligação feita pelo Omni. O motor passa a "conectando" assim que o relay responde,
+	// com o contato ainda tocando; até ele atender (atendida), a tela mostra "Chamando…".
+	saida    bool
+	atendida atomic.Bool
 }
 
 func (c *realCall) ID() string { return c.call.ID() }
@@ -244,7 +248,11 @@ func (c *realCall) Bind(b *audioBridge, phase func(string), ended func()) {
 		case meowcaller.CallPhaseRinging:
 			phase("tocando")
 		case meowcaller.CallPhaseConnecting:
-			phase("conectando")
+			if c.saida && !c.atendida.Load() {
+				phase("tocando")
+			} else {
+				phase("conectando")
+			}
 		case meowcaller.CallPhaseActive:
 			phase("ativa")
 		case meowcaller.CallPhaseEnded:
@@ -252,6 +260,14 @@ func (c *realCall) Bind(b *audioBridge, phase func(string), ended func()) {
 		}
 	}
 	c.call.OnStateChange(update)
+	if c.saida {
+		c.call.OnPeerAccept(func() {
+			c.atendida.Store(true)
+			if st := c.call.State(); st != meowcaller.CallPhaseActive && st != meowcaller.CallPhaseEnded {
+				phase("conectando")
+			}
+		})
+	}
 	c.call.OnReady(func() { phase("ativa") })
 	c.call.Receive(b)
 	c.call.Play(b)

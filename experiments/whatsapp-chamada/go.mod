@@ -41,3 +41,6 @@ require (
 	modernc.org/mathutil v1.7.1 // indirect
 	modernc.org/memory v1.11.0 // indirect
 )
+
+// Correções do Omni no motor de chamadas: meowcaller/aplicar.sh gera .meowcaller/ (fora do git).
+replace github.com/purpshell/meowcaller => ./.meowcaller

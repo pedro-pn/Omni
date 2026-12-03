@@ -4,6 +4,7 @@ import { MessageCircle, Mic, MicOff, Pause, Phone, PhoneCall, PhoneIncoming, Pho
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { acaoChamada, painelChamadas, type PainelChamadas } from "../../lib/chamadas-fns.ts";
+import { CampoDeLigar } from "./CampoDeLigar.tsx";
 import { ItemDeLigacao } from "./ItemDeLigacao.tsx";
 import { saidaComEcoCancelado, type SaidaDeAudio } from "./saida-com-eco-cancelado.ts";
 import type { EstadoChamada } from "../../server/chamadas.ts";
@@ -112,7 +113,6 @@ export function Chamadas({
   const painel = useQuery({ queryKey: ["chamadas", personId, "painel"], queryFn: () => painelChamadas(), refetchInterval: 30_000 });
   const p = painel.data;
   const [numberId, setNumberId] = useState("");
-  const [peer, setPeer] = useState("");
   // Gravar vem marcado (decisão de 24/11/2026); a pessoa ainda confirma que avisa os participantes.
   const [gravar, setGravar] = useState(true);
   const [avisei, setAvisei] = useState(true);
@@ -121,7 +121,7 @@ export function Chamadas({
   const [erro, setErro] = useState("");
   const [audioPronto, setAudioPronto] = useState(false);
   const [mudo, setMudo] = useState(false);
-  const [escolhendo, setEscolhendo] = useState<{ peer: string } | null>(null);
+  const [escolhendo, setEscolhendo] = useState<{ peer: string; nome?: string | null } | null>(null);
   const [receber, setReceber] = useState(() => lerLocal(CHAVE_RECEBER) !== "nao");
   const [agora, setAgora] = useState(Date.now());
   const audio = useRef<Audio | null>(null);
@@ -309,7 +309,6 @@ export function Chamadas({
         return;
       }
       setNumberId(alvo);
-      setPeer(destino);
       if (p.podeGravar) setEscolhendo({ peer: destino });
       else void ligar(destino, false);
     };
@@ -526,7 +525,7 @@ export function Chamadas({
       {escolhendo && (
         <div role="dialog" aria-modal="true" aria-label="Ligar" className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={() => setEscolhendo(null)}>
           <div className="w-full max-w-sm space-y-3 rounded-xl bg-superficie p-5 shadow-2xl" onClick={(e) => e.stopPropagation()}>
-            <p className="font-semibold">Ligar para {nomeDoContato(p, numberId, escolhendo.peer)}</p>
+            <p className="font-semibold">Ligar para {escolhendo.nome ?? nomeDoContato(p, numberId, escolhendo.peer)}</p>
             <label className="flex items-start gap-2 text-sm">
               <input
                 type="checkbox"
@@ -615,39 +614,14 @@ export function Chamadas({
                     </label>
                   </div>
                   {estado?.mode === "simulado" && <p className="text-sm text-muted">Simulação: as ligações ficam neste computador e não chamam o WhatsApp.</p>}
-                  <form
-                    className="flex flex-wrap gap-2"
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      if (p.podeGravar) setEscolhendo({ peer });
-                      else void ligar(peer, false);
+                  <CampoDeLigar
+                    numberId={numberId}
+                    desabilitado={!p.configurado || !!chamada || acao.isPending}
+                    aoLigar={(telefone, nome) => {
+                      if (p.podeGravar) setEscolhendo({ peer: telefone, nome });
+                      else void ligar(telefone, false);
                     }}
-                  >
-                    <input
-                      className={`${campo} flex-1`}
-                      aria-label="Número para ligar"
-                      placeholder="Nome do contato ou DDI + DDD + número"
-                      list="omni-contatos-chamada"
-                      value={peer}
-                      onChange={(e) => {
-                        const v = e.target.value;
-                        const achado = Object.entries(p.contatos).find(([k, c]) => k.startsWith(`${numberId}:`) && c.nome === v);
-                        setPeer(achado ? achado[0].split(":")[1]! : v.replace(/\D/g, ""));
-                      }}
-                      pattern="[1-9][0-9]{9,14}"
-                      required
-                    />
-                    <datalist id="omni-contatos-chamada">
-                      {Object.entries(p.contatos)
-                        .filter(([k, c]) => k.startsWith(`${numberId}:`) && c.nome)
-                        .map(([k, c]) => (
-                          <option key={k} value={c.nome!} />
-                        ))}
-                    </datalist>
-                    <button type="submit" className={botaoVerde} disabled={!p.configurado || !!chamada || acao.isPending}>
-                      <Phone size={16} /> Ligar
-                    </button>
-                  </form>
+                  />
                   {!!estado?.allowed.length && <p className="text-xs text-muted">Neste teste, os destinos permitidos são: {estado.allowed.join(", ")}.</p>}
                   {chamada && !tocando && (
                     <div className="flex flex-wrap items-center gap-2 border-t border-linha pt-3" role="status">

@@ -1,0 +1,170 @@
+diff -ruN a/engine.go b/engine.go
+--- a/engine.go
++++ b/engine.go
+@@ -877,8 +877,9 @@
+ 		return
+ 	}
+ 	e.mu.Lock()
+-	var rekeyPeer func(string) error
++	var rekeyPeer, rekeyAccepted func(string) error
+ 	answeringPeer := ev.From.String()
++	acceptedPeer := ev.From.String()
+ 	if current := e.calls[ev.CallID]; current != nil {
+ 		if device, ok := inviteDeviceCapability(ev.From, ev.Data); ok {
+ 			current.invitePeerDevice = device
+@@ -887,6 +888,12 @@
+ 		if !ev.From.IsEmpty() {
+ 			current.from = ev.From
+ 			answeringPeer = preferQualifiedPeer(current.peerLID, ev.From)
++			// Omni: o aparelho do próprio aceite também ganha receptor. Sem o número do
++			// aparelho, é o celular principal, que pode ter atendido depois de o relay eleger
++			// o WhatsApp Web/Desktop do mesmo contato.
++			if acceptedPeer != answeringPeer {
++				rekeyAccepted = current.rekeyPeer
++			}
+ 		}
+ 		if answeringPeer != "" && answeringPeer != current.peerLID {
+ 			current.peerLID = answeringPeer
+@@ -894,6 +901,11 @@
+ 		}
+ 	}
+ 	e.mu.Unlock()
++	if rekeyAccepted != nil {
++		if err := rekeyAccepted(acceptedPeer); err != nil {
++			e.c.log.Warn().Err(err).Str("call_id", ev.CallID).Msg("failed to add media receiver for accepting device")
++		}
++	}
+ 	if rekeyPeer != nil {
+ 		if err := rekeyPeer(answeringPeer); err != nil {
+ 			e.c.log.Warn().Err(err).Str("call_id", ev.CallID).Str("peer_lid", answeringPeer).Msg("failed to rekey media to answering device")
+diff -ruN a/engine_lifecycle_test.go b/engine_lifecycle_test.go
+--- a/engine_lifecycle_test.go
++++ b/engine_lifecycle_test.go
+@@ -476,8 +476,9 @@
+ 		Data:          &waBinary.Node{Tag: "accept"},
+ 	})
+ 
+-	if len(rekeyed) != 1 || rekeyed[0] != companion.String() {
+-		t.Fatalf("rekeyed peers = %v, want only %q", rekeyed, companion.String())
++	// Omni: o aparelho do aceite (o celular, sem número de aparelho) também ganha receptor.
++	if len(rekeyed) != 2 || rekeyed[0] != companion.String() || rekeyed[1] != peerJID().String() {
++		t.Fatalf("rekeyed peers = %v, want %q then %q", rekeyed, companion.String(), peerJID().String())
+ 	}
+ 	eng.mu.Lock()
+ 	gotPeer := m.peerLID
+diff -ruN a/group_media_receive.go b/group_media_receive.go
+--- a/group_media_receive.go
++++ b/group_media_receive.go
+@@ -710,24 +710,37 @@
+ 		}
+ 		return fmt.Errorf("meowcaller: answering media peer is not active in group roster")
+ 	}
++	// Omni (experiments/whatsapp-chamada/meowcaller): na ligação individual o contato pode ter
++	// vários aparelhos tocando (celular e WhatsApp Web/Desktop). O relay elege um, o aceite vem
++	// de outro, e trocar o único receptor pelo último indicado deixava o áudio de quem atendeu
++	// sem autenticar: a ligação ficava em "Conectando". Cada aparelho indicado ganha o próprio
++	// receptor, sem tirar os anteriores; só quem atendeu manda áudio.
++	if _, ok := r.byDeviceID[participantID]; ok {
++		r.fallbackID = participantID
++		return nil
++	}
++	if len(r.byDeviceID) >= maxDirectPeerDevices {
++		return fmt.Errorf("meowcaller: too many answering media peer devices")
++	}
+ 	receiver, err := r.newReceiver(peerJID.ToNonAD(), peerJID, 0, false)
+ 	if err != nil {
+ 		return err
+ 	}
+-	r.byDeviceID = map[string]*participantAudioReceiver{participantID: receiver}
+-	r.bySSRC = map[uint32]*participantAudioReceiver{receiver.ssrc: receiver}
+-	r.byVideoSSRC = map[uint32]*participantAudioReceiver{receiver.videoSSRC: receiver}
+-	r.byAppDataSSRC = map[uint32]*participantAudioReceiver{receiver.appDataSSRC: receiver}
+-	r.bySRTCPSSRC = make(map[uint32]*participantAudioReceiver, len(receiver.streamSSRCs))
++	r.byDeviceID[participantID] = receiver
++	r.bySSRC[receiver.ssrc] = receiver
++	r.byVideoSSRC[receiver.videoSSRC] = receiver
++	r.byAppDataSSRC[receiver.appDataSSRC] = receiver
+ 	for _, streamSSRC := range receiver.streamSSRCs {
+ 		r.bySRTCPSSRC[streamSSRC] = receiver
+ 	}
+-	r.byPID = make(map[uint32]*participantAudioReceiver)
+ 	r.fallbackID = participantID
+ 	r.rosterGeneration++
+ 	return nil
+ }
+ 
++// maxDirectPeerDevices limita os receptores de uma ligação individual (aparelhos do contato).
++const maxDirectPeerDevices = 8
++
+ func (r *participantReceiveRegistry) UnprotectVideo(packet []byte) (unprotectedParticipantMedia, bool) {
+ 	// Source of truth: https://github.com/purpshell/meowcaller/blob/cbe1446dabb5842362b1a4362d4100ec15d8254f/datasheets/group-media-key-epoch.md#L104-L136
+ 	header, ok := rtp.ParseRtpHeader(packet)
+diff -ruN a/group_media_receive_test.go b/group_media_receive_test.go
+--- a/group_media_receive_test.go
++++ b/group_media_receive_test.go
+@@ -555,9 +555,10 @@
+ 	if _, _, ok := registry.UnprotectSRTCP(answeringSSRC, answeringPacket); !ok {
+ 		t.Fatal("answering device SRTCP did not authenticate through fallback registry")
+ 	}
++	// Omni: o aparelho oferecido continua com receptor (o celular pode ser quem atendeu).
+ 	offeredSSRC, offeredPacket := protect(offeredPeer)
+-	if _, _, ok := registry.UnprotectSRTCP(offeredSSRC, offeredPacket); ok {
+-		t.Fatal("superseded offered device SRTCP remained active")
++	if _, _, ok := registry.UnprotectSRTCP(offeredSSRC, offeredPacket); !ok {
++		t.Fatal("offered device SRTCP lost its receiver after the rekey")
+ 	}
+ 	for _, tc := range []struct {
+ 		name        string
+@@ -583,8 +584,8 @@
+ 		offeredPacket, _ := protectParticipantRTP(
+ 			t, callKey, self, offeredPeer, tc.slot, tc.payloadType, []byte{4, 5, 6},
+ 		)
+-		if _, ok := tc.unprotect(offeredPacket); ok {
+-			t.Fatalf("superseded offered device %s remained active", tc.name)
++		if media, ok := tc.unprotect(offeredPacket); !ok || media.DeviceJID != offeredPeer {
++			t.Fatalf("offered device %s = %+v authenticated %t", tc.name, media, ok)
+ 		}
+ 	}
+ }
+@@ -1427,3 +1428,41 @@
+ 		t.Fatal("departed participant produced audio after pruning completed")
+ 	}
+ }
++
++// Omni: o relay elege o WhatsApp Web/Desktop do contato e quem atende é o celular principal.
++func TestOmniDirectRegistryKeepsEveryRingingDevice(t *testing.T) {
++	callKey := iota32()
++	self := mediaTestJID("111111111111111", 14)
++	phone := mediaTestJID("222222222222222", 0)
++	desktop := mediaTestJID("222222222222222", 23)
++	web := mediaTestJID("222222222222222", 31)
++	registry, err := newParticipantReceiveRegistry("CID", callKey, self.String(), phone.String(), nil)
++	if err != nil {
++		t.Fatalf("new registry: %v", err)
++	}
++	for _, peer := range []types.JID{desktop, web, desktop, phone} {
++		if err = registry.RekeyFallback(peer.String()); err != nil {
++			t.Fatalf("rekey %s: %v", peer, err)
++		}
++	}
++	if got := registry.ActiveParticipantIDs(); len(got) != 3 {
++		t.Fatalf("active participants = %v, want the 3 ringing devices once each", got)
++	}
++	for _, peer := range []types.JID{phone, desktop, web} {
++		packet, _ := protectParticipantRTP(t, callKey, self, peer, rtp.AppDataSlotWord, rtp.RtpPayloadTypeAppData, []byte{1, 2, 3})
++		if media, ok := registry.UnprotectAppData(packet); !ok || media.DeviceJID != peer {
++			t.Fatalf("device %s = %+v authenticated %t", peer, media, ok)
++		}
++	}
++	other := mediaTestJID("333333333333333", 0)
++	packet, _ := protectParticipantRTP(t, callKey, self, other, rtp.AppDataSlotWord, rtp.RtpPayloadTypeAppData, []byte{1, 2, 3})
++	if _, ok := registry.UnprotectAppData(packet); ok {
++		t.Fatal("a device never named by the call authenticated")
++	}
++	for device := uint16(40); device < 60; device++ {
++		_ = registry.RekeyFallback(mediaTestJID("222222222222222", device).String())
++	}
++	if got := len(registry.ActiveParticipantIDs()); got != maxDirectPeerDevices {
++		t.Fatalf("active participants = %d, want the cap %d", got, maxDirectPeerDevices)
++	}
++}

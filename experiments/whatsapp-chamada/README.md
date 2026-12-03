@@ -99,8 +99,11 @@ Roteiro de homologação: [docs/integracoes/whatsapp-chamada-poc.md](../../docs/
 
 O motor é [meowcaller](https://github.com/purpshell/meowcaller), licença MIT, fixado no commit `c48c3e2a243c672c942cbf0c941d14161720d540`. Essa versão utiliza `github.com/polymorfa/hypermeow` (derivado de whatsmeow); as versões e hashes estão em `go.mod`/`go.sum`. O adaptador compila sem bibliotecas nativas de áudio ou microfone no servidor. Não usa o submódulo `audio/malgo` dos exemplos upstream.
 
+**Correções do Omni no motor** (03/12/2026): `meowcaller/*.patch`, aplicados sobre essa versão por `sh meowcaller/aplicar.sh`, que copia o módulo para `.meowcaller/` (fora do git). O `go.mod` aponta para lá (`replace`), então rode o script antes de `go build`/`go test` (o Dockerfile, o CI, o `run.sh` e o `npm run chamada:test` já rodam); sem ele, o build falha em vez de sair sem a correção. Hoje: `aparelhos.patch` (ligação individual com vários aparelhos do contato tocando: cada aparelho indicado ganha o próprio receptor de áudio; ver `docs/integracoes/chamadas-omni.md`). Ao trocar a versão do meowcaller, confira se o patch ainda se aplica e se a correção já veio da origem.
+
 ```sh
 cd experiments/whatsapp-chamada
+sh meowcaller/aplicar.sh
 go test -race ./...
 go vet ./...
 node --test audio-worklet.test.mjs
