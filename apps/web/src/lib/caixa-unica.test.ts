@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { acharContato, juntarContatos, ordemDaCaixa, sugestoesPorNome } from "./caixa-unica.ts";
+import { acharContato, contatoNaoLido, juntarContatos, ordemDaCaixa, sugestoesPorNome } from "./caixa-unica.ts";
 import type { ConversaResumo } from "./conversas-fns.ts";
 import type { ContatoDaAgenda, Correspondente } from "./unica-fns.ts";
 
@@ -116,5 +116,18 @@ describe("caixa única: fixadas no topo", () => {
   });
   it("na busca, só pela hora", () => {
     expect(ordemDaCaixa(linhas, false).map((l) => l.id)).toEqual(["c", "a", "b", "d"]);
+  });
+});
+
+describe("caixa única: não lidas", () => {
+  const base = conversa("x1", "Fulano", "5547900000001", "2026-12-03T10:00:00Z");
+  it("conversa com mensagens novas ou marcada, ou e-mails não lidos", () => {
+    expect(contatoNaoLido({ conversa: { ...base, naoLidas: 2, podeResponder: true }, emailsNaoLidos: 0 })).toBe(true);
+    expect(contatoNaoLido({ conversa: { ...base, naoLidas: 0, marcadaNaoLida: true, podeResponder: true }, emailsNaoLidos: 0 })).toBe(true);
+    expect(contatoNaoLido({ conversa: null, emailsNaoLidos: 1 })).toBe(true);
+    expect(contatoNaoLido({ conversa: { ...base, naoLidas: 0, marcadaNaoLida: false, podeResponder: true }, emailsNaoLidos: 0 })).toBe(false);
+  });
+  it("a conversa de outro número (sem responder) não conta", () => {
+    expect(contatoNaoLido({ conversa: { ...base, naoLidas: 3, podeResponder: false }, emailsNaoLidos: 0 })).toBe(false);
   });
 });

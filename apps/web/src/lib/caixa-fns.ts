@@ -85,12 +85,12 @@ export const minhaCaixa = createServerFn({ method: "GET" }).handler(async (): Pr
 });
 
 export const listarMinhaCaixa = createServerFn({ method: "GET" })
-  .validator(z.object({ pastaId: ID_GRAPH, inicio: z.number().int().min(0).max(5000).default(0), busca: z.string().trim().max(120).optional() }))
+  .validator(z.object({ pastaId: ID_GRAPH, inicio: z.number().int().min(0).max(5000).default(0), busca: z.string().trim().max(120).optional(), naoLidas: z.boolean().optional() }))
   .handler(async ({ data }): Promise<{ mensagens: ResumoDeEmail[]; haMais: boolean }> => {
     const { graph, caixa } = await minhaCaixaEGraph();
     if (!graph || !caixa) throw new ErroParaTela("Sua caixa de e-mail ainda não está conectada ao Omni.");
     try {
-      return await graph.mensagensDaPasta(caixa, data.pastaId, { inicio: data.inicio, ...(data.busca ? { busca: data.busca } : {}) });
+      return await graph.mensagensDaPasta(caixa, data.pastaId, { inicio: data.inicio, ...(data.busca ? { busca: data.busca } : {}), ...(data.naoLidas ? { naoLidas: true } : {}) });
     } catch (error) {
       erroDoGraph(error);
     }

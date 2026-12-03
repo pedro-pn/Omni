@@ -1,6 +1,6 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, ExternalLink, Inbox, Mail, MailOpen, Paperclip, PenSquare, Reply, ReplyAll, Target, Trash2, TriangleAlert, X } from "lucide-react";
-import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 
 import { abrirDaMinhaCaixa, enviarDaMinhaCaixa, excluirDaMinhaCaixa, listarMinhaCaixa, marcarLidoNaMinhaCaixa, minhaCaixa } from "../../lib/caixa-fns.ts";
 import type { ResumoDeEmail } from "@omni/integrations/graph";
@@ -8,6 +8,7 @@ import { TentarDeNovo } from "../comum/TentarDeNovo.tsx";
 import { acaoLida, BotaoLida, useDeslizarLados, useMenuDeContexto } from "../comum/MarcarLida.tsx";
 import { CorpoEmail, Escrever, type Rascunho } from "../missions/EmailsMissao.tsx";
 import { Carregando } from "../comum/Carregando.tsx";
+import { FiltroNaoLidas, useSoNaoLidas } from "../comum/FiltroNaoLidas.tsx";
 import { confirmar } from "../comum/Confirmacao.tsx";
 
 /**
@@ -232,15 +233,23 @@ export function EmailsLista({
   }, [busca]);
   const pastas = caixa.data?.pastas ?? [];
   const pasta = pastas.find((p) => p.id === pastaId) ?? pastas.find((p) => p.sistema === "inbox") ?? pastas[0];
+  // Só não lidas (filtro no Exchange): o e-mail aberto fica na lista até abrir outro, como no WhatsApp.
+  const [soNaoLidas, setSoNaoLidas] = useSoNaoLidas("emails");
+  const [aberto, setAberto] = useState<ResumoDeEmail | null>(null);
   const lista = useInfiniteQuery({
-    queryKey: ["caixa", "mensagens", pasta?.id ?? null, termo],
-    queryFn: ({ pageParam }) => listarMinhaCaixa({ data: { pastaId: pasta!.id, inicio: pageParam, ...(termo ? { busca: termo } : {}) } }),
+    queryKey: ["caixa", "mensagens", pasta?.id ?? null, termo, soNaoLidas],
+    queryFn: ({ pageParam }) => listarMinhaCaixa({ data: { pastaId: pasta!.id, inicio: pageParam, ...(termo ? { busca: termo } : {}), ...(soNaoLidas ? { naoLidas: true } : {}) } }),
     initialPageParam: 0,
     getNextPageParam: (ultima, todas) => (ultima.haMais ? todas.length * 50 : undefined),
     enabled: Boolean(pasta),
     refetchInterval: termo ? false : 60_000,
     staleTime: 30_000,
   });
+  const mensagens = useMemo(() => {
+    const l = lista.data?.pages.flatMap((p) => p.mensagens) ?? [];
+    if (!soNaoLidas || !selecionado || aberto?.id !== selecionado || l.some((m) => m.id === selecionado)) return l;
+    return [...l, aberto].sort((a, b) => (b.em ?? "").localeCompare(a.em ?? ""));
+  }, [lista.data, soNaoLidas, selecionado, aberto]);
 
   if (caixa.isPending) return <p className="px-6 py-10 text-center text-muted">Abrindo a sua caixa…</p>;
   if (caixa.isError) return <p className="px-6 py-10 text-center text-vermelho">{erroDe(caixa.error)}</p>;
@@ -260,7 +269,6 @@ export function EmailsLista({
         <TentarDeNovo tentar={() => caixa.refetch()} tentando={caixa.isFetching} falhou={Boolean(caixa.data.erro)} />
       </div>
     );
-  const mensagens = lista.data?.pages.flatMap((p) => p.mensagens) ?? [];
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex items-center gap-2 border-b border-linha px-4 pb-2">
@@ -283,6 +291,7 @@ export function EmailsLista({
           <PenSquare size={15} aria-hidden /> Novo
         </button>
       </div>
+      <FiltroNaoLidas so={soNaoLidas} onMudar={setSoNaoLidas} rotulo="Filtrar os e-mails" />
       {termo && <p className="px-4 pt-2 text-xs text-muted">Resultados em "{pasta?.nome}" para "{termo}".</p>}
       {lista.isPending && <Carregando className="px-6 py-10" />}
       {lista.isError && (
@@ -294,7 +303,7 @@ export function EmailsLista({
       {lista.isSuccess && !mensagens.length && (
         <div className="flex flex-col items-center gap-2 px-6 py-10 text-center text-muted">
           <Inbox size={28} strokeWidth={1.6} aria-hidden />
-          <p>{termo ? "Nada encontrado nesta pasta." : "Nenhum e-mail nesta pasta."}</p>
+          <p>{termo ? "Nada encontrado nesta pasta." : soNaoLidas ? "Nenhum e-mail não lido nesta pasta." : "Nenhum e-mail nesta pasta."}</p>
         </div>
       )}
       <ul className="min-h-0 flex-1 overflow-y-auto">
@@ -306,7 +315,10 @@ export function EmailsLista({
               m={m}
               selecionado={m.id === selecionado}
               lixeira={pasta?.sistema === "deleteditems"}
-              onSelecionar={(id) => onSelecionar(id, { lixeira: pasta?.sistema === "deleteditems" })}
+              onSelecionar={(id) => {
+                setAberto(m);
+                onSelecionar(id, { lixeira: pasta?.sistema === "deleteditems" });
+              }}
             >
               {(lida) => (
                 <>

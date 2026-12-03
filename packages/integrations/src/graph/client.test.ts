@@ -318,6 +318,13 @@ describe("cliente do Graph", () => {
     expect(b).toMatchObject({ mensagens: [{ id: "M9", assunto: "Proposta 4711" }], haMais: false });
     const buscaUrl = chamadas.find((c) => c.url.includes("search"))!.url;
     expect(decodeURIComponent(buscaUrl)).toContain('$search="proposta  4711"');
+    // Só não lidas: a data ordenada vem antes no filtro (senão o Graph recusa); na pesquisa, filtra aqui.
+    await g.mensagensDaPasta(CX, "AAMkPastaIN01", { naoLidas: true });
+    const filtroUrl = decodeURIComponent(chamadas.at(-1)!.url);
+    expect(filtroUrl).toContain("$filter=receivedDateTime ge 1900-01-01T00:00:00Z and isRead eq false");
+    expect(filtroUrl).toContain("$orderby=receivedDateTime desc");
+    expect((await g.mensagensDaPasta(CX, "AAMkPastaIN01", { busca: "proposta", naoLidas: true })).mensagens).toEqual([]);
+    expect(decodeURIComponent(chamadas.at(-1)!.url)).not.toContain("$filter");
     await expect(g.mensagensDaPasta(CX, "../users/outro")).rejects.toThrow(GraphError);
   });
 });
