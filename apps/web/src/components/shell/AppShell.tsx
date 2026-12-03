@@ -281,9 +281,10 @@ export function AppShell({ me }: { me: Me }) {
     if (acao === "perfil") return window.location.assign("/conta/whatsapp#perfil");
     if (acao === "pesquisar") return campoBusca.current?.focus();
     if (acao === "nova-conversa" || acao === "novo-grupo") {
-      // A barra do WhatsApp (que abre o diálogo) só existe na lista das conversas.
-      if (view !== "conversas") setView("conversas");
-      setTimeout(() => avisarAtalho(acao), view === "conversas" ? 0 : 300);
+      // A barra do WhatsApp (que abre o diálogo) existe na lista das conversas e em Tudo.
+      const naBarra = view === "conversas" || view === "tudo";
+      if (!naBarra) setView("conversas");
+      setTimeout(() => avisarAtalho(acao), naBarra ? 0 : 300);
       return;
     }
     if (acao === "proxima" || acao === "anterior") {
@@ -389,9 +390,12 @@ export function AppShell({ me }: { me: Me }) {
   const missoesComNovidade: MissaoNaCaixa[] = naTudo
     ? (missoesTudo.data ?? []).flatMap((missao) => {
         const n = novidades.data?.find((x) => x.missionId === missao.id);
-        const g = gruposDasMissoes.get(missao.id);
+        const conversa = gruposDasMissoes.get(missao.id);
+        // Grupo arquivado (botão direito, como nas conversas): sai de Tudo até chegar mensagem nova;
+        // a missão fica se o Interno/Gerencial tiver novidade.
+        const g = conversa && !conversa.concluida ? conversa : undefined;
         const grupoEm = g ? horaComRascunho(g.ultimaEm, horasDosRascunhos[g.id]) || null : null;
-        if (!n && !grupoEm) return missaoNaCaixa?.missao.id === missao.id ? [{ ...missaoNaCaixa, missao, dePessoas: 0, daIa: 0 }] : [];
+        if (!n && !grupoEm) return missaoNaCaixa?.missao.id === missao.id ? [{ ...missaoNaCaixa, missao, conversa, dePessoas: 0, daIa: 0 }] : [];
         const naoLidasGrupo = g ? (g.naoLidas > 0 ? g.naoLidas : g.marcadaNaoLida ? 1 : 0) : 0;
         const grupoMaisNovo = Boolean(grupoEm) && (!n?.ultimaDePessoaEm || grupoEm! > n.ultimaDePessoaEm);
         return [
@@ -401,7 +405,8 @@ export function AppShell({ me }: { me: Me }) {
             daIa: n?.daIa ?? 0,
             ultimaEm: grupoMaisNovo ? grupoEm : (n?.ultimaDePessoaEm ?? null),
             previa: grupoMaisNovo ? g!.previa : (n?.previa ?? null),
-            grupo: Boolean(g),
+            grupo: Boolean(conversa),
+            conversa,
             aba: grupoMaisNovo || !n ? "" : "interno",
           },
         ];
@@ -420,12 +425,22 @@ export function AppShell({ me }: { me: Me }) {
   };
   // Tocar numa missão em "Tudo" abre a missão ali mesmo: o filtro continua em Tudo.
   const abrirMissaoNaCaixa = (id: string, aba: string) => {
-    const item = missoesComNovidade.find((m) => m.missao.id === id);
+    // Fora da lista (grupo arquivado, aberto pela favorita): abre do mesmo jeito.
+    const fora = missoesTudo.data?.find((m) => m.id === id);
+    const item = missoesComNovidade.find((m) => m.missao.id === id) ?? (fora ? { missao: fora, dePessoas: 0, daIa: 0, ultimaEm: null, previa: null, grupo: true, conversa: gruposDasMissoes.get(id), aba } : null);
     if (!item) return;
     setCentroEmail(null);
     setContatoUnico(null);
     setAbaMissao(aba);
     setMissaoNaCaixa(item);
+  };
+  // Em Tudo, abrir uma conversa pelo id (nova conversa, novo grupo, mensagem favorita): o grupo de
+  // uma missão abre a missão ali mesmo; o resto, o contato (a chave "w:" acha a conversa, também
+  // quando ela ainda vai chegar na lista).
+  const abrirConversaNaCaixa = (chatId: string) => {
+    const m = comMissoes ? conversas.data?.find((c) => c.id === chatId)?.missoes.find((x) => missoesTudo.data?.some((y) => y.id === x.id)) : undefined;
+    if (m) return abrirMissaoNaCaixa(m.id, "whatsapp");
+    selecionarContato(`w:${chatId}`);
   };
   // O grupo de uma missão aberto de fora (aviso, link, ligação) por quem não está nas Conversas: abre
   // a missão, no grupo. Nas Conversas (clicar na lista, arquivar e abrir a próxima, atalhos, a lista se
@@ -679,6 +694,9 @@ export function AppShell({ me }: { me: Me }) {
             onAbrirMissao={abrirMissaoNaCaixa}
             tarefas={tarefas.data ? { minhas: tarefas.data.minhas, atrasadas: tarefas.data.atrasadas } : null}
             onAbrirTarefas={() => trocarView("tarefas")}
+            comWhatsApp={liberado("whatsapp")}
+            conversas={conversas.data ?? []}
+            onAbrirConversa={abrirConversaNaCaixa}
           />
         ) : view === "emails" && !semAcesso ? (
           <EmailsLista
