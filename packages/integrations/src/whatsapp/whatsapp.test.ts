@@ -432,6 +432,15 @@ describe("histórico e mídia", () => {
     // Sem sinal de quem pediu, a falha de rede continua "fora do ar".
     const fora = new EvolutionClient({ url: "http://evolution:8080/", chave: CHAVE, fetch: (() => Promise.reject(new TypeError("fetch failed"))) as typeof fetch });
     await expect(fora.midia("omni-abc123", "3EB0ABCDEF")).rejects.toMatchObject({ status: 503, code: "indisponivel" });
+    // Sem resposta no prazo: 504, para a rota não confundir o pedido preso com a Evolution reiniciando.
+    const presa = new EvolutionClient({
+      url: "http://evolution:8080/",
+      chave: CHAVE,
+      timeoutMs: 20,
+      fetch: ((_url: string, init?: RequestInit) =>
+        new Promise((_resolve, reject) => init?.signal?.addEventListener("abort", () => reject(init.signal!.reason)))) as typeof fetch,
+    });
+    await expect(presa.estado("omni-abc123")).rejects.toMatchObject({ status: 504, code: "indisponivel" });
   });
 
   it("mensagem de voz: convertida pela Evolution (encoding), destino e tamanho conferidos", async () => {

@@ -1037,6 +1037,8 @@ export const whatsappCalls = pgTable("whatsapp_calls", {
   state: text("state").notNull(),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull(),
   startedAt: timestamp("started_at", { withTimezone: true }), endedAt: timestamp("ended_at", { withTimezone: true }),
+  // 0114: motivo do fim que o serviço de voz manda (tempo_sem_resposta, encerrada_pelo_whatsapp, falha_ao_ligar…).
+  endReason: text("end_reason"),
   recording: boolean("recording").notNull().default(false), audio: boolean("audio").notNull().default(false),
   recordingError: boolean("recording_error").notNull().default(false),
   expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(), deletedAt: timestamp("deleted_at", { withTimezone: true }),

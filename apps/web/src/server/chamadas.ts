@@ -31,8 +31,19 @@ export async function controlarLinha(personId: string, numberId: string, input: 
   const identity = await identidadeDaLinha(personId, numberId);
   if (input.record && (!identity.canRecord || !input.notified)) throw new ErroParaTela("Para gravar, é preciso ter permissão e confirmar o aviso aos participantes.");
   const response = await servicoChamadas("/internal/control", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...identity, ...input }) });
-  if (!response.ok) throw new ErroParaTela("Não foi possível concluir. Confira a conexão, o microfone e o destino permitido para o teste.");
+  if (!response.ok) throw new ErroParaTela(mensagemDaRecusa(response.status, await response.json().catch(() => null)));
   return response.json() as Promise<EstadoChamada>;
+}
+/**
+ * Recusa do serviço de voz para a tela: o motivo que ele mandou ("Conecte a linha antes de ligar.",
+ * "Ative o microfone antes de ligar."…; só recusas conhecidas, `erroDaTela` em native.go) em 4xx; o
+ * resto com a mensagem genérica (04/12/2026: antes, toda recusa virava a genérica e não dava para saber
+ * por que a ligação não saiu).
+ */
+export function mensagemDaRecusa(status: number, corpo: unknown): string {
+  const motivo = corpo && typeof corpo === "object" && "error" in corpo ? (corpo as { error: unknown }).error : null;
+  if (status >= 400 && status < 500 && typeof motivo === "string" && motivo.trim() && motivo.length <= 200) return motivo.trim();
+  return "Não foi possível concluir. Confira a conexão, o microfone e o destino permitido para o teste.";
 }
 export type EstadoChamada = {
   mode: string;
