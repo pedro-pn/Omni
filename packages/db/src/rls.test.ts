@@ -23,6 +23,7 @@ import {
   whatsappFigurinhas,
   whatsappFundoImagens,
   whatsappFundos,
+  novidadesVistas,
 } from "./schema.ts";
 import { login, logout, resolveSession } from "./sessions.ts";
 
@@ -606,6 +607,23 @@ describe.skipIf(!available)("RLS e sessões", () => {
       expect(apagadasPorOutro).toHaveLength(0);
       expect(await withPerson(app, commonId, (db) => db.select({ id: whatsappFigurinhas.id }).from(whatsappFigurinhas).where(eq(whatsappFigurinhas.id, minha!.id)))).toHaveLength(1);
       await withPerson(app, commonId, (db) => db.delete(whatsappFigurinhas).where(eq(whatsappFigurinhas.id, minha!.id)));
+    });
+  });
+
+  describe("avisos de novidade vistos (0115)", () => {
+    it("cada pessoa grava e lê só as dela; não apaga nem troca", async () => {
+      const novidade = `teste-${randomUUID().slice(0, 8)}`;
+      const minhas = (pessoa: string) =>
+        withPerson(app, pessoa, (db) => db.select({ n: novidadesVistas.novidade }).from(novidadesVistas).where(eq(novidadesVistas.novidade, novidade)));
+      await withPerson(app, commonId, (db) => db.insert(novidadesVistas).values({ personId: commonId, novidade }).onConflictDoNothing());
+      // Ver de novo não duplica nem dá erro.
+      await withPerson(app, commonId, (db) => db.insert(novidadesVistas).values({ personId: commonId, novidade }).onConflictDoNothing());
+      expect(await minhas(commonId)).toHaveLength(1);
+      expect(await minhas(adminId)).toHaveLength(0);
+      await expectDbError(withPerson(app, adminId, (db) => db.insert(novidadesVistas).values({ personId: commonId, novidade: `${novidade}-x` })), /row-level security/);
+      await expectDbError(withPerson(app, commonId, (db) => db.delete(novidadesVistas).where(eq(novidadesVistas.novidade, novidade))), /permission denied/);
+      await expectDbError(withPerson(app, commonId, (db) => db.insert(novidadesVistas).values({ personId: commonId, novidade: "Não Vale!" })), /novidades_vistas_novidade_check/);
+      await owner.query("DELETE FROM novidades_vistas WHERE novidade = $1", [novidade]);
     });
   });
 

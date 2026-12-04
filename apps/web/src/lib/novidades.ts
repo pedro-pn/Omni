@@ -1,0 +1,51 @@
+import type { Modulo } from "@omni/core";
+
+/**
+ * Avisos de novidade (04/12/2026): quando o Omni ganha uma função que vale mostrar, o aviso aparece
+ * ao abrir o Omni uma vez por conta, não por aparelho (0115, `novidades_vistas`), e só até `ate`:
+ * quem não abriu o Omni no prazo não vê depois. Conta como visto assim que aparece. Novidade nova
+ * entra no começo da lista, com a imagem em public/novidades/ (sem dado real: o repositório é público).
+ */
+export type Novidade = {
+  /** Letras minúsculas, números e hífen (CHECK no banco). */
+  id: string;
+  titulo: string;
+  texto: string;
+  imagem: { src: string; largura: number; altura: number; alt: string };
+  /** Até quando aparece (exclusivo, ISO com fuso). */
+  ate: string;
+  /** Só para quem tem o módulo liberado. */
+  modulo?: Modulo;
+  /** Só no computador (função de mouse): no celular não aparece nem conta como vista. */
+  soComputador?: boolean;
+};
+
+export const NOVIDADES: Novidade[] = [
+  {
+    id: "arrastar-para-conversa",
+    titulo: "Arraste arquivos para cima de uma conversa",
+    texto: "Solte uma foto ou um documento sobre uma conversa da lista: ela abre já com a prévia do envio. Escreva a legenda, edite a foto se quiser e envie.",
+    imagem: {
+      src: "/novidades/arrastar-para-conversa.gif",
+      largura: 720,
+      altura: 476,
+      alt: "Um arquivo é arrastado para cima de uma conversa na lista; a conversa abre com a prévia do envio, a legenda é escrita e a foto é enviada.",
+    },
+    // De 04/12 a 08/12/2026: até a meia-noite de 09/12 em Brasília.
+    ate: "2026-12-09T00:00:00-03:00",
+    modulo: "whatsapp",
+    soComputador: true,
+  },
+];
+
+/** A novidade a mostrar agora: a primeira no prazo, com o módulo liberado e que a pessoa ainda não viu. */
+export function novidadeParaMostrar(p: { vistas: Iterable<string>; modulos: readonly Modulo[]; agora: Date; novidades?: readonly Novidade[] }): Novidade | null {
+  const vistas = new Set(p.vistas);
+  return (
+    (p.novidades ?? NOVIDADES).find(
+      (n) => !vistas.has(n.id) && p.agora.getTime() < Date.parse(n.ate) && (!n.modulo || p.modulos.includes(n.modulo)),
+    ) ?? null
+  );
+}
+
+export const novidadeExiste = (id: string) => NOVIDADES.some((n) => n.id === id);

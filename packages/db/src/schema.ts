@@ -1829,3 +1829,18 @@ export const whatsappFundoImagens = pgTable(
   },
   (t) => [unique().on(t.id, t.personId)],
 );
+
+// ---------------------------------------------------------------- 0115: avisos de novidade vistos
+
+/** Qual aviso de novidade cada pessoa já viu (aparece uma vez por conta). Só a pessoa lê e grava. */
+export const novidadesVistas = pgTable(
+  "novidades_vistas",
+  {
+    personId: uuid("person_id")
+      .notNull()
+      .references(() => people.id, { onDelete: "cascade" }),
+    novidade: text("novidade").notNull(),
+    vistaEm: timestamp("vista_em", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.personId, t.novidade] })],
+);

@@ -36,6 +36,7 @@ import { avisarAtalho, ordemDaLista, ouvirAtalho } from "../../lib/whatsapp-tela
 import { iconeComBarraAntiga } from "../../lib/tela-iphone.ts";
 import { etapaResumo, tituloMissao, type Modulo } from "@omni/core";
 import { Carregando } from "../comum/Carregando.tsx";
+import { AvisoDeNovidade } from "../comum/AvisoDeNovidade.tsx";
 
 /**
  * Casca da tela única (protótipo: trilho 64px | lista 340px | conversa | painel 370px).
@@ -846,6 +847,7 @@ export function AppShell({ me }: { me: Me }) {
       )}
 
       {(view === "conversas" || view === "tudo") && <AvisoConversas />}
+      {!semAcesso && <AvisoDeNovidade />}
       {notificacoesAbertas && <NotificacoesApp fechar={() => setNotificacoesAbertas(false)} />}
 
       {tarefaDoAviso && tarefas.data && (

@@ -25,12 +25,14 @@ import {
   Users,
   Video,
 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { getCanais } from "../../lib/canais-fns.ts";
 import type { ConversaResumo } from "../../lib/conversas-fns.ts";
 import { quandoCurto } from "../../lib/datas-sp.ts";
 import { porAtividade } from "../../lib/missoes-whatsapp.ts";
+import { ouvirAnexos } from "../../lib/whatsapp-tela.ts";
+import { LinhaQueRecebeArquivos, soltarSoNasLinhas } from "../conversas/SoltarNaLista.tsx";
 import { useHorasDosRascunhos } from "../../lib/rascunhos.ts";
 import { listAgendaIA } from "../../lib/ia-fns.ts";
 import {
@@ -165,7 +167,7 @@ export function MissionList({
                 : "Nenhuma missão ativa."}
         </p>
       ) : (
-        <ul className="flex-1 overflow-y-auto pb-4">
+        <ul className="flex-1 overflow-y-auto pb-4" {...soltarSoNasLinhas}>
           {(grupos ? [["", porAtividade(filtradas, grupos, horasDosRascunhos)] as [string, MissaoResumo[]]] : agruparPorCliente(filtradas)).map(([cliente, lista]) => (
             <li key={cliente}>
               {cliente && lista.length > 1 && (
@@ -178,7 +180,7 @@ export function MissionList({
                   const grupo = grupos?.get(m.id);
                   const naoLidasGrupo = grupo ? (grupo.naoLidas > 0 ? grupo.naoLidas : grupo.marcadaNaoLida ? 1 : 0) : 0;
                   return (
-                    <li key={m.id} className="relative">
+                    <LinhaQueRecebeArquivos key={m.id} conversa={grupo} onAbrir={() => onSelecionar(m.id)} className="relative">
                       <button
                         type="button"
                         onClick={() => onSelecionar(m.id)}
@@ -267,7 +269,7 @@ export function MissionList({
                           nome={tituloMissao(m.code, m.clientName)}
                         />
                       </div>
-                    </li>
+                    </LinhaQueRecebeArquivos>
                   );
                 })}
               </ul>
@@ -547,6 +549,9 @@ export function MissionDetail({
   const relatorios = useRelatoriosDaMissao(missao.id);
   // WhatsApp: grupos ligados à missão que a pessoa pode ler (o banco decide).
   const whatsapp = useWhatsAppDaMissao(missao.id);
+  // Arquivos soltos sobre um grupo desta missão na lista: vai para o WhatsApp (a caixa do grupo abre
+  // a prévia do envio).
+  useEffect(() => ouvirAnexos((chatId) => whatsapp.data?.some((c) => c.id === chatId) && setAba("whatsapp")), [whatsapp.data]);
   // Sem escolha: abre no grupo do WhatsApp; sem grupo, no Resumo. Enquanto a lista dos grupos carrega,
   // espera no lugar do conteúdo — antes mostrava o Resumo por um instante e trocava para o WhatsApp.
   // Aberta por um grupo (abaInicial "whatsapp"), a aba WhatsApp já vale enquanto carrega.

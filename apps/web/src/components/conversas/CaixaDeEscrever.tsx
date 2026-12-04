@@ -21,6 +21,7 @@ import { EVENTO_EDITAR_IMAGEM, IMAGEM_EDITAVEL, type PedidoDeEdicao } from "../.
 import { avisar } from "../comum/Confirmacao.tsx";
 import { colarAcrescenta, nomearColados, selecionadoDepoisDeTirar } from "../../lib/anexos.ts";
 import { PreviaDosAnexos } from "./PreviaDosAnexos.tsx";
+import { anexosPendentes, ouvirAnexos } from "../../lib/whatsapp-tela.ts";
 
 // O editor de imagem só carrega quando alguém abre (é grande).
 const EditorDeImagem = lazy(() => import("./EditorDeImagem.tsx").then((m) => ({ default: m.EditorDeImagem })));
@@ -28,8 +29,9 @@ const EditorDeImagem = lazy(() => import("./EditorDeImagem.tsx").then((m) => ({ 
 /**
  * A caixa de escrever da conversa, como no WhatsApp Web (30/11/2026): rascunho por conversa,
  * "digitando" para quem está do outro lado, "@" para marcar alguém no grupo, vários arquivos de uma
- * vez (clipe, colar ou arrastar para a conversa: abrem na prévia sobre a conversa, com uma legenda
- * por arquivo, e colar de novo acrescenta — PreviaDosAnexos.tsx), emojis, figurinhas e mensagem de voz.
+ * vez (clipe, colar ou arrastar para a conversa ou para cima dela na lista: abrem na prévia sobre a
+ * conversa, com uma legenda por arquivo, e colar de novo acrescenta — PreviaDosAnexos.tsx), emojis,
+ * figurinhas e mensagem de voz.
  */
 
 export const MAX_ARQUIVOS = 10;
@@ -202,6 +204,20 @@ export function CaixaDeEscrever({
       anexar.current = null;
     };
   });
+  // Arquivos soltos sobre esta conversa na lista (04/12/2026): a prévia do envio abre já aqui, ao
+  // abrir a conversa ou, se ela já estava aberta, na hora.
+  const adicionarRef = useRef(adicionar);
+  adicionarRef.current = adicionar;
+  useEffect(() => {
+    const pegar = () => {
+      const soltos = anexosPendentes(conversa.id);
+      if (soltos.length) adicionarRef.current(soltos);
+    };
+    pegar();
+    return ouvirAnexos((chatId) => {
+      if (chatId === conversa.id) pegar();
+    });
+  }, [conversa.id]);
   // Participantes do grupo para o "@" (os mesmos dos dados da conversa).
   const dados = useQuery({
     queryKey: ["whatsapp", "dados", conversa.id],
@@ -714,6 +730,14 @@ export function CaixaDeEscrever({
 
 /** Arrastar arquivos para a conversa (como no WhatsApp Web): a área mostra "Solte para enviar". */
 export function useSoltarNaConversa(ativo: boolean, anexar: AnexarNaCaixa) {
+  return useSoltarArquivos(ativo, (arquivos) => anexar.current?.(arquivos));
+}
+
+/**
+ * Arrastar arquivos para cima de uma área (a conversa aberta, uma linha da lista): `sobre` enquanto
+ * passam por ela, para a área avisar que dá para soltar; soltar entrega os arquivos.
+ */
+export function useSoltarArquivos(ativo: boolean, aoSoltar: (arquivos: File[]) => void) {
   const [sobre, setSobre] = useState(false);
   const contador = useRef(0);
   const temArquivos = (e: DragEvent) => ativo && [...e.dataTransfer.types].includes("Files");
@@ -741,7 +765,7 @@ export function useSoltarNaConversa(ativo: boolean, anexar: AnexarNaCaixa) {
         e.preventDefault();
         contador.current = 0;
         setSobre(false);
-        anexar.current?.([...e.dataTransfer.files]);
+        aoSoltar([...e.dataTransfer.files]);
       },
     },
   };
