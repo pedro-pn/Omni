@@ -76,6 +76,9 @@ export function BotaoFigurinhas({ chatId, comAtalho = false }: { chatId: string;
   const caixa = useRef<HTMLDivElement>(null);
   const arquivo = useRef<HTMLInputElement>(null);
   const q = useQuery({ queryKey: ["whatsapp", "figurinhas"], queryFn: () => minhasFigurinhas(), enabled: aberto, staleTime: 60_000 });
+  // Favorita do celular que o WhatsApp não entrega mais (arquivo vencido): sai da grade.
+  const [semImagem, setSemImagem] = useState<ReadonlySet<string>>(new Set());
+  const doCelular = q.data?.celular.figurinhas.filter((f) => !semImagem.has(f.id)) ?? [];
   useEffect(() => {
     if (!aberto) return;
     const fora = (e: PointerEvent) => !caixa.current?.contains(e.target as Node) && setAberto(false);
@@ -223,10 +226,16 @@ export function BotaoFigurinhas({ chatId, comAtalho = false }: { chatId: string;
               )
             ) : !q.data.celular.disponivel ? (
               <p className="col-span-4 p-2 text-sm text-muted">Não foi possível ler as figurinhas do celular agora (o WhatsApp precisa estar conectado).</p>
-            ) : q.data.celular.figurinhas.length ? (
-              q.data.celular.figurinhas.map((f) => (
+            ) : doCelular.length ? (
+              doCelular.map((f) => (
                 <button key={f.id} type="button" disabled={enviar.isPending} onClick={() => enviar.mutate({ tipo: "celular", id: f.id })} className={item} aria-label="Mandar esta figurinha">
-                  <img src={`/api/whatsapp/figurinha/celular/${encodeURIComponent(f.id)}`} alt="" loading="lazy" className="max-h-full max-w-full object-contain" />
+                  <img
+                    src={`/api/whatsapp/figurinha/celular/${encodeURIComponent(f.id)}`}
+                    alt=""
+                    loading="lazy"
+                    onError={() => setSemImagem((s) => new Set(s).add(f.id))}
+                    className="max-h-full max-w-full object-contain"
+                  />
                 </button>
               ))
             ) : (

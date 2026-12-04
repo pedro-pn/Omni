@@ -1,5 +1,6 @@
 import { formatarTelefone, missoesNoNomeDoGrupo, tituloMissao } from "@omni/core";
 import { schema, withPerson, type Db, type DetalheDaMensagem } from "@omni/db";
+import { cortarTexto } from "@omni/integrations/whatsapp";
 import { createServerFn } from "@tanstack/react-start";
 import { getRequest } from "@tanstack/react-start/server";
 import { and, desc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
@@ -509,7 +510,14 @@ export const enviarMensagemWhatsApp = createServerFn({ method: "POST" })
           waId: z.string().min(1).max(128),
           deMim: z.boolean(),
           autorId: z.string().max(200).nullable().optional(),
-          texto: z.string().max(300).nullable().optional(),
+          // A tela manda o texto inteiro da mensagem respondida; o trecho citado vai cortado
+          // (como o webhook guarda), sem recusar o envio (03/12/2026).
+          texto: z
+            .string()
+            .max(100_000)
+            .nullable()
+            .optional()
+            .transform((t) => (t ? cortarTexto(t, 300) : t)),
           // Responder em particular: a citada é do grupo (outra conversa).
           jid: z.string().regex(/^[\d-]{6,40}@g\.us$/).optional(),
         })

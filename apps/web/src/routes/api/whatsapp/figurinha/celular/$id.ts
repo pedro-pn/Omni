@@ -46,7 +46,9 @@ export const Route = createFileRoute("/api/whatsapp/figurinha/celular/$id")({
             },
           });
         } catch (error) {
-          if (error instanceof WhatsAppError) return vazio(error.status === 404 ? 404 : 502);
+          // 404: não está mais nas favoritas ou o WhatsApp já apagou o arquivo; 413: maior que uma
+          // figurinha. Nenhum dos dois é falha do Omni (não vira erro do sistema).
+          if (error instanceof WhatsAppError) return vazio(error.status === 404 || error.status === 413 ? 404 : 502);
           throw error;
         }
       },
