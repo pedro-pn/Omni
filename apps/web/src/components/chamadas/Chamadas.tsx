@@ -4,6 +4,7 @@ import { MessageCircle, Mic, MicOff, Pause, Phone, PhoneCall, PhoneIncoming, Pho
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { acaoChamada, painelChamadas, type PainelChamadas } from "../../lib/chamadas-fns.ts";
+import { chamandoOContato, tocarTomDeChamada } from "../../lib/tom-de-chamada.ts";
 import { CampoDeLigar } from "./CampoDeLigar.tsx";
 import { ItemDeLigacao } from "./ItemDeLigacao.tsx";
 import { saidaComEcoCancelado, type SaidaDeAudio } from "./saida-com-eco-cancelado.ts";
@@ -399,6 +400,14 @@ export function Chamadas({
     };
   }, [tocando, nomeChamada]);
 
+  // Ligação feita: tom de chamada enquanto o contato não atende ("Chamando…"), no áudio da própria
+  // ligação — só nesta aba, a que tem a linha. Sem o áudio (o celular cortou), volta com "Ativar áudio".
+  const chamandoContato = chamandoOContato(chamada);
+  useEffect(() => {
+    const ctx = audio.current?.context;
+    if (!chamandoContato || !audioPronto || !ctx) return;
+    return tocarTomDeChamada(ctx);
+  }, [chamandoContato, audioPronto]);
 
   // Abrir a tela marca as perdidas como vistas.
   useEffect(() => {
