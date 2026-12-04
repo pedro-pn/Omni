@@ -80,7 +80,7 @@ export class OpenAiClient implements Llm, Transcritor {
           await sleep(1000 * 2 ** tentativa);
           continue;
         }
-        throw new LlmError(`Falha de rede na OpenAI (${(error as Error).name})`, 0);
+        throw Object.assign(new LlmError(`Falha de rede na OpenAI (${(error as Error).name})`, 0), { cause: error });
       }
       if (resposta.ok) {
         const r = z.object({ text: z.string() }).safeParse(await resposta.json().catch(() => null));
@@ -123,7 +123,7 @@ export class OpenAiClient implements Llm, Transcritor {
           await sleep(1000 * 2 ** tentativa);
           continue;
         }
-        throw new LlmError(`Falha de rede na OpenAI (${(error as Error).name})`, 0);
+        throw Object.assign(new LlmError(`Falha de rede na OpenAI (${(error as Error).name})`, 0), { cause: error });
       }
       if (resposta.ok) {
         const r = respostaSchema.parse(await resposta.json());

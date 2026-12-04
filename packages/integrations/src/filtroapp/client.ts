@@ -391,7 +391,8 @@ export class FiltroAppClient {
           await this.sleep(1000 * 2 ** attempt);
           continue;
         }
-        throw new FiltroAppError(`Falha de rede no filtroAPP (${(error as Error).name})`, 0);
+        // Com a causa (rede, tempo esgotado): o worker reconhece a falha passageira (ehFalhaPassageira).
+        throw Object.assign(new FiltroAppError(`Falha de rede no filtroAPP (${(error as Error).name})`, 0), { cause: error });
       }
 
       if (response.ok) return { body: await response.json(), headers: response.headers };

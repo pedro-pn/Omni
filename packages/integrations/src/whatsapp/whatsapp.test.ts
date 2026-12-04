@@ -406,6 +406,34 @@ describe("histórico e mídia", () => {
     await expect(c.infoGrupo("omni-abc123", "5547999990000@s.whatsapp.net")).rejects.toBeInstanceOf(WhatsAppError);
   });
 
+  it("mídia: arquivo que o WhatsApp não entrega, mensagem sem arquivo e quem pediu desistiu", async () => {
+    // A Evolution responde 400 quando nem o celular reenvia (patch-reenvio-midia) e 201 com null
+    // quando a mensagem guardada não tem arquivo: os dois viram "inexistente" (404 na rota).
+    const { c } = evolution({
+      "POST chat/getBase64FromMediaMessage/omni-abc123": [
+        { status: 400, body: { status: 400, error: "Bad Request", response: { message: ["Error: Timed Out"] } } },
+        { status: 201, body: null },
+      ],
+    });
+    await expect(c.midia("omni-abc123", "3EB0ABCDEF")).rejects.toMatchObject({ status: 404, code: "inexistente" });
+    await expect(c.midia("omni-abc123", "3EB0ABCDEF")).rejects.toMatchObject({ status: 404, code: "inexistente" });
+
+    // Evolution que demora: o sinal de quem pediu interrompe a espera, sem passar por "fora do ar".
+    const lenta = new EvolutionClient({
+      url: "http://evolution:8080/",
+      chave: CHAVE,
+      fetch: ((_url: string, init?: RequestInit) =>
+        new Promise((_resolve, reject) => init?.signal?.addEventListener("abort", () => reject(init.signal!.reason)))) as typeof fetch,
+    });
+    const pedido = new AbortController();
+    const espera = lenta.midia("omni-abc123", "3EB0ABCDEF", { sinal: pedido.signal });
+    pedido.abort();
+    await expect(espera).rejects.toMatchObject({ status: 499, code: "cancelado" });
+    // Sem sinal de quem pediu, a falha de rede continua "fora do ar".
+    const fora = new EvolutionClient({ url: "http://evolution:8080/", chave: CHAVE, fetch: (() => Promise.reject(new TypeError("fetch failed"))) as typeof fetch });
+    await expect(fora.midia("omni-abc123", "3EB0ABCDEF")).rejects.toMatchObject({ status: 503, code: "indisponivel" });
+  });
+
   it("mensagem de voz: convertida pela Evolution (encoding), destino e tamanho conferidos", async () => {
     const { c, chamadas } = evolution({ "POST message/sendWhatsAppAudio/omni-abc123": [{ status: 201, body: { key: { id: "VOZ1", remoteJid: "5547999990000@s.whatsapp.net" } } }] });
     expect(await c.enviarAudio("omni-abc123", "5547999990000", Buffer.from("webm"))).toEqual({ id: "VOZ1", jid: "5547999990000@s.whatsapp.net" });

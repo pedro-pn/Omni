@@ -38,10 +38,17 @@ RUN node /tmp/omni-chaves/patch-chaves-app-state.mjs \
     && node --check /evolution/dist/main.mjs \
     && node /tmp/omni-chaves/chaves-app-state.test.mjs \
     && rm -r /tmp/omni-chaves
+# Mídia antiga: o pedido de reenvio ao celular do dono tinha espera sem prazo (502 no Omni aos 60 s).
+COPY patch-reenvio-midia.mjs reenvio-midia.test.mjs /tmp/omni-reenvio/
+RUN node /tmp/omni-reenvio/patch-reenvio-midia.mjs \
+    && node --check /evolution/node_modules/baileys/lib/Socket/messages-send.js \
+    && node /tmp/omni-reenvio/reenvio-midia.test.mjs \
+    && rm -r /tmp/omni-reenvio
 LABEL com.filtrovali.patch="baileys-partial-credential-presence-1"
 LABEL com.filtrovali.patch-contatos="evolution-contact-names-1"
 LABEL com.filtrovali.patch-lid="evolution-lid-mapping-1"
 LABEL com.filtrovali.patch-ligacoes="historico-ligacoes-1"
+LABEL com.filtrovali.patch-reenvio-midia="baileys-media-retry-timeout-1"
 LABEL com.filtrovali.app="omni"
 # Trava do Omni: não sobe sem chave geral forte nem sem senha do banco (o compose
 # de produção não pode exigir as variáveis fora do perfil "whatsapp").

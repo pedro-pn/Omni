@@ -132,6 +132,21 @@ describe("classificação dos erros", () => {
     expect(ehFalhaPassageira(Object.assign(new Error("read ECONNRESET"), { code: "ECONNRESET" }))).toBe(true);
     expect(ehFalhaPassageira(new TypeError("x is not a function"))).toBe(false);
   });
+  it("falha passageira embrulhada pelo cliente: segue a causa (filtroAPP, Prisma e OpenAI fora do ar)", () => {
+    // Como o FiltroAppClient lança depois das novas tentativas: status 0 e a falha de rede na causa.
+    const rede = Object.assign(new TypeError("fetch failed"), { cause: Object.assign(new Error("connect ECONNREFUSED"), { code: "ECONNREFUSED" }) });
+    const embrulhada = Object.assign(Object.assign(new Error("Falha de rede no filtroAPP (TypeError)"), { name: "FiltroAppError", status: 0 }), { cause: rede });
+    expect(ehFalhaPassageira(embrulhada)).toBe(true);
+    const tempo = Object.assign(new Error("The operation was aborted due to timeout"), { name: "TimeoutError" });
+    expect(ehFalhaPassageira(Object.assign(new Error("Falha de rede no Prisma (TimeoutError)"), { status: 0, cause: tempo }))).toBe(true);
+    // Sem causa, ou com uma causa que não é de rede, continua erro (a mensagem não basta).
+    expect(ehFalhaPassageira(Object.assign(new Error("Falha de rede no filtroAPP (TypeError)"), { status: 0 }))).toBe(false);
+    expect(ehFalhaPassageira(Object.assign(new Error("x"), { status: 0, cause: new TypeError("x is not a function") }))).toBe(false);
+    // Causa que aponta para si mesma não trava.
+    const ciclo: Error & { cause?: unknown } = new Error("ciclo");
+    ciclo.cause = ciclo;
+    expect(ehFalhaPassageira(ciclo)).toBe(false);
+  });
   it("erro de validação: o ZodError (outra cópia) e o Error do validador do TanStack, com a lista em JSON", () => {
     expect(problemasDeValidacao({ name: "ZodError", issues: [{ code: "too_small", message: "Escreva a mensagem.", path: ["texto"] }] })).toEqual([{ caminho: "texto", mensagem: "Escreva a mensagem." }]);
     const tanstack = new Error(JSON.stringify([{ origin: "string", code: "too_big", maximum: 300, inclusive: true, path: ["citada", "texto"], message: "Too big: expected string to have <=300 characters" }], undefined, 2));

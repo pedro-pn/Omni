@@ -226,6 +226,26 @@ describe("FiltroAppClient", () => {
     ]);
     expect(await client.listProjetos()).toHaveLength(1);
   });
+
+  it("filtroAPP fora do ar: depois das novas tentativas, a falha de rede segue como causa", async () => {
+    // A causa é o que o worker confere para tratar como falha passageira (ehFalhaPassageira).
+    const rede = Object.assign(new TypeError("fetch failed"), { cause: Object.assign(new Error("connect ECONNREFUSED"), { code: "ECONNREFUSED" }) });
+    let chamadas = 0;
+    const client = new FiltroAppClient({
+      baseUrl: "https://x/api/integracoes/v1",
+      token: TOKEN,
+      fetch: (async () => {
+        chamadas += 1;
+        throw rede;
+      }) as typeof fetch,
+      sleep: async () => {},
+      minIntervalMs: 0,
+    });
+    const erro = await client.listProjetos().catch((e: unknown) => e);
+    expect(erro).toBeInstanceOf(FiltroAppError);
+    expect(erro).toMatchObject({ status: 0, message: "Falha de rede no filtroAPP (TypeError)", cause: rede });
+    expect(chamadas).toBeGreaterThan(1);
+  });
 });
 
 describe("modo de escrita no filtroAPP", () => {

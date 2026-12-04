@@ -73,7 +73,8 @@ export interface WhatsApp {
   /** Arquivo de uma mensagem com mídia (imagem, áudio, vídeo, documento). */
   /** Duração (s) dos áudios da conversa guardados na Evolution, pelo id da mensagem (sem baixar arquivo). */
   duracoesDosAudios(instancia: string, jids: string[], maxPaginas?: number): Promise<Map<string, number>>;
-  midia(instancia: string, waId: string): Promise<{ conteudo: Buffer; mimetype: string; nome: string | null }>;
+  /** `sinal`: o pedido de quem quer o arquivo; abortado, a espera para (WhatsAppError 499 "cancelado"). */
+  midia(instancia: string, waId: string, opcoes?: { sinal?: AbortSignal }): Promise<{ conteudo: Buffer; mimetype: string; nome: string | null }>;
   /** Perfil de um número (nome de perfil, recado, foto e dados da conta comercial). */
   perfil(instancia: string, numero: string): Promise<PerfilWhatsApp | null>;
   /** Catálogo de uma conta comercial (o próprio número sem `numero`). */

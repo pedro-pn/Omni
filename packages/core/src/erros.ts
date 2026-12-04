@@ -167,15 +167,18 @@ export function ehDesistenciaDoCliente(erro: unknown, requisicaoAbortada = false
 /**
  * Falha passageira de outro sistema (502/503/504/429, rede, tempo esgotado): o job tenta de novo e
  * normalmente passa. Só vira erro do sistema se repetir (worker: FALHAS_PASSAGEIRAS_PARA_AVISAR).
+ * Segue a causa: os clientes embrulham a falha de rede no próprio erro (FiltroAppError "Falha de
+ * rede no filtroAPP", status 0, com o `fetch failed` na causa). Sem isso, o reboot da VPS em
+ * 04/12/2026 virou aviso na primeira falha do filtroapp-eventos.
  */
-export function ehFalhaPassageira(erro: unknown): boolean {
+export function ehFalhaPassageira(erro: unknown, profundidade = 0): boolean {
   const e = comoErro(erro);
   if (!e) return false;
   if (typeof e.status === "number" && [429, 502, 503, 504].includes(e.status)) return true;
   if (e.name === "TimeoutError" || e.name === "AbortError") return true;
-  const codigo = String(e.code ?? comoErro(e.cause)?.code ?? "");
-  if (/^(ECONNRESET|ETIMEDOUT|ECONNREFUSED|EAI_AGAIN|EPIPE|UND_ERR_[A-Z_]+)$/.test(codigo)) return true;
-  return e.name === "TypeError" && e.message === "fetch failed";
+  if (/^(ECONNRESET|ETIMEDOUT|ECONNREFUSED|EAI_AGAIN|EPIPE|UND_ERR_[A-Z_]+)$/.test(String(e.code ?? ""))) return true;
+  if (e.name === "TypeError" && e.message === "fetch failed") return true;
+  return profundidade < 3 && e.cause !== undefined && e.cause !== erro && ehFalhaPassageira(e.cause, profundidade + 1);
 }
 /** Seis falhas passageiras seguidas do mesmo job (duas rodadas com as novas tentativas do pg-boss). */
 export const FALHAS_PASSAGEIRAS_PARA_AVISAR = 6;
