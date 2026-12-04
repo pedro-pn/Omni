@@ -71,7 +71,8 @@ import type { Mencao } from "../../lib/nomes-whatsapp.ts";
 import { PreviaDaConversa, usePresencaDoAlto, usePresencaNaConversa } from "./Presenca.tsx";
 import { comRascunhosNoLugar, useHorasDosRascunhos } from "../../lib/rascunhos.ts";
 import { nomeDaImagem, pedirEdicaoDaImagem } from "../../lib/editar-imagem.ts";
-import { avisarAtalho, irDepoisDeAbrir, irParaFeito, irParaPendente, ordemDaLista, ouvirAtalho, respostaPendente } from "../../lib/whatsapp-tela.ts";
+import { anexosEsperando, avisarAtalho, irDepoisDeAbrir, irParaFeito, irParaPendente, ordemDaLista, ouvirAnexos, ouvirAtalho, respostaPendente } from "../../lib/whatsapp-tela.ts";
+import { LinhaQueRecebeArquivos, soltarSoNasLinhas } from "./SoltarNaLista.tsx";
 import { AudioComVelocidade, CartaoDeContato, Enquete, Gif, Localizacao, VisualizacaoUnica } from "./MidiaEspecial.tsx";
 import { AvisoDeBloqueio, DialogoSilenciar, silenciadaAgora } from "./ControleDaConversa.tsx";
 import { DialogoEtiquetas, EtiquetasNaLinha, useContaComercial } from "./Comercial.tsx";
@@ -717,7 +718,7 @@ export function ListaConversas({
     <div className="flex min-h-0 flex-1 flex-col">
       <BarraDoWhatsApp numero={meu.data?.numero ?? null} onSelecionar={onSelecionar} onFavoritas={() => setVerFavoritas(true)} onStatus={() => setVerStatus(true)} />
       {!termo && !verArquivadas && <AbasOrganizacao tipo="conversa" aba={aba} onAba={setAba} semArquivadas filtros={filtros} />}
-      <ul className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden">
+      <ul className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden" {...soltarSoNasLinhas}>
         {precisaConectar && (
           <li className="border-b border-linha bg-superficie-2">
             {mostrarQr ? (
@@ -980,7 +981,7 @@ const ItemConversa = memo(function ItemConversa({
   const silenciada = silenciadaAgora(c);
   const menu = useMenuDeContexto(acoes.itens);
   return (
-    <li className="group relative border-b border-linha" onContextMenu={menu.abrir}>
+    <LinhaQueRecebeArquivos conversa={c} onAbrir={() => onSelecionar(c.id)} className="group relative border-b border-linha" onContextMenu={menu.abrir}>
       {fundo}
       <button
         type="button"
@@ -1039,7 +1040,7 @@ const ItemConversa = memo(function ItemConversa({
       )}
       {menu.menu}
       {acoes.dialogos}
-    </li>
+    </LinhaQueRecebeArquivos>
   );
 });
 
@@ -1324,6 +1325,8 @@ export function PainelConversa({
   const temLigacoes = !conversa.grupo && Boolean(conversa.telefone);
   const [aba, setAba] = useState<"mensagens" | "ligacoes">("mensagens");
   useEffect(() => setAba("mensagens"), [conversa.id]);
+  // Arquivos soltos sobre esta conversa na lista: volta às mensagens (a caixa abre a prévia do envio).
+  useEffect(() => ouvirAnexos((chatId) => chatId === conversa.id && setAba("mensagens")), [conversa.id]);
   const ligacoes = useLigacoesDaConversa(conversa.id, temLigacoes);
   const q = useQuery({
     queryKey: ["whatsapp", "mensagens", conversa.id],
@@ -1904,6 +1907,13 @@ export function useWhatsAppDaMissao(missionId: string) {
 export function WhatsAppDaMissao({ missionId }: { missionId: string }) {
   const q = useWhatsAppDaMissao(missionId);
   const [aberta, setAberta] = useState<string | null>(null);
+  // Arquivos soltos sobre um grupo desta missão na lista: abre nele (a caixa abre a prévia do envio),
+  // também quando a missão tem mais de um grupo.
+  useEffect(() => {
+    const doGrupo = q.data?.find((c) => anexosEsperando(c.id));
+    if (doGrupo) setAberta(doGrupo.id);
+  }, [q.data]);
+  useEffect(() => ouvirAnexos((chatId) => q.data?.some((c) => c.id === chatId) && setAberta(chatId)), [q.data]);
   if (q.isPending) return <Carregando className="p-5" />;
   if (q.isError)
     return (

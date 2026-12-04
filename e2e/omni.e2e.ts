@@ -50,6 +50,11 @@ async function entrar(email: string, volta = "/?ver=tarefas"): Promise<{ page: P
   page.on("console", (m) => {
     if (/Content Security Policy/i.test(m.text())) erros.push(`CSP: ${m.text().slice(0, 300)}`);
   });
+  // Aviso de novidade (lib/novidades.ts): aparece uma vez por conta enquanto está no ar e cobre a tela;
+  // quando aparecer, fecha e segue.
+  await page.addLocatorHandler(page.locator("dialog[aria-labelledby='novidade-titulo']"), async (d) => {
+    await d.getByRole("button", { name: "Entendi" }).click();
+  });
   await page.goto(`/entrar?volta=${encodeURIComponent(volta)}`);
   await page.getByRole("textbox", { name: "E-mail" }).fill(email);
   await page.getByRole("textbox", { name: "Nome" }).fill(email.split("@")[0]!);

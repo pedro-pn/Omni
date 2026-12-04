@@ -44,6 +44,7 @@ import { FalhaAoCarregar } from "../comum/TentarDeNovo.tsx";
 import { PreviaDaConversa } from "../conversas/Presenca.tsx";
 import { BarraDoWhatsApp, ListaDeFavoritas, TiqueDaLista, FotoConversa, quandoCurto, useAcoesDaConversa, useMarcarConversaLida } from "../conversas/Conversas.tsx";
 import { EtiquetasNaLinha } from "../conversas/Comercial.tsx";
+import { LinhaQueRecebeArquivos, soltarSoNasLinhas } from "../conversas/SoltarNaLista.tsx";
 import { ListaDeStatus } from "../conversas/Status.tsx";
 import { CartaoEmail } from "./CartaoEmail.tsx";
 import { VincularContato } from "./Vincular.tsx";
@@ -262,7 +263,7 @@ export function ListaUnica({
     <div className="flex min-h-0 flex-1 flex-col">
       {comWhatsApp && <BarraDoWhatsApp numero={meu.data?.numero ?? null} onSelecionar={onAbrirConversa} onFavoritas={() => setVerFavoritas(true)} onStatus={() => setVerStatus(true)} />}
       {!termo && <FiltroNaoLidas so={soNaoLidas} onMudar={setSoNaoLidas} rotulo="Filtrar Tudo" />}
-      <div className="min-h-0 flex-1 overflow-y-auto">
+      <div className="min-h-0 flex-1 overflow-y-auto" {...soltarSoNasLinhas}>
         {!termo && !filtrando && <SugestoesDeVinculo contatos={contatos} />}
         {!termo && !filtrando && tarefas && (tarefas.minhas > 0 || tarefas.atrasadas > 0) && (
           <ul className="border-b border-linha">
@@ -339,7 +340,7 @@ const ItemMissao = memo(function ItemMissao({ m, selecionada, onAbrir }: { m: Mi
   const menu = useMenuDeContexto(acoes.itens);
   const silenciada = g ? silenciadaAgora(g) : false;
   return (
-    <li className="border-b border-linha" onContextMenu={acoes.itens.length ? menu.abrir : undefined}>
+    <LinhaQueRecebeArquivos conversa={g} onAbrir={() => onAbrir(missao.id, "whatsapp")} className="relative border-b border-linha" onContextMenu={acoes.itens.length ? menu.abrir : undefined}>
       <button
         type="button"
         onClick={() => onAbrir(missao.id, m.aba ?? "interno")}
@@ -393,7 +394,7 @@ const ItemMissao = memo(function ItemMissao({ m, selecionada, onAbrir }: { m: Mi
       </button>
       {menu.menu}
       {acoes.dialogos}
-    </li>
+    </LinhaQueRecebeArquivos>
   );
 });
 
@@ -435,7 +436,7 @@ const ItemContato = memo(function ItemContato({ c, selecionado, onSelecionar }: 
   const menu = useMenuDeContexto(acoes.itens);
   const silenciada = c.conversa ? silenciadaAgora(c.conversa) : false;
   return (
-    <li className="group relative border-b border-linha" onContextMenu={acoes.itens.length ? menu.abrir : undefined}>
+    <LinhaQueRecebeArquivos conversa={c.conversa} onAbrir={() => onSelecionar(c.chave)} className="group relative border-b border-linha" onContextMenu={acoes.itens.length ? menu.abrir : undefined}>
       {fundo}
       <button
         type="button"
@@ -501,7 +502,7 @@ const ItemContato = memo(function ItemContato({ c, selecionado, onSelecionar }: 
       )}
       {menu.menu}
       {acoes.dialogos}
-    </li>
+    </LinhaQueRecebeArquivos>
   );
 });
 
