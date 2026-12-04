@@ -5,6 +5,7 @@ import { eq } from "drizzle-orm";
 import { z } from "zod";
 
 import { getPool } from "../../../../server/db.ts";
+import { foraDoArAgora, respostaPassageira } from "../../../../server/falhas-passageiras.ts";
 import { personIdFromRequest } from "../../../../server/session.ts";
 import { getWhatsApp } from "../../../../server/whatsapp.ts";
 
@@ -42,6 +43,8 @@ export const Route = createFileRoute("/api/whatsapp/status/$id")({
             },
           });
         } catch (error) {
+          // A Evolution reiniciando (deploy): só vira erro do sistema se durar.
+          if (foraDoArAgora(error)) return respostaPassageira("", "vazio");
           if (error instanceof WhatsAppError) return vazio(error.status === 404 ? 404 : 502);
           throw error;
         }

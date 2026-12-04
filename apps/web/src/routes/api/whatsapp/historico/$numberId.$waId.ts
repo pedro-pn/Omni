@@ -5,6 +5,7 @@ import { sql } from "drizzle-orm";
 import { z } from "zod";
 
 import { getPool } from "../../../../server/db.ts";
+import { foraDoArAgora, respostaPassageira } from "../../../../server/falhas-passageiras.ts";
 import { personIdFromRequest } from "../../../../server/session.ts";
 import { getWhatsApp } from "../../../../server/whatsapp.ts";
 
@@ -58,6 +59,8 @@ export const Route = createFileRoute("/api/whatsapp/historico/$numberId/$waId")(
           // O navegador desistiu (trocou de conversa, fechou a tela): ninguém lê a resposta e não é erro.
           if (request.signal.aborted) return new Response(null, { status: 499 });
           if (error instanceof WhatsAppError && error.code === "inexistente") return texto("O arquivo não está mais disponível no WhatsApp.", 404);
+          // A Evolution reiniciando (deploy): só vira erro do sistema se durar.
+          if (foraDoArAgora(error)) return respostaPassageira("Não foi possível buscar o arquivo agora.");
           if (error instanceof WhatsAppError) return texto("Não foi possível buscar o arquivo agora.", 502);
           throw error;
         }

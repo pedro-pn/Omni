@@ -77,9 +77,12 @@ export class EvolutionClient implements WhatsApp {
         signal: comPrazo(opcoes.timeoutMs ?? this.o.timeoutMs ?? 15_000, opcoes.sinal),
         redirect: "error",
       });
-    } catch {
+    } catch (erro) {
       // Quem pediu desistiu (o navegador fechou a tela): não é falha da Evolution.
       if (opcoes.sinal?.aborted) throw new WhatsAppError("Pedido cancelado", 499, "cancelado");
+      // Sem resposta no prazo (504) não é o mesmo que fora do ar (503, reiniciando no deploy): o pedido
+      // preso é defeito e vira erro do sistema; a conexão recusada só se durar (server/falhas-passageiras.ts).
+      if (erro instanceof Error && erro.name === "TimeoutError") throw new WhatsAppError("Evolution sem resposta no prazo", 504, "indisponivel");
       throw new WhatsAppError("Evolution fora do ar", 503, "indisponivel");
     }
     const texto = await r.text();

@@ -306,7 +306,27 @@ func (r *shadowRelay) GetUserDevices(ctx context.Context, users []types.JID) ([]
 		}
 		jids[i] = jid
 	}
-	return jids, nil
+	return semAparelhosHospedados(jids), nil
+}
+
+// Aparelho hospedado pela Meta (servidor "hosted"/"hosted.lid", aparelho 99: conta comercial que usa a
+// API oficial do WhatsApp junto com o app). A ponte só aceita @s.whatsapp.net e @lid e recusava preparar
+// a sessão dele; a ligação inteira caía antes de tocar (04/12/2026). Sem ele, toca nos outros aparelhos.
+const (
+	servidorHospedado    = "hosted"
+	servidorHospedadoLID = "hosted.lid"
+)
+
+func semAparelhosHospedados(jids []types.JID) []types.JID {
+	r := make([]types.JID, 0, len(jids))
+	for _, jid := range jids {
+		if jid.Server == servidorHospedado || jid.Server == servidorHospedadoLID {
+			diag("ponte: aparelho hospedado ignorado na ligação: %s", jid.String())
+			continue
+		}
+		r = append(r, jid)
+	}
+	return r
 }
 
 func (r *shadowRelay) resolve(ctx context.Context, method string, jid types.JID) (types.JID, error) {

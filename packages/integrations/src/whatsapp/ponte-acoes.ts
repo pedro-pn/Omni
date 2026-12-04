@@ -55,7 +55,9 @@ export class PonteDeAcoes {
         signal: AbortSignal.timeout(timeoutMs ?? this.o.timeoutMs ?? 15_000),
         redirect: "error",
       });
-    } catch {
+    } catch (erro) {
+      // Sem resposta no prazo (504) não é o mesmo que fora do ar (503): ver evolution.ts.
+      if (erro instanceof Error && erro.name === "TimeoutError") throw new WhatsAppError("Ponte de ações sem resposta no prazo", 504, "indisponivel");
       throw new WhatsAppError("Ponte de ações fora do ar", 503, "indisponivel");
     }
     const dados = (await r.json().catch(() => null)) as { erro?: string } | null;

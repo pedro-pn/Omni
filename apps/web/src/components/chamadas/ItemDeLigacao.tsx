@@ -57,7 +57,8 @@ export function ItemDeLigacao({
 
   const perdida = c.direcao === "entrada" && !c.inicio && c.estado === "encerrada";
   const Icone = perdida ? PhoneMissed : c.direcao === "entrada" ? PhoneIncoming : PhoneOutgoing;
-  // Ligação do celular (0108): o resultado que o WhatsApp registrou.
+  // Ligação do celular (0108): o resultado que o WhatsApp registrou. Feita pelo Omni sem conversa: não
+  // atendida ou não completada (0114).
   const tipo =
     c.resultado === "recusada" ? "Recusada"
     : c.resultado === "nao_atendida" ? "Não atendida"
@@ -75,7 +76,7 @@ export function ItemDeLigacao({
           <span className={`block truncate font-medium ${perdida ? "text-vermelho" : ""}`}>{nome}</span>
           <span className="block text-xs text-muted">
             {quando.toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", ...(deOutroAno ? { year: "numeric" } : {}), hour: "2-digit", minute: "2-digit", timeZone: "America/Sao_Paulo" })}
-            {seg !== null ? ` · ${duracao(seg)}` : perdida && c.resultado !== "recusada" ? " · não atendida" : c.doCelular && c.resultado !== "perdida" && !naConversa ? ` · ${tipo.toLowerCase()}` : ""}
+            {seg !== null ? ` · ${duracao(seg)}` : perdida && c.resultado !== "recusada" ? " · não atendida" : (c.doCelular || c.resultado) && c.resultado !== "perdida" && !naConversa ? ` · ${tipo.toLowerCase()}` : ""}
             {c.video && " · vídeo"}
             {c.doCelular && " · pelo celular"}
             {!c.minha && " · compartilhada com você"}

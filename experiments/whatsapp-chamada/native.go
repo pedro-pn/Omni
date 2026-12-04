@@ -349,7 +349,7 @@ func (m *nativeManager) handler() http.Handler {
 			return
 		}
 		if err != nil {
-			apiError(w, 409, "Não foi possível concluir a ação. Confira a conexão, o microfone e o número permitido.")
+			apiError(w, 409, mensagemDaRecusa(err))
 			return
 		}
 		snapshot := a.snapshot()
@@ -404,4 +404,14 @@ func (m *nativeManager) handler() http.Handler {
 		}
 		mux.ServeHTTP(w, r)
 	})
+}
+
+// Recusa de uma ação da linha para a tela do Omni: o motivo quando é uma recusa conhecida (linha
+// desconectada, microfone, número…); o resto (motor, rede, registro) com a mensagem genérica.
+func mensagemDaRecusa(err error) string {
+	var tela erroDaTela
+	if errors.As(err, &tela) {
+		return string(tela)
+	}
+	return "Não foi possível concluir a ação. Confira a conexão, o microfone e o número permitido."
 }

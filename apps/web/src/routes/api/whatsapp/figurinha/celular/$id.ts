@@ -5,6 +5,7 @@ import { and, desc, eq, ne, sql } from "drizzle-orm";
 
 import { tipoDaImagem } from "../../../../../lib/figurinhas-fns.ts";
 import { getPool } from "../../../../../server/db.ts";
+import { foraDoArAgora, respostaPassageira } from "../../../../../server/falhas-passageiras.ts";
 import { personIdFromRequest } from "../../../../../server/session.ts";
 import { getPonteDeAcoes } from "../../../../../server/whatsapp.ts";
 
@@ -48,6 +49,8 @@ export const Route = createFileRoute("/api/whatsapp/figurinha/celular/$id")({
         } catch (error) {
           // 404: não está mais nas favoritas ou o WhatsApp já apagou o arquivo; 413: maior que uma
           // figurinha. Nenhum dos dois é falha do Omni (não vira erro do sistema).
+          // A ponte (dentro da Evolution) reiniciando no deploy: só vira erro do sistema se durar.
+          if (foraDoArAgora(error)) return respostaPassageira("", "vazio");
           if (error instanceof WhatsAppError) return vazio(error.status === 404 || error.status === 413 ? 404 : 502);
           throw error;
         }

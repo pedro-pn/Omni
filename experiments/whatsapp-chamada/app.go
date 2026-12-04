@@ -38,6 +38,12 @@ type connection struct {
 	Message string `json:"message,omitempty"`
 }
 
+// erroDaTela: recusa com a mensagem pronta para a pessoa. O controle do Omni (native.go) devolve o
+// texto dela; qualquer outro erro (motor, rede, registro) sai com a mensagem genérica (04/12/2026).
+type erroDaTela string
+
+func (e erroDaTela) Error() string { return string(e) }
+
 type callInfo struct {
 	ID             string     `json:"id"`
 	ProviderID     string     `json:"providerId,omitempty"`
@@ -159,24 +165,24 @@ func (a *app) reserve(peer, direction, state string) (*session, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.current != nil {
-		return nil, errors.New("Já existe uma chamada em andamento.")
+		return nil, erroDaTela("Já existe uma chamada em andamento.")
 	}
 	if a.conn.State != "conectado" {
-		return nil, errors.New("Conecte a linha antes de ligar.")
+		return nil, erroDaTela("Conecte a linha antes de ligar.")
 	}
 	if direction == "saida" && !a.audioAttached {
-		return nil, errors.New("Ative o microfone antes de ligar.")
+		return nil, erroDaTela("Ative o microfone antes de ligar.")
 	}
 	if a.cfg.real() && !a.cfg.allowsPeer(peer) {
 		if a.cfg.mode == "producao" {
-			return nil, errors.New("Número inválido para ligar.")
+			return nil, erroDaTela("Número inválido para ligar.")
 		}
-		return nil, errors.New("Este número não está na lista de teste.")
+		return nil, erroDaTela("Este número não está na lista de teste.")
 	}
 	id := randomID()
 	recorder, err := newRecorder(filepath.Join(a.cfg.dataDir, id+".wav"), a.cfg.maxDuration)
 	if err != nil {
-		return nil, errors.New("Não foi possível preparar a gravação.")
+		return nil, erroDaTela("Não foi possível preparar a gravação.")
 	}
 	record := !a.cfg.native || (direction == "saida" && a.recordNext)
 	recorder.enable(record)
@@ -185,7 +191,7 @@ func (a *app) reserve(peer, direction, state string) (*session, error) {
 		if err := a.onInfo(s.info); err != nil {
 			_, _ = recorder.close()
 			_ = os.Remove(filepath.Join(a.cfg.dataDir, id+".wav"))
-			return nil, errors.New("Não foi possível registrar a chamada no Omni.")
+			return nil, erroDaTela("Não foi possível registrar a chamada no Omni.")
 		}
 	}
 	a.current = s
@@ -210,7 +216,7 @@ func (a *app) dial(peer string) error {
 	a.opMu.Lock()
 	defer a.opMu.Unlock()
 	if !phonePattern.MatchString(peer) {
-		return errors.New("Informe o número com DDI, só dígitos.")
+		return erroDaTela("Informe o número com DDI, só dígitos.")
 	}
 	s, err := a.reserve(peer, "saida", "ligando")
 	if err != nil {
@@ -220,8 +226,9 @@ func (a *app) dial(peer string) error {
 	defer cancel()
 	c, err := a.backend.Dial(ctx, peer)
 	if err != nil {
+		diag("ligação não iniciada: %v", err)
 		a.finish(s, "falha_ao_ligar")
-		return errors.New("Não foi possível iniciar a chamada.")
+		return erroDaTela("Não foi possível iniciar a chamada.")
 	}
 	a.bind(s, c)
 	return nil
@@ -249,7 +256,7 @@ func (a *app) incoming(c voiceCall) {
 
 func (a *app) simulateIncoming() error {
 	if a.cfg.mode != "simulado" {
-		return errors.New("Disponível apenas no modo simulado.")
+		return erroDaTela("Disponível apenas no modo simulado.")
 	}
 	a.opMu.Lock()
 	defer a.opMu.Unlock()
@@ -268,11 +275,11 @@ func (a *app) answer(id string, notified bool) error {
 	s := a.current
 	if s == nil || s.info.ID != id || s.info.State != "recebendo" || s.accepted || s.control == nil {
 		a.mu.Unlock()
-		return errors.New("Não há chamada recebida para atender.")
+		return erroDaTela("Não há chamada recebida para atender.")
 	}
 	if !a.audioAttached || (!notified && (!a.cfg.native || s.info.Recording)) {
 		a.mu.Unlock()
-		return errors.New("Ative o microfone e confirme o aviso da gravação.")
+		return erroDaTela("Ative o microfone e confirme o aviso da gravação.")
 	}
 	c := s.control
 	s.accepted = true
@@ -281,7 +288,7 @@ func (a *app) answer(id string, notified bool) error {
 	if err := c.Answer(); err != nil {
 		a.finish(s, "falha_ao_atender")
 		_ = c.Hangup()
-		return errors.New("Não foi possível atender.")
+		return erroDaTela("Não foi possível atender.")
 	}
 	return nil
 }

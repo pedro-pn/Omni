@@ -4,6 +4,7 @@ import { cabecalhoCsp, comNonce, novoNonce, PERMISSIONS_POLICY, politicaCsp } fr
 import { conferirOrigem } from "./server/csrf.ts";
 import { medirRequisicao } from "./server/desempenho.ts";
 import { capturarErrosDoProcesso, localDaRequisicao, registrarErroDoWeb } from "./server/erros.ts";
+import { falhasPassageiras, MARCA_PASSAGEIRA } from "./server/falhas-passageiras.ts";
 import { limitarRequisicao } from "./server/limites.ts";
 import { ehDesistenciaDoCliente } from "@omni/core";
 
@@ -14,16 +15,19 @@ import { ehDesistenciaDoCliente } from "@omni/core";
  * - cabeçalhos de segurança (E12): CSP com o nonce desta requisição nas páginas e
  *   Permissions-Policy em tudo (apps/web/src/server/csp.ts);
  * - registro de erros (E09): requisição que lança ou termina em 5xx vira erro do sistema. As
- *   server functions já registram com o nome da função no middleware de start.ts;
+ *   server functions já registram com o nome da função no middleware de start.ts. A falha passageira
+ *   de outro sistema (a rota marca, server/falhas-passageiras.ts) só vira erro se durar;
  * - tempo por rota (E19): até a resposta começar (o corpo em fluxo não entra), em server/desempenho.ts.
  */
 const handler = createStartHandler(defaultStreamHandler);
 capturarErrosDoProcesso();
+const passageiras = falhasPassageiras();
 
 const modoCsp = () => (process.env.CSP_MODO === "aplicar" ? "aplicar" : "relatorio");
 
 function comCabecalhos(resposta: Response, nonce: string): Response {
   const headers = new Headers(resposta.headers);
+  headers.delete(MARCA_PASSAGEIRA);
   headers.set("Permissions-Policy", PERMISSIONS_POLICY);
   // Rotas de arquivo que já trazem a própria CSP (sandbox) ficam com a delas.
   if ((headers.get("content-type") ?? "").includes("text/html") && !headers.has("Content-Security-Policy")) {
@@ -66,8 +70,15 @@ export default createServerEntry({
       const resposta = await comNonce(nonce, async () => handler(request, opts));
       medirRequisicao(request.method, caminho, performance.now() - inicio, resposta.status);
       if (resposta.status >= 500 && !caminho.startsWith("/_serverFn")) {
-        const erro = Object.assign(new Error(`Resposta ${resposta.status}`), { name: `HTTP ${resposta.status}`, stack: undefined });
-        void registrarErroDoWeb(erro, localDaRequisicao(request));
+        const local = localDaRequisicao(request);
+        if (!resposta.headers.has(MARCA_PASSAGEIRA) || passageiras.falhou(local)) {
+          const erro = Object.assign(new Error(`Resposta ${resposta.status}`), { name: `HTTP ${resposta.status}`, stack: undefined });
+          void registrarErroDoWeb(erro, local);
+        }
+      } else if (passageiras.pendentes() && (resposta.status < 400 || resposta.status === 404)) {
+        // O outro sistema respondeu (o arquivo veio ou não existe): a rota voltou. Desistência do
+        // navegador (499) e recusa de sessão não passam por ele e não contam.
+        passageiras.ok(localDaRequisicao(request));
       }
       return comCabecalhos(resposta, nonce);
     } catch (erro) {

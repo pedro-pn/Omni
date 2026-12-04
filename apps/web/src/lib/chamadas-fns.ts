@@ -9,6 +9,7 @@ import { personIdFromRequest } from "../server/session.ts";
 import { getGraph } from "../server/graph.ts";
 import { chamadasConfiguradas, controlarLinha, idTarefaDaChamada, servicoChamadas } from "../server/chamadas.ts";
 import { ErroParaTela } from "./erros.ts";
+import { resultadoDaLigacaoFeita } from "./fim-da-ligacao.ts";
 import { juntarParaLigar } from "./ligar-busca.ts";
 import { exigirModulo } from "../server/modulos.ts";
 
@@ -28,12 +29,13 @@ type LinhaChamada = (typeof esquemaTipos.whatsappCalls)["$inferSelect"];
 type Contatos = Record<string, { nome: string | null; chatId: string }>;
 /** Uma ligação na lista (aba Ligações e aba Ligações da conversa). */
 function itemDaLista(c: LinhaChamada, me: string, shares: { callId: string; personId: string }[], contatos: Contatos) {
-  return { id: c.id, numeroId: c.numberId, telefone: c.peer, direcao: c.direction, estado: c.state,
-    criadaEm: c.createdAt.toISOString(), inicio: c.startedAt?.toISOString() ?? null, fim: c.endedAt?.toISOString() ?? null,
+  const criadaEm = c.createdAt.toISOString(), inicio = c.startedAt?.toISOString() ?? null, fim = c.endedAt?.toISOString() ?? null;
+  return { id: c.id, numeroId: c.numberId, telefone: c.peer, direcao: c.direction, estado: c.state, criadaEm, inicio, fim,
     contato: contatos[`${c.numberId}:${c.peer}`] ?? null,
     minha: c.ownerPersonId === me, audio: c.audio && c.deletedAt === null && c.expiresAt > new Date(), erroGravacao: c.recordingError,
     compartilhadaCom: shares.filter(s => s.callId === c.id).map(s => s.personId), ...resumoDaChamada(c),
-    doCelular: false, video: false, resultado: null as ResultadoDoCelular | null };
+    // Ligação feita que acabou sem conversa: não atendida ou não completada (0114).
+    doCelular: false, video: false, resultado: resultadoDaLigacaoFeita({ direcao: c.direction, criadaEm, inicio, fim, motivo: c.endReason }) as ResultadoDoCelular | null };
 }
 export type LigacaoNaLista = ReturnType<typeof itemDaLista>;
 

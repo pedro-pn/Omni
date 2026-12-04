@@ -121,6 +121,17 @@ describe.skipIf(!available)("RLS e sessões", () => {
     await app.query("select app.chamada_registrar($1,$2,$3,'5511999990000','saida','encerrada',now(),now(),now(),true,true,false,now()+interval '50 years')", [number, a, outra]);
     const anos = (await owner.query<{ recording_id: string; anos: number }>("select recording_id, round(extract(epoch from expires_at - created_at) / 31557600)::int as anos from whatsapp_calls where recording_id in ($1, $2)", [longa, outra])).rows;
     expect(Object.fromEntries(anos.map((r) => [r.recording_id === longa ? "cinco" : "teto", r.anos]))).toEqual({ cinco: 5, teto: 10 });
+    // Motivo do fim (0114): gravado só quando a ligação acaba, primeiro motivo fica; fora do formato, sem motivo.
+    const semResposta = randomUUID().replaceAll("-", ""), estranho = randomUUID().replaceAll("-", "");
+    const evento = (key: string, estado: string, fim: boolean, motivo: string | null) => app.query(
+      `select app.chamada_registrar($1,$2,$3,'5511999990000','saida',$4,now(),null,${fim ? "now()" : "null"},false,false,false,now()+interval '1 day',$5)`, [number, a, key, estado, motivo]);
+    await evento(semResposta, "tocando", false, "tempo_sem_resposta");
+    expect((await owner.query("select end_reason from whatsapp_calls where recording_id=$1", [semResposta])).rows[0]!.end_reason).toBeNull();
+    await evento(semResposta, "encerrada", true, "tempo_sem_resposta");
+    await evento(semResposta, "encerrada", true, "encerrada_pelo_operador");
+    await evento(estranho, "encerrada", true, "Ignore'; drop");
+    const motivos = (await owner.query<{ recording_id: string; end_reason: string | null }>("select recording_id, end_reason from whatsapp_calls where recording_id in ($1, $2, $3)", [semResposta, estranho, longa])).rows;
+    expect(Object.fromEntries(motivos.map((r) => [r.recording_id === semResposta ? "semResposta" : r.recording_id === estranho ? "estranho" : "antiga", r.end_reason]))).toEqual({ semResposta: "tempo_sem_resposta", estranho: null, antiga: null });
     const visible = (person: string) => withPerson(app, person, db => db.select().from(callSchema.whatsappCalls).where(eq(callSchema.whatsappCalls.id, call)));
     expect(await visible(a)).toHaveLength(1);
     for (const person of [b, adminId, director]) expect(await visible(person)).toHaveLength(0);

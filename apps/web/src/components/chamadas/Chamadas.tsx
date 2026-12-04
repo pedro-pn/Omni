@@ -1,9 +1,10 @@
 import { formatarTelefone } from "@omni/core";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { MessageCircle, Mic, MicOff, Pause, Phone, PhoneCall, PhoneIncoming, PhoneOff, X } from "lucide-react";
+import { MessageCircle, Mic, MicOff, Pause, Phone, PhoneCall, PhoneIncoming, PhoneMissed, PhoneOff, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { acaoChamada, painelChamadas, type PainelChamadas } from "../../lib/chamadas-fns.ts";
+import { acompanharLigacaoFeita, type LigacaoAcompanhada } from "../../lib/fim-da-ligacao.ts";
 import { chamandoOContato, tocarTomDeChamada } from "../../lib/tom-de-chamada.ts";
 import { CampoDeLigar } from "./CampoDeLigar.tsx";
 import { ItemDeLigacao } from "./ItemDeLigacao.tsx";
@@ -409,6 +410,28 @@ export function Chamadas({
     return tocarTomDeChamada(ctx);
   }, [chamandoContato, audioPronto]);
 
+  // Ligação feita que chamou e acabou sem ninguém atender: "Não atendida" na barra por alguns segundos
+  // (não quando a própria pessoa encerrou). Na lista, pelo motivo que o serviço de voz manda (0114).
+  const acompanhada = useRef<LigacaoAcompanhada | null>(null);
+  const [naoAtendida, setNaoAtendida] = useState<string | null>(null);
+  useEffect(() => {
+    const r = acompanharLigacaoFeita(acompanhada.current, chamada);
+    acompanhada.current = r.agora;
+    if (r.naoAtendida) setNaoAtendida(nomeDoContato(p, numberId, r.naoAtendida.peer));
+    else if (chamada) setNaoAtendida(null);
+    // p e numberId só dão o nome: o que importa é a mudança da chamada.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [chamada]);
+  useEffect(() => {
+    if (!naoAtendida) return;
+    const t = window.setTimeout(() => setNaoAtendida(null), 8000);
+    return () => window.clearTimeout(t);
+  }, [naoAtendida]);
+  const encerrar = () => {
+    if (acompanhada.current && acompanhada.current.id === chamada?.id) acompanhada.current = { ...acompanhada.current, encerrei: true };
+    acao.mutate({ action: "hangup" });
+  };
+
   // Abrir a tela marca as perdidas como vistas.
   useEffect(() => {
     if (visivel) gravarLocal(CHAVE_VISTAS, String(Date.now()));
@@ -525,10 +548,21 @@ export function Chamadas({
           <button type="button" className={botao} onClick={abrir}>
             Abrir
           </button>
-          <button type="button" className={botaoVermelho} aria-label="Encerrar" onClick={() => acao.mutate({ action: "hangup" })}>
+          <button type="button" className={botaoVermelho} aria-label="Encerrar" onClick={encerrar}>
             <PhoneOff size={16} />
           </button>
           {erro && <p className="w-full text-xs text-vermelho">{erro}</p>}
+        </div>
+      )}
+      {naoAtendida && !chamada && !visivel && (
+        <div role="status" className="fixed bottom-20 right-4 z-50 flex items-center gap-2 rounded-xl border border-linha bg-superficie p-3 shadow-2xl md:bottom-4">
+          <PhoneMissed size={18} className="text-vermelho" aria-hidden />
+          <span className="text-sm">
+            <b>{naoAtendida}</b> · Não atendida
+          </span>
+          <button type="button" className={botao} aria-label="Fechar" onClick={() => setNaoAtendida(null)}>
+            <X size={16} />
+          </button>
         </div>
       )}
       {escolhendo && (
@@ -632,6 +666,14 @@ export function Chamadas({
                     }}
                   />
                   {!!estado?.allowed.length && <p className="text-xs text-muted">Neste teste, os destinos permitidos são: {estado.allowed.join(", ")}.</p>}
+                  {naoAtendida && !chamada && (
+                    <p className="flex items-center gap-2 border-t border-linha pt-3" role="status">
+                      <PhoneMissed size={18} className="text-vermelho" aria-hidden />
+                      <span>
+                        <b>{naoAtendida}</b> · Não atendida
+                      </span>
+                    </p>
+                  )}
                   {chamada && !tocando && (
                     <div className="flex flex-wrap items-center gap-2 border-t border-linha pt-3" role="status">
                       <span>
@@ -658,7 +700,7 @@ export function Chamadas({
                           {mudo ? <MicOff size={16} /> : <Mic size={16} />} {mudo ? "Reativar microfone" : "Silenciar"}
                         </button>
                       )}
-                      <button type="button" className={botaoVermelho} onClick={() => acao.mutate({ action: "hangup" })}>
+                      <button type="button" className={botaoVermelho} onClick={encerrar}>
                         <PhoneOff size={16} /> Encerrar
                       </button>
                     </div>
