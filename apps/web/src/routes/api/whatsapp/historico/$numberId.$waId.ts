@@ -40,7 +40,7 @@ export const Route = createFileRoute("/api/whatsapp/historico/$numberId/$waId")(
         if (!n) return texto("Você não tem acesso a este arquivo.", 403);
         const pedido = new URL(request.url).searchParams.get("nome");
         try {
-          const arquivo = await w.whatsapp.midia(n.instancia, waId.data);
+          const arquivo = await w.whatsapp.midia(n.instancia, waId.data, { sinal: request.signal });
           if (arquivo.conteudo.length > MAX_BYTES) return texto("Arquivo grande demais para abrir pelo Omni.", 413);
           const emLinha = EM_LINHA.test(arquivo.mimetype);
           const nome = nomeSeguro(pedido ?? arquivo.nome ?? "whatsapp");
@@ -55,6 +55,8 @@ export const Route = createFileRoute("/api/whatsapp/historico/$numberId/$waId")(
             },
           });
         } catch (error) {
+          // O navegador desistiu (trocou de conversa, fechou a tela): ninguém lê a resposta e não é erro.
+          if (request.signal.aborted) return new Response(null, { status: 499 });
           if (error instanceof WhatsAppError && error.code === "inexistente") return texto("O arquivo não está mais disponível no WhatsApp.", 404);
           if (error instanceof WhatsAppError) return texto("Não foi possível buscar o arquivo agora.", 502);
           throw error;

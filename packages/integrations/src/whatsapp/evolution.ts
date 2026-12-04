@@ -44,6 +44,8 @@ export const telefoneDoJid = (jid: string | null | undefined) => (jid ? (jid.mat
 /** Destino aceito: número com DDI (só dígitos) ou JID de pessoa/grupo. */
 const DESTINO = /^(\d{10,15}|\d{8,15}@s\.whatsapp\.net|[\d-]{6,40}@g\.us)$/;
 const GRUPO = /^[\d-]{6,40}@g\.us$/;
+/** Tempo limite da chamada e, se houver, o sinal de quem pediu (o navegador que desistiu). */
+const comPrazo = (ms: number, sinal?: AbortSignal) => (sinal ? AbortSignal.any([AbortSignal.timeout(ms), sinal]) : AbortSignal.timeout(ms));
 
 const chaveEvolution = (c: ChaveDaMensagem) => ({ remoteJid: c.remoteJid, fromMe: c.fromMe, id: c.id, ...(c.participant ? { participant: c.participant } : {}) });
 
@@ -62,7 +64,7 @@ export class EvolutionClient implements WhatsApp {
     rota: string,
     instancia: string | null,
     corpo?: unknown,
-    opcoes: { consulta?: Record<string, string>; timeoutMs?: number } = {},
+    opcoes: { consulta?: Record<string, string>; timeoutMs?: number; sinal?: AbortSignal } = {},
   ): Promise<{ status: number; dados: unknown }> {
     if (instancia !== null && !INSTANCIA_VALIDA.test(instancia)) throw new WhatsAppError("Número do WhatsApp inválido", 400, "instancia_invalida");
     const url = `${this.base}/${rota}${instancia ? `/${instancia}` : ""}${opcoes.consulta ? `?${new URLSearchParams(opcoes.consulta)}` : ""}`;
@@ -72,10 +74,12 @@ export class EvolutionClient implements WhatsApp {
         method: metodo,
         headers: { apikey: this.o.chave, ...(corpo ? { "Content-Type": "application/json" } : {}) },
         body: corpo ? JSON.stringify(corpo) : undefined,
-        signal: AbortSignal.timeout(opcoes.timeoutMs ?? this.o.timeoutMs ?? 15_000),
+        signal: comPrazo(opcoes.timeoutMs ?? this.o.timeoutMs ?? 15_000, opcoes.sinal),
         redirect: "error",
       });
     } catch {
+      // Quem pediu desistiu (o navegador fechou a tela): não é falha da Evolution.
+      if (opcoes.sinal?.aborted) throw new WhatsAppError("Pedido cancelado", 499, "cancelado");
       throw new WhatsAppError("Evolution fora do ar", 503, "indisponivel");
     }
     const texto = await r.text();
@@ -373,10 +377,14 @@ export class EvolutionClient implements WhatsApp {
     return r;
   }
 
-  async midia(instancia: string, waId: string) {
+  async midia(instancia: string, waId: string, opcoes: { sinal?: AbortSignal } = {}) {
     if (!/^[A-Za-z0-9]{6,128}$/.test(waId)) throw new WhatsAppError("Mensagem inválida", 400);
-    const r = await this.chamar("POST", "chat/getBase64FromMediaMessage", instancia, { message: { key: { id: waId } }, convertToMp4: false }, { timeoutMs: 60_000 });
+    // Mídia antiga: a Evolution pede o arquivo de novo ao celular do dono e espera até 30 s
+    // (deploy/evolution/patch-reenvio-midia.mjs), mais 5 s e o endereço antigo; 60 s cobrem.
+    const r = await this.chamar("POST", "chat/getBase64FromMediaMessage", instancia, { message: { key: { id: waId } }, convertToMp4: false }, { timeoutMs: 60_000, sinal: opcoes.sinal });
     if (r.status === 400 || r.status === 404) throw new WhatsAppError("Arquivo não encontrado", 404, "inexistente");
+    // 201 com `null`: a mensagem guardada não tem arquivo (só messageContextInfo).
+    if (r.dados === null && (r.status === 200 || r.status === 201)) throw new WhatsAppError("Mensagem sem arquivo", 404, "inexistente");
     if (r.status !== 200 && r.status !== 201) this.falha("chat/getBase64FromMediaMessage", r.status);
     const m = z.object({ base64: z.string().min(1), mimetype: z.string(), fileName: z.string().nullable().optional() }).loose().safeParse(r.dados);
     if (!m.success) throw new WhatsAppError("Resposta inesperada da Evolution", 502);

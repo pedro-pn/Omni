@@ -38,6 +38,12 @@ RUN node /tmp/omni-chaves/patch-chaves-app-state.mjs \
     && node --check /evolution/dist/main.mjs \
     && node /tmp/omni-chaves/chaves-app-state.test.mjs \
     && rm -r /tmp/omni-chaves
+# Mídia antiga: o pedido de reenvio ao celular do dono tinha espera sem prazo (502 no Omni aos 60 s).
+COPY patch-reenvio-midia.mjs reenvio-midia.test.mjs /tmp/omni-reenvio/
+RUN node /tmp/omni-reenvio/patch-reenvio-midia.mjs \
+    && node --check /evolution/node_modules/baileys/lib/Socket/messages-send.js \
+    && node /tmp/omni-reenvio/reenvio-midia.test.mjs \
+    && rm -r /tmp/omni-reenvio
 COPY --from=ponte *.mjs /evolution/node_modules/baileys/lib/omni-chamada/
 RUN node /evolution/node_modules/baileys/lib/omni-chamada/patch.mjs \
     && node --check /evolution/node_modules/baileys/lib/Socket/index.js \
@@ -54,6 +60,7 @@ LABEL com.filtrovali.ponte-acoes="acoes-omni-18"
 LABEL com.filtrovali.patch-cve="baileys-cve-2026-48063-2"
 LABEL com.filtrovali.patch-chaves="app-state-keys-1"
 LABEL com.filtrovali.patch-ligacoes="historico-ligacoes-1"
+LABEL com.filtrovali.patch-reenvio-midia="baileys-media-retry-timeout-1"
 LABEL com.filtrovali.app="omni"
 # Travas do Omni: chave geral forte e senha do banco; com a ponte ligada, token forte.
 ENTRYPOINT ["/bin/bash", "-c", "if [ ${#AUTHENTICATION_API_KEY} -lt 32 ]; then echo 'AUTHENTICATION_API_KEY ausente ou curta (mínimo 32)'; exit 1; fi; case \"$DATABASE_CONNECTION_URI\" in *evolution:@*) echo 'senha do banco da Evolution ausente'; exit 1;; esac; if [ -n \"$OMNI_CHAMADA_PONTE\" ] && [ ${#OMNI_CHAMADA_TOKEN} -lt 32 ]; then echo 'OMNI_CHAMADA_TOKEN ausente ou curto (mínimo 32)'; exit 1; fi; if [ -n \"$OMNI_ACOES_TOKEN\" ] && [ ${#OMNI_ACOES_TOKEN} -lt 32 ]; then echo 'OMNI_ACOES_TOKEN curto (mínimo 32)'; exit 1; fi; . ./Docker/scripts/deploy_database.sh && npm run start:prod"]

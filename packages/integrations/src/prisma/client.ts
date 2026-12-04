@@ -315,7 +315,8 @@ export class PrismaClient {
           await this.sleep(1000 * 2 ** attempt);
           continue;
         }
-        throw new PrismaError(`Falha de rede no Prisma (${(error as Error).name})`, 0);
+        // Com a causa (rede, tempo esgotado): o worker reconhece a falha passageira (ehFalhaPassageira).
+        throw Object.assign(new PrismaError(`Falha de rede no Prisma (${(error as Error).name})`, 0), { cause: error });
       }
       if (response.ok) return response.json();
       const bruto = ((await response.json().catch(() => ({}))) ?? {}) as { error?: string | { code?: string }; requestId?: string };
