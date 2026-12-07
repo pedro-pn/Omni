@@ -8,25 +8,27 @@ RUN node /tmp/omni-presence/patch-presence.mjs \
     && node --check /evolution/node_modules/baileys/lib/Socket/socket.js \
     && node /tmp/omni-presence/presence.test.mjs \
     && rm -r /tmp/omni-presence
-# Nome da agenda do celular nos contatos que já existiam (o Omni mostrava só o número).
 # CVE-2026-48063 (Baileys < 7.0.0-rc12): a trava da correção aplicada no rc.9.
 COPY patch-cve-2026-48063.mjs cve-2026-48063.test.mjs /tmp/omni-cve/
 RUN node /tmp/omni-cve/patch-cve-2026-48063.mjs \
     && node --check /evolution/node_modules/baileys/lib/Utils/process-message.js \
     && node /tmp/omni-cve/cve-2026-48063.test.mjs \
     && rm -r /tmp/omni-cve
+# Correções no código da Evolution: vão no dist/main.js, o que ela roda (`npm run start:prod` = `node dist/main`),
+# e no dist/main.mjs (o mesmo código em ESM, que ninguém carrega); os testes conferem essa entrada.
+# Nome da agenda do celular nos contatos que já existiam (o Omni mostrava só o número).
 COPY patch-contatos.mjs contatos.test.mjs /tmp/omni-contatos/
 RUN node /tmp/omni-contatos/patch-contatos.mjs \
-    && node --check /evolution/dist/main.mjs \
+    && node --check /evolution/dist/main.js && node --check /evolution/dist/main.mjs \
     && node /tmp/omni-contatos/contatos.test.mjs \
     && rm -r /tmp/omni-contatos
 # Liga o @lid ao número na lista de contatos (nome da agenda nas conversas que chegam pelo @lid).
 COPY patch-lid.mjs lid.test.mjs /tmp/omni-lid/
 RUN node /tmp/omni-lid/patch-lid.mjs \
-    && node --check /evolution/dist/main.mjs \
+    && node --check /evolution/dist/main.js && node --check /evolution/dist/main.mjs \
     && node /tmp/omni-lid/lid.test.mjs \
     && rm -r /tmp/omni-lid
-# Por último (os patches acima conferem o hash do main.mjs). Chaves do app state lidas de volta com os bytes certos (sem isso: "bad decrypt" depois de reiniciar).
+# Por último (os patches acima conferem o hash do main.js e do main.mjs). Chaves do app state lidas de volta com os bytes certos (sem isso: "bad decrypt" depois de reiniciar).
 COPY patch-historico-ligacoes.mjs historico-ligacoes.test.mjs /tmp/omni-ligacoes/
 RUN node /tmp/omni-ligacoes/patch-historico-ligacoes.mjs \
     && node --check /evolution/node_modules/baileys/lib/Utils/validate-connection.js \
@@ -35,7 +37,7 @@ RUN node /tmp/omni-ligacoes/patch-historico-ligacoes.mjs \
     && rm -r /tmp/omni-ligacoes
 COPY patch-chaves-app-state.mjs chaves-app-state.test.mjs /tmp/omni-chaves/
 RUN node /tmp/omni-chaves/patch-chaves-app-state.mjs \
-    && node --check /evolution/dist/main.mjs \
+    && node --check /evolution/dist/main.js && node --check /evolution/dist/main.mjs \
     && node /tmp/omni-chaves/chaves-app-state.test.mjs \
     && rm -r /tmp/omni-chaves
 # Mídia antiga: o pedido de reenvio ao celular do dono tinha espera sem prazo (502 no Omni aos 60 s).
@@ -44,10 +46,10 @@ RUN node /tmp/omni-reenvio/patch-reenvio-midia.mjs \
     && node --check /evolution/node_modules/baileys/lib/Socket/messages-send.js \
     && node /tmp/omni-reenvio/reenvio-midia.test.mjs \
     && rm -r /tmp/omni-reenvio
-# Status: o Omni liga o readStatus (sem ele o status@broadcast nem chega); a leitura automática sai.
+# Status: o Omni liga o readStatus (sem ele o status@broadcast nem chega); a leitura automática sai e o status não pede a foto de status@broadcast (60 s de espera na fila do número).
 COPY patch-status.mjs status.test.mjs /tmp/omni-status/
 RUN node /tmp/omni-status/patch-status.mjs \
-    && node --check /evolution/dist/main.mjs \
+    && node --check /evolution/dist/main.js && node --check /evolution/dist/main.mjs \
     && node /tmp/omni-status/status.test.mjs \
     && rm -r /tmp/omni-status
 # Fila de pendentes do Baileys: pede os lotes de pendentes até o fim; status que vem como <status> tratado e confirmado; um item com erro não para a fila; Meta AI lida; status vencido só confirmado.
@@ -68,15 +70,15 @@ RUN node /evolution/node_modules/baileys/lib/omni-chamada/patch.mjs \
     && node --test /evolution/node_modules/baileys/lib/omni-chamada/acoes.test.mjs \
     && node /evolution/node_modules/baileys/lib/omni-chamada/acoes-baileys.check.mjs
 LABEL com.filtrovali.patch="baileys-partial-credential-presence-1"
-LABEL com.filtrovali.patch-contatos="evolution-contact-names-1"
-LABEL com.filtrovali.patch-lid="evolution-lid-mapping-1"
+LABEL com.filtrovali.patch-contatos="evolution-contact-names-2"
+LABEL com.filtrovali.patch-lid="evolution-lid-mapping-2"
 LABEL com.filtrovali.ponte="chamadas-omni-producao-1"
 LABEL com.filtrovali.ponte-acoes="acoes-omni-18"
 LABEL com.filtrovali.patch-cve="baileys-cve-2026-48063-2"
 LABEL com.filtrovali.patch-chaves="app-state-keys-1"
 LABEL com.filtrovali.patch-ligacoes="historico-ligacoes-1"
 LABEL com.filtrovali.patch-reenvio-midia="baileys-media-retry-timeout-1"
-LABEL com.filtrovali.patch-status="evolution-status-no-autoread-2"
+LABEL com.filtrovali.patch-status="evolution-status-no-autoread-3"
 LABEL com.filtrovali.patch-fila="baileys-offline-queue-3"
 LABEL com.filtrovali.app="omni"
 # Travas do Omni: chave geral forte e senha do banco; com a ponte ligada, token forte.

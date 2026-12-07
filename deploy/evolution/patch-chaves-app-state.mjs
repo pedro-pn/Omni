@@ -11,15 +11,18 @@ const raiz = process.argv[2] || '/evolution/dist';
 const arquivos = (dir) => readdirSync(dir).flatMap((n) => (statSync(join(dir, n)).isDirectory() ? arquivos(join(dir, n)) : [join(dir, n)]));
 const PADRAO = /\b([A-Za-z_$][\w$]*)\.Message\.AppStateSyncKeyData\.create\(/g;
 let total = 0;
-let noMain = 0;
+const nosMains = { 'main.js': 0, 'main.mjs': 0 };
 for (const f of arquivos(raiz).filter((f) => /\.(m?js)$/.test(f))) {
   const s = readFileSync(f, 'utf8');
   const n = (s.match(PADRAO) ?? []).length;
   if (!n) continue;
   writeFileSync(f, s.replace(PADRAO, '$1.Message.AppStateSyncKeyData.fromObject('));
   total += n;
-  if (f.endsWith('/main.mjs')) noMain = n;
+  for (const m of Object.keys(nosMains)) if (f === join(raiz, m)) nosMains[m] = n;
 }
-// main.mjs (o que a Evolution roda) tem os três gravadores de sessão: Redis, Prisma e arquivo.
-if (noMain !== 3) throw new Error(`Esperava 3 leituras de chave em main.mjs, achei ${noMain}; revise antes de aplicar`);
+// main.js (o que a Evolution roda: `node dist/main`) e main.mjs (o mesmo código em ESM) têm os três
+// gravadores de sessão: Redis, Prisma e arquivo.
+for (const [m, n] of Object.entries(nosMains)) {
+  if (n !== 3) throw new Error(`Esperava 3 leituras de chave em ${m}, achei ${n}; revise antes de aplicar`);
+}
 console.log(`EVOLUTION_APP_STATE_KEYS_FIXED ${total}`);

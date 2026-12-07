@@ -16,7 +16,10 @@ const lido = proto.Message.AppStateSyncKeyData.fromObject(gravado);
 assert.ok(Buffer.from(lido.keyData).equals(Buffer.alloc(32, 7)), 'fromObject devolve os bytes da chave');
 // Com os bytes já certos (cache em memória), fromObject mantém.
 assert.ok(Buffer.from(proto.Message.AppStateSyncKeyData.fromObject(original).keyData).equals(Buffer.alloc(32, 7)));
-const main = readFileSync('/evolution/dist/main.mjs', 'utf8');
-assert.equal((main.match(/AppStateSyncKeyData\.create\(/g) ?? []).length, 0);
-assert.equal((main.match(/AppStateSyncKeyData\.fromObject\(/g) ?? []).length, 3);
+// No main.js (o que a Evolution roda: `node dist/main`) e no main.mjs.
+for (const arquivo of ['/evolution/dist/main.js', '/evolution/dist/main.mjs']) {
+  const main = readFileSync(arquivo, 'utf8');
+  assert.equal((main.match(/AppStateSyncKeyData\.create\(/g) ?? []).length, 0, arquivo);
+  assert.equal((main.match(/AppStateSyncKeyData\.fromObject\(/g) ?? []).length, 3, arquivo);
+}
 console.log('APP_STATE_KEYS_TEST_OK');
