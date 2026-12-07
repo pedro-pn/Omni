@@ -28,7 +28,7 @@ O app é só para os colaboradores. São menos de 100 pessoas, provavelmente men
   - compartilhar de outro app.
 - **Distribuição privada, sem as lojas:**
   - **iPhone:** distribuição Ad Hoc pela conta Apple Developer da empresa (até 100 iPhones por ano). Cada aparelho é cadastrado, e o iOS 16+ exige o Modo de Desenvolvedor ligado.
-  - **Android:** APK assinado, verificado pela conta de organização do Google (exigência no Brasil desde 30/09/2026), baixado pela página "Instalar o app" do Omni.
+  - **Android:** APK assinado, registrado no Android Developer Console da empresa (verificação do Google, que vale no Brasil desde 30/09/2026 para as lojas e chega ao APK instalado direto em 2027), baixado pela página "Instalar o app" do Omni.
 - **Atualização das telas sem reinstalar:** um servidor de atualização próprio, assinado (`expo-updates`). Só as mudanças nativas pedem um novo binário.
 - **Aparelho pessoal, sem MDM:**
   - o app guarda pouco, num banco local cifrado;
@@ -56,7 +56,7 @@ O app é só para os colaboradores. São menos de 100 pessoas, provavelmente men
   - Estimativa: cerca de 40 semanas para uma pessoa com Claude Code.
 - **Paridade:** o web continua mudando toda semana. Cada função nova diz se entra no app (`docs/app-nativo/escopo.tsv`), e o contrato da API é versionado: não quebra o app instalado.
 - **Operação:**
-  - contas da empresa: Apple, US$ 99 por ano; Google, US$ 25 uma vez; D-U-N-S;
+  - contas da empresa: Apple, US$ 99 por ano; Android Developer Console, US$ 25 uma vez; D-U-N-S;
   - build na nuvem (EAS: grátis até 15 builds por sistema por mês, ou US$ 19 por mês);
   - um Mac recomendado a partir das ligações;
   - aparelhos de teste;

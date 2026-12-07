@@ -15,7 +15,7 @@
 | **Primeira versão (V1)** | Caixa, WhatsApp, Missões (Resumo, Interno/Gerencial, WhatsApp, Tarefas), Tarefas, sino, ligações e e-mail. Administração, Revisão semanal, Gestão e editor de imagem ficam no navegador. |
 | **Escopo** | 97 funções levantadas: **70 entram na V1** (54 já existem no web e são refeitas em nativo, 16 são novas), **18 ficam para depois** e **9 ficam no navegador** ([`escopo.tsv`](escopo.tsv)). |
 | **Prazo** | Cerca de 40 semanas (9 a 10 meses) para uma pessoa com Claude Code. O piloto começa por volta da semana 20, com caixa, WhatsApp e notificações. |
-| **Custos fixos** | Apple Developer Program: US$ 99 por ano. Conta de organização do Google: US$ 25, uma vez. Build na nuvem: grátis até 15 builds por sistema por mês, ou US$ 19 por mês. Mac recomendado a partir das ligações. Aparelhos de teste. |
+| **Custos fixos** | Apple Developer Program: US$ 99 por ano. Android Developer Console (conta de organização do Google, distribuição completa): US$ 25, uma vez. Build na nuvem: grátis até 15 builds por sistema por mês, ou US$ 19 por mês. Mac recomendado a partir das ligações. Aparelhos de teste. |
 
 ## 2. Por que um app nativo
 
@@ -192,7 +192,7 @@ Um aparelho removido só libera a vaga na renovação anual.
 **Piloto no iPhone:** o TestFlight interno dispensa o cadastro e o Modo de Desenvolvedor (até 100 pessoas, cada versão vale 90 dias). A licença da Apple trata o TestFlight como teste, então ele fica só para o piloto.
 
 **Android (sem a Play Store):**
-1. **Conta:** conta de organização no Google (Play Console, US$ 25, D-U-N-S). Ela verifica a empresa e registra o pacote e a chave de assinatura. O Brasil exige isso desde 30/09/2026 para instalar fora da loja. O app não é publicado na Play Store.
+1. **Conta:** Android Developer Console, a conta do Google para quem distribui só fora da Play Store, com **distribuição completa** (US$ 25, D-U-N-S, site confirmado no Google Search Console). Ela verifica a empresa e registra o pacote e a chave de assinatura. A distribuição limitada, grátis, só alcança 50 aparelhos. A verificação vale no Brasil desde 30/09/2026 para instalações pelas lojas participantes; o APK instalado direto ainda não é conferido, e a regra chega a todos os aparelhos em 2027. Registrar desde o início evita que o app pare de instalar quando ela chegar ao APK. O app não é publicado na Play Store.
 2. **Download:** APK assinado na página **Instalar o app** do Omni, só com login, com QR code.
 3. **Instalação:** a pessoa permite uma vez que o navegador instale apps.
 4. **Atualização:** as telas pelo servidor de atualização. Para um binário novo, o app avisa, baixa e pede para instalar.
@@ -370,5 +370,5 @@ docs/app-nativo/              este plano, escopo.tsv, etapas.tsv, instalar.md, t
 
 - **Expo:** [SDK 58](https://expo.dev/changelog/sdk-58) · [distribuição interna (Ad Hoc)](https://docs.expo.dev/build/internal-distribution/) · [Modo de Desenvolvedor no iOS](https://docs.expo.dev/guides/ios-developer-mode/) · [preços do EAS](https://expo.dev/pricing) · [assinatura das atualizações](https://docs.expo.dev/eas-update/code-signing/) · [protocolo de atualização](https://docs.expo.dev/technical-specs/expo-updates-1/)
 - **Apple:** [cadastro de aparelhos e limite de 100](https://developer.apple.com/help/account/devices/devices-overview) · [Enterprise Program](https://developer.apple.com/programs/enterprise/enroll/) · [mudanças do iOS no Brasil (06/2026)](https://www.apple.com/newsroom/2026/06/apple-announces-changes-to-ios-in-brazil/)
-- **Google:** [verificação de desenvolvedor do Android](https://developer.android.com/developer-verification/guides)
+- **Google:** [verificação de desenvolvedor do Android](https://developer.android.com/developer-verification/guides) · [distribuição completa](https://developer.android.com/developer-verification/guides/full-distribution) · [perguntas frequentes](https://developer.android.com/developer-verification/guides/faq)
 - **Bibliotecas:** [alternativas ao react-native-callkeep em 2026](https://swmansion.com/blog/react-native-callkeep-alternative-2026/) · [MSAL no iOS: navegador do sistema](https://learn.microsoft.com/entra/msal/objc/customize-webviews)
