@@ -299,7 +299,9 @@ if (modoRetencao !== "desligada") {
 
 if (env.WHATSAPP_EVOLUTION_URL && env.WHATSAPP_EVOLUTION_KEY) {
   const evolution = new EvolutionClient({ url: env.WHATSAPP_EVOLUTION_URL, chave: env.WHATSAPP_EVOLUTION_KEY });
-  await tarefa("whatsapp-estado", "*/5 * * * *", () => conferirNumeros(db, evolution));
+  // Configurações do Omni conferidas uma vez por número enquanto o worker está no ar (readStatus dos status).
+  const configuracaoConferida = new Set<string>();
+  await tarefa("whatsapp-estado", "*/5 * * * *", () => conferirNumeros(db, evolution, configuracaoConferida));
   await tarefa("whatsapp-recuperar", "*/10 * * * *", () => recuperarRecentes(db, evolution));
   // Uma vez por número (0105): completa citação e marcações das mensagens dos últimos 30 dias.
   await tarefa("whatsapp-contexto", "25 * * * *", () => completarContextoAntigo(db, evolution));

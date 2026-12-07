@@ -110,6 +110,9 @@ describe("Omni de ponta a ponta", () => {
       await trilho.getByRole("button", { name: aba }).click();
       await page.waitForTimeout(1200);
     }
+    // Status do WhatsApp no trilho (07/12/2026): a lista abre mesmo sem número conectado.
+    await trilho.getByRole("button", { name: /^Status/ }).click();
+    await page.getByRole("button", { name: "Adicionar status" }).waitFor();
     expect(erros).toEqual([]);
     // Abrir o WhatsApp sem número mostra o botão; o número (instância do WhatsApp) só nasce no clique.
     await trilho.getByRole("button", { name: "Caixa" }).click();

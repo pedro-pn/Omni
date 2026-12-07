@@ -22,6 +22,20 @@ export type Novidade = {
 
 export const NOVIDADES: Novidade[] = [
   {
+    id: "status-no-trilho",
+    titulo: "Status do WhatsApp no trilho",
+    texto: "Os status dos seus contatos agora ficam no Status do trilho (no celular, na barra de baixo), com um ponto verde quando há novos. Quem postou status ganha o anel verde na foto; depois de visto, ele fica mais claro.",
+    imagem: {
+      src: "/novidades/status-no-trilho.gif",
+      largura: 720,
+      altura: 476,
+      alt: "Na lista de conversas, as fotos de quem postou status têm um anel verde. Um toque em Status no trilho abre a lista de status; tocando num contato, os status passam em tela cheia; depois de vistos, o anel da foto fica mais claro.",
+    },
+    // De 07/12 a 13/12/2026: até a meia-noite de 14/12 em Brasília.
+    ate: "2026-12-14T00:00:00-03:00",
+    modulo: "whatsapp",
+  },
+  {
     id: "arrastar-para-conversa",
     titulo: "Arraste arquivos para cima de uma conversa",
     texto: "Solte uma foto ou um documento sobre uma conversa da lista: ela abre já com a prévia do envio. Escreva a legenda, edite a foto se quiser e envie.",

@@ -66,10 +66,22 @@ describe.skipIf(!available)("estado dos números de WhatsApp", () => {
       "omni-wkr003": { estado: "conectado", telefone: "5547900000003", nomePerfil: "Gestão" },
     };
     const chamadas: string[] = [];
+    const configurados: string[] = [];
+    const conferidos = new Set<string>();
     // Números de outros arquivos de teste respondem com o estado que já têm (sem mexer neles).
-    const r = await conferirNumeros(db(), { estado: async (i) => (chamadas.push(i), estados[i] ?? (await comoEsta(i))) });
+    const evolution = {
+      estado: async (i: string) => (chamadas.push(i), estados[i] ?? (await comoEsta(i))),
+      garantirConfiguracao: async (i: string) => (configurados.push(i), i === "omni-wkr001"),
+    };
+    const r = await conferirNumeros(db(), evolution, conferidos);
     expect(r.erros).toBe(0);
+    expect(r.configurados).toBe(1);
     expect(chamadas).not.toContain("omni-wkr004");
+    // Configurações do Omni (readStatus) reaplicadas uma vez por número enquanto o worker está no ar.
+    expect(configurados.filter((i) => i.startsWith("omni-wkr")).sort()).toEqual(["omni-wkr001", "omni-wkr002", "omni-wkr003"]);
+    configurados.length = 0;
+    await conferirNumeros(db(), evolution, conferidos);
+    expect(configurados.filter((i) => i.startsWith("omni-wkr"))).toEqual([]);
     expect(await lista()).toEqual({
       "omni-wkr001": ["desconectado", "5547900000001", false],
       "omni-wkr002": ["criado", null, false],
@@ -79,9 +91,21 @@ describe.skipIf(!available)("estado dos números de WhatsApp", () => {
   });
 
   it("Evolution fora do ar: para a rodada sem mudar nada; aparelho repetido vira aviso", async () => {
-    const fora = await conferirNumeros(db(), { estado: async () => { throw new WhatsAppError("fora", 503, "indisponivel"); } });
+    const semConfig = async () => false;
+    const fora = await conferirNumeros(db(), { estado: async () => { throw new WhatsAppError("fora", 503, "indisponivel"); }, garantirConfiguracao: semConfig });
     expect(fora.erros).toBe(1);
+    // Configuração recusada: conta como erro, não para a rodada nem o estado.
+    const conferidos = new Set<string>();
+    const recusada = await conferirNumeros(
+      db(),
+      { estado: async (i) => (i.startsWith("omni-wkr") ? { estado: "conectado", telefone: null, nomePerfil: null } : comoEsta(i)), garantirConfiguracao: async () => { throw new WhatsAppError("fora", 503, "indisponivel"); } },
+      conferidos,
+    );
+    expect(recusada.erros).toBeGreaterThanOrEqual(3);
+    expect(conferidos.size).toBe(0);
+    expect((await lista())["omni-wkr003"]).toEqual(["conectado", null, false]);
     const repetido = await conferirNumeros(db(), {
+      garantirConfiguracao: semConfig,
       estado: async (i) =>
         i === "omni-wkr003" ? { estado: "conectado", telefone: "5547900000001", nomePerfil: null } : i.startsWith("omni-wkr") ? { estado: "conectado", telefone: null, nomePerfil: null } : comoEsta(i),
     });
