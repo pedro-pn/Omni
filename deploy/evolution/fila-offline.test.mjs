@@ -1,6 +1,8 @@
 // Confere, na imagem, a fila de pendentes do Baileys (patch-fila-offline.mjs): roda a fila instalada, a
-// leitura da mensagem da Meta AI e o caminho do <status>, com o WhatsApp simulado. Sem socket, rede ou sessão.
+// leitura da mensagem da Meta AI, o caminho do <status> e os pedidos de lotes de pendentes, com o WhatsApp
+// simulado. Sem socket, rede ou sessão.
 import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 
@@ -109,4 +111,94 @@ assert.deepEqual(JSON.parse(JSON.stringify(enviados[0])), {
   tag: 'ack',
   attrs: { id: stanza.attrs.id, to: 'status@broadcast', class: 'status', error: '487', participant: '100000000000001@lid', type: 'media' },
 });
+
+// 6. Lotes de pendentes (Socket/socket.js): pede o próximo lote quando o anterior para de chegar, e por
+// garantia a cada 10 s sem nada, até o <ib><offline> do fim ou o fim da conexão.
+const socketJs = readFileSync(`${root}/Socket/socket.js`, 'utf8');
+const blocoInicio = socketJs.indexOf('    // Omni: lotes de pendentes (início)');
+const blocoFim = socketJs.indexOf('    // Omni: lotes de pendentes (fim)');
+assert(blocoInicio > 0 && blocoFim > blocoInicio, 'trecho dos lotes instalado');
+assert.equal(socketJs.match(/tag: 'offline_batch'/g)?.length, 1, 'um só lugar pede lotes');
+assert.match(socketJs, /ws\.on\('CB:ib,,offline', \(node\) => \{\n\s+offlineCatchUp\.stop\(\);/, 'o fim das pendentes para os pedidos');
+assert.match(socketJs, /closed = true;\n\s+offlineCatchUp\?\.stop\(\);/, 'o fim da conexão para os pedidos');
+// Relógio controlado: os timers só andam com avancar().
+let agora = 0;
+let proximoId = 1;
+const timers = new Map();
+const agenda = (fn, ms, repete) => { const id = proximoId++; timers.set(id, { fn, quando: agora + ms, ms, repete }); return id; };
+async function avancar(ms) {
+  const ate = agora + ms;
+  for (;;) {
+    const [id, t] = [...timers].filter(([, x]) => x.quando <= ate).sort((a, b) => a[1].quando - b[1].quando)[0] ?? [];
+    if (!t) break;
+    agora = t.quando;
+    if (t.repete) t.quando += t.ms; else timers.delete(id);
+    t.fn();
+    await new Promise((r) => setImmediate(r));
+  }
+  agora = ate;
+}
+const wsLotes = new EventEmitter();
+const pedidos = [];
+const lotes = vm.createContext({
+  ws: wsLotes,
+  closed: false,
+  logger: { info: () => {}, debug: () => {}, warn: () => {} },
+  sendNode: async (no) => { pedidos.push(JSON.parse(JSON.stringify(no))); },
+  setTimeout: (fn, ms) => agenda(fn, ms, false),
+  setInterval: (fn, ms) => agenda(fn, ms, true),
+  clearTimeout: (id) => timers.delete(id),
+  clearInterval: (id) => timers.delete(id),
+  Uint8Array,
+  JSON,
+});
+vm.runInContext(socketJs.slice(blocoInicio, blocoFim), lotes, { timeout: 1000 });
+const pedido = { tag: 'ib', attrs: {}, content: [{ tag: 'offline_batch', attrs: { count: '100' } }] };
+const pendente = (i) => wsLotes.emit('frame', { tag: 'message', attrs: { id: `P${i}`, offline: '1' } });
+// Sem preview, nada é pedido.
+pendente(0);
+await avancar(1000);
+assert.equal(pedidos.length, 0, 'sem offline_preview não pede lote');
+// O preview pede o primeiro lote; cada lote que para de chegar pede o próximo.
+await wsLotes.listeners('CB:ib,,offline_preview')[0]({ tag: 'ib', attrs: {}, content: [] });
+assert.deepEqual(pedidos, [pedido], 'primeiro lote no preview');
+for (let i = 0; i < 100; i++) pendente(i);
+await avancar(50);
+assert.equal(pedidos.length, 1, 'espera o lote parar de chegar');
+await avancar(100);
+assert.equal(pedidos.length, 2, 'segundo lote pedido depois do primeiro');
+for (let i = 0; i < 37; i++) pendente(i);
+await avancar(150);
+assert.equal(pedidos.length, 3, 'terceiro lote pedido');
+// Mensagem ao vivo e quadro binário não contam.
+wsLotes.emit('frame', { tag: 'message', attrs: { id: 'AO-VIVO' } });
+wsLotes.emit('frame', new Uint8Array([1, 2]));
+await avancar(150);
+assert.equal(pedidos.length, 3, 'só o que vem como pendente conta');
+// Garantia: o servidor não mandou nada e o fim não veio — pede de novo a cada 10 s sem nada.
+await avancar(20_000);
+assert.equal(pedidos.length, 4, 'pede de novo depois de 10 s parado');
+await avancar(10_000);
+assert.equal(pedidos.length, 5);
+// Parado por 5 min, desiste da garantia (sem pedido sem fim).
+await avancar(10 * 60_000);
+const depoisDeParado = pedidos.length;
+assert(depoisDeParado <= 5 + 30, 'a garantia tem limite');
+await avancar(10 * 60_000);
+assert.equal(pedidos.length, depoisDeParado, 'nenhum pedido depois do limite');
+// O fim das pendentes (<ib><offline>) para tudo; um novo preview (outra conexão) recomeça.
+await wsLotes.listeners('CB:ib,,offline_preview')[0]({ tag: 'ib', attrs: {}, content: [] });
+const aposNovoPreview = pedidos.length;
+lotes.offlineCatchUp.stop();
+for (let i = 0; i < 100; i++) pendente(i);
+await avancar(60_000);
+assert.equal(pedidos.length, aposNovoPreview, 'nada pedido depois do fim das pendentes');
+assert.equal(timers.size, 0, 'nenhum timer ficou ligado');
+// Conexão fechada: não pede mais.
+await wsLotes.listeners('CB:ib,,offline_preview')[0]({ tag: 'ib', attrs: {}, content: [] });
+lotes.closed = true;
+const aposFechar = pedidos.length;
+for (let i = 0; i < 100; i++) pendente(i);
+await avancar(60_000);
+assert.equal(pedidos.length, aposFechar, 'conexão fechada não pede lote');
 console.log('FILA_OFFLINE_TEST_OK');

@@ -3,8 +3,8 @@ import { join } from 'node:path';
 
 // Fila de pendentes do Baileys 7.0.0-rc.9 (07/12/2026). Na produção, o servidor derrubava a conexão a cada
 // ~50 min ("stream errored out" com <ack class="status"…>), nenhum status de contato chegava e, num número,
-// as mensagens chegavam ao Omni com ~22 h de atraso desde 01/12. Quatro correções do Baileys atual,
-// aplicadas aqui no rc.9:
+// as mensagens chegavam ao Omni com ~22 h de atraso desde 01/12. Cinco correções do Baileys (atual ou
+// em revisão), aplicadas aqui no rc.9:
 //  1. A fila de pendentes (makeOfflineNodeProcessor) parava DE VEZ quando um item dava erro: o erro
 //     saía do laço e `isProcessing` ficava `true`, então nada mais da fila era tratado nem confirmado
 //     até a próxima conexão. Agora cada item tem o próprio `catch` (Baileys: offline-node-processor.ts).
@@ -22,6 +22,13 @@ import { join } from 'node:path';
 //     <status> segue o caminho das mensagens (Baileys #2958, "handle and ack the <status> stanza";
 //     issue #2858): decifra, vira status@broadcast e é confirmado (recibo de entrega; no erro, ack com
 //     class="status", que o sendMessageAck tira da tag).
+//  5. Só um lote de pendentes por conexão (Socket/socket.js): no offline_preview o rc.9 pedia UM
+//     <offline_batch count="100"/> e nunca mais. O servidor entrega um lote por pedido e segura o resto —
+//     inclusive o que chega ao vivo — até o próximo pedido; com mais de 100 pendentes, o número parecia
+//     conectado e não recebia mais nada, e cada reconexão trazia só mais um lote (o número que ficou
+//     ~22 h atrasado não saía do atraso). Agora, como o WhatsApp Web (WAWebOfflineHandler), pede o
+//     próximo lote 100 ms depois que o anterior para de chegar e, por garantia, a cada 10 s sem nada,
+//     até o <ib><offline> que marca o fim (Baileys issue #2954, PRs #2926 e #3014, ainda abertos).
 // Sem conferir o SHA-256 dos arquivos (o patch da CVE muda o decode-wa-message.js antes): cada trecho é
 // conferido por inteiro e precisa aparecer uma vez só. Roda antes da ponte das chamadas, que confere o
 // SHA-256 do messages-recv.js já com esta correção (evolution-bridge/patch.mjs): mudou o texto daqui,
@@ -106,6 +113,107 @@ const decode = trocar(
   'mensagem da Meta AI',
 );
 
+// 5. Socket/socket.js: pedir os lotes de pendentes até o fim. O estado fica num `var` (içado) porque o
+// end() o encerra e pode, em tese, rodar antes desta parte do makeSocket.
+const socketFile = join(root, 'Socket/socket.js');
+let socket = readFileSync(socketFile, 'utf8');
+socket = trocar(
+  socket,
+  "    ws.on('CB:ib,,offline_preview', async (node) => {\n" +
+    "        logger.info('offline preview received', JSON.stringify(node));\n" +
+    '        await sendNode({\n' +
+    "            tag: 'ib',\n" +
+    '            attrs: {},\n' +
+    "            content: [{ tag: 'offline_batch', attrs: { count: '100' } }]\n" +
+    '        });\n' +
+    '    });\n',
+  `    // Omni: lotes de pendentes (início)
+    // O servidor entrega as pendentes um lote por pedido <offline_batch> e segura o resto, inclusive o que
+    // chega ao vivo, até o próximo pedido. Como o WhatsApp Web: pede o próximo 100 ms depois que um lote
+    // para de chegar e, por garantia, a cada 10 s sem nada (até 5 min parado), até o <ib><offline> do fim.
+    var offlineCatchUp = {
+        active: false,
+        sinceRequest: 0,
+        idleChecks: 0,
+        batchTimer: undefined,
+        fallbackTimer: undefined,
+        stop() {
+            this.active = false;
+            this.sinceRequest = 0;
+            clearTimeout(this.batchTimer);
+            clearInterval(this.fallbackTimer);
+        }
+    };
+    const requestOfflineBatch = async (reason) => {
+        if (closed || !offlineCatchUp.active) {
+            return;
+        }
+        offlineCatchUp.sinceRequest = 0;
+        logger.debug({ reason }, 'requesting offline batch');
+        try {
+            await sendNode({
+                tag: 'ib',
+                attrs: {},
+                content: [{ tag: 'offline_batch', attrs: { count: '100' } }]
+            });
+        }
+        catch (error) {
+            logger.warn({ error }, 'failed to request offline batch');
+        }
+    };
+    ws.on('frame', (frame) => {
+        if (!offlineCatchUp.active || frame instanceof Uint8Array || frame?.attrs?.offline === undefined) {
+            return;
+        }
+        offlineCatchUp.sinceRequest += 1;
+        offlineCatchUp.idleChecks = 0;
+        clearTimeout(offlineCatchUp.batchTimer);
+        offlineCatchUp.batchTimer = setTimeout(() => {
+            if (offlineCatchUp.sinceRequest) {
+                void requestOfflineBatch('offline batch received');
+            }
+        }, 100);
+    });
+    ws.on('CB:ib,,offline_preview', async (node) => {
+        logger.info('offline preview received', JSON.stringify(node));
+        offlineCatchUp.stop();
+        offlineCatchUp.active = true;
+        offlineCatchUp.idleChecks = 0;
+        await requestOfflineBatch('offline preview');
+        if (closed || !offlineCatchUp.active) {
+            return;
+        }
+        offlineCatchUp.fallbackTimer = setInterval(() => {
+            offlineCatchUp.idleChecks += 1;
+            if (closed || offlineCatchUp.idleChecks > 30) {
+                clearInterval(offlineCatchUp.fallbackTimer);
+                return;
+            }
+            if (offlineCatchUp.idleChecks > 1) {
+                void requestOfflineBatch('offline catch-up not finished yet');
+            }
+        }, 10000);
+    });
+    // Omni: lotes de pendentes (fim)
+`,
+  'lotes de pendentes',
+);
+socket = trocar(
+  socket,
+  "    ws.on('CB:ib,,offline', (node) => {\n",
+  "    ws.on('CB:ib,,offline', (node) => {\n" + '        offlineCatchUp.stop(); // Omni: fim das pendentes\n',
+  'fim das pendentes',
+);
+socket = trocar(
+  socket,
+  '        closed = true;\n' + "        logger.info({ trace: error?.stack }, error ? 'connection errored' : 'connection closed');\n",
+  '        closed = true;\n' +
+    '        offlineCatchUp?.stop(); // Omni: lotes de pendentes\n' +
+    "        logger.info({ trace: error?.stack }, error ? 'connection errored' : 'connection closed');\n",
+  'fim da conexão',
+);
+
 writeFileSync(recvFile, recv);
 writeFileSync(decodeFile, decode);
+writeFileSync(socketFile, socket);
 console.log('BAILEYS_OFFLINE_QUEUE_FIXED');
