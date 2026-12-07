@@ -1,5 +1,6 @@
-import { createFileRoute, Link, redirect } from "@tanstack/react-router";
+import { createFileRoute, Link, redirect, useNavigate } from "@tanstack/react-router";
 import { ArrowLeft } from "lucide-react";
+import { useEffect, useState } from "react";
 import { z } from "zod";
 
 import { Caixas } from "../components/admin/Caixas.tsx";
@@ -14,6 +15,8 @@ import { Seguranca } from "../components/admin/Seguranca.tsx";
 import { getMe } from "../lib/session-fns.ts";
 import { Modulos } from "../components/admin/Modulos.tsx";
 import { FaixaRolavel } from "../components/comum/FaixaRolavel.tsx";
+import { NotificacoesApp } from "../components/shell/NotificacoesApp.tsx";
+import { Trilho } from "../components/shell/Trilho.tsx";
 
 const ABAS = [
   { id: "pessoas", rotulo: "Pessoas" },
@@ -46,9 +49,28 @@ function Admin() {
   const { me } = Route.useRouteContext();
   const { aba } = Route.useSearch();
   const souAdmin = me.profiles.includes("admin");
+  const navigate = useNavigate();
+  const [notificacoesAbertas, setNotificacoesAbertas] = useState(false);
+  // O trilho fica à esquerda (07/12/2026): como na tela única, só a coluna da Administração rola.
+  useEffect(() => {
+    document.documentElement.classList.add("tela-unica");
+    return () => document.documentElement.classList.remove("tela-unica");
+  }, []);
+  // Tocar numa vista ou num aviso do sino volta à tela única, já nela (links que ela entende).
+  const irPara = (href: string) => void navigate({ href });
 
   return (
-    <div className="min-h-full bg-fundo">
+    <div className="fixed inset-0 grid grid-cols-[minmax(0,1fr)] grid-rows-[1fr_auto] overflow-hidden bg-floresta pt-[env(safe-area-inset-top)] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] md:grid-cols-[64px_minmax(0,1fr)] md:grid-rows-1">
+      <Trilho
+        me={me}
+        ativa="admin"
+        onVista={(v) => irPara(`/?ver=${v}`)}
+        onAbrirTarefa={(id) => irPara(`/?tarefa=${id}`)}
+        onAbrirMissao={(id) => irPara(`/?missao=${id}&aba=interno`)}
+        onNotificacoes={() => setNotificacoesAbertas(true)}
+      />
+      {notificacoesAbertas && <NotificacoesApp fechar={() => setNotificacoesAbertas(false)} />}
+      <div className="min-h-0 overflow-y-auto bg-fundo">
       <header className="flex items-center gap-3 bg-floresta px-4 py-3 text-white">
         <Link to="/" aria-label="Voltar ao Omni" className="rounded-md p-1.5 hover:bg-white/10">
           <ArrowLeft size={20} />
@@ -85,6 +107,7 @@ function Admin() {
         {aba === "desempenho" && souAdmin && <Desempenho />}
         {aba === "modulos" && <Modulos />}
       </main>
+      </div>
     </div>
   );
 }

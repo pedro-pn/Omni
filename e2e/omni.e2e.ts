@@ -158,6 +158,10 @@ describe("Omni de ponta a ponta", () => {
     const dir = await entrar("e2e.diretoria@omni.invalid");
     await dir.page.goto("/admin?aba=seguranca");
     await dir.page.getByRole("link", { name: "Segurança" }).waitFor();
+    // O trilho continua na Administração, com a engrenagem acesa (07/12/2026).
+    const trilho = dir.page.getByRole("navigation", { name: "Navegação principal" });
+    await trilho.getByRole("button", { name: "Caixa" }).waitFor();
+    expect(await trilho.getByRole("link", { name: "Administração" }).getAttribute("aria-current")).toBe("page");
     // Desempenho (E19): só para quem administra.
     await pessoa("e2e.admin@omni.invalid", ["admin"]);
     const adm = await entrar("e2e.admin@omni.invalid");
