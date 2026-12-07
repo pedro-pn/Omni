@@ -8,7 +8,7 @@ const patches = [
     'return makeCommunitiesSocket(newConfig);', 'return attachCalls(makeCommunitiesSocket(newConfig), newConfig);', 'attachCalls'],
   // Original do rc.9 ou com a correção da fila de pendentes do Omni (deploy/evolution/patch-fila-offline.mjs,
   // aplicada antes da ponte nas duas imagens): só as duas versões conhecidas.
-  ['Socket/messages-recv.js', ['8b9329ddf95fa7a1785826d8861af236f5f055ff22a5ed1ce52afdf9565d873e', 'f35ad093e680f3df83680c16a6fad907584ac2e05891de209f064e3b577f97f4'],
+  ['Socket/messages-recv.js', ['8b9329ddf95fa7a1785826d8861af236f5f055ff22a5ed1ce52afdf9565d873e', '8f4d81343c3a2c7b254485b22bbb9c9a6a24f7fe72e94f493143e2b14a7108f9'],
     "ws.on('CB:call', async (node) => {", "ws.on('CB:call', async (node) => {\n        if (await forwardCall(sock, node)) return;", 'forwardCall'],
 ];
 // Validar TODOS os hashes antes de escrever qualquer arquivo.

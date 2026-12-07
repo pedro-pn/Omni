@@ -1,10 +1,10 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-// Fila de pendentes do Baileys 7.0.0-rc.9 (07/12/2026). Na produção, mensagens pendentes (as que o
-// WhatsApp entrega ao reconectar) deixavam de ser confirmadas e o servidor derrubava a conexão a cada
-// ~50 min ("stream errored out" com <ack class="status"…>); num número, as mensagens chegavam ao Omni
-// com ~22 h de atraso desde 01/12. Três correções do Baileys atual, aplicadas aqui no rc.9:
+// Fila de pendentes do Baileys 7.0.0-rc.9 (07/12/2026). Na produção, o servidor derrubava a conexão a cada
+// ~50 min ("stream errored out" com <ack class="status"…>), nenhum status de contato chegava e, num número,
+// as mensagens chegavam ao Omni com ~22 h de atraso desde 01/12. Quatro correções do Baileys atual,
+// aplicadas aqui no rc.9:
 //  1. A fila de pendentes (makeOfflineNodeProcessor) parava DE VEZ quando um item dava erro: o erro
 //     saía do laço e `isProcessing` ficava `true`, então nada mais da fila era tratado nem confirmado
 //     até a próxima conexão. Agora cada item tem o próprio `catch` (Baileys: offline-node-processor.ts).
@@ -15,6 +15,13 @@ import { join } from 'node:path';
 //  3. Status com mais de 24 h que não decifra: o rc.9 pedia reenvio a quem postou e respondia com
 //     erro 500, e o servidor o entregava de novo a cada conexão. Agora só confirma (Baileys:
 //     "skipping retry for expired status message").
+//  4. A causa do <ack class="status">: o WhatsApp passou a entregar os status dos contatos como um
+//     <status> (no formato de uma mensagem de status@broadcast), e o rc.9 só ouve <message>. Sem
+//     confirmação, o servidor para de entregar as pendentes (e as mensagens novas atrás delas) e, 50 min
+//     depois, fecha a conexão citando o status; na volta, entrega o mesmo status de novo. Agora o
+//     <status> segue o caminho das mensagens (Baileys #2958, "handle and ack the <status> stanza";
+//     issue #2858): decifra, vira status@broadcast e é confirmado (recibo de entrega; no erro, ack com
+//     class="status", que o sendMessageAck tira da tag).
 // Sem conferir o SHA-256 dos arquivos (o patch da CVE muda o decode-wa-message.js antes): cada trecho é
 // conferido por inteiro e precisa aparecer uma vez só. Roda antes da ponte das chamadas, que confere o
 // SHA-256 do messages-recv.js já com esta correção (evolution-bridge/patch.mjs): mudou o texto daqui,
@@ -27,7 +34,7 @@ function trocar(source, antigo, novo, nome) {
   return partes.join(novo);
 }
 
-// 1, 2 e 3 em Socket/messages-recv.js.
+// 1, 2, 3 e 4 em Socket/messages-recv.js.
 const recvFile = join(root, 'Socket/messages-recv.js');
 let recv = readFileSync(recvFile, 'utf8');
 recv = trocar(
@@ -65,6 +72,22 @@ recv = trocar(
     "                    const errorMessage = msg?.messageStubParameters?.[0] || '';\n" +
     "                    const isPreKeyError = errorMessage.includes('PreKey');\n",
   'status vencido',
+);
+recv = trocar(
+  recv,
+  "    ws.on('CB:receipt', async (node) => {\n" +
+    "        await processNode('receipt', node, 'handling receipt', handleReceipt);\n" +
+    '    });\n',
+  "    ws.on('CB:receipt', async (node) => {\n" +
+    "        await processNode('receipt', node, 'handling receipt', handleReceipt);\n" +
+    '    });\n' +
+    '    // Omni (Baileys #2958): o WhatsApp entrega os status dos contatos como <status>, no formato de uma\n' +
+    '    // mensagem de status@broadcast. Sem confirmação, o servidor segura as pendentes e as mensagens\n' +
+    '    // novas atrás dele e, 50 min depois, fecha a conexão com <ack class="status">.\n' +
+    "    ws.on('CB:status', async (node) => {\n" +
+    "        await processNode('message', node, 'processing status', handleMessage);\n" +
+    '    });\n',
+  'status como <status>',
 );
 // Os nomes usados acima já vêm dos imports do arquivo ou do `sock` (conferido, não presumido).
 const imports = recv.split('\n').filter((l) => l.startsWith('import ')).join('\n');
