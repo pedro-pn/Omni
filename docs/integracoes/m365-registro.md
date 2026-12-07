@@ -130,6 +130,12 @@ As atribuições existentes passam a usar o filtro corrigido; não repita `New-S
 **Marcar como lido/não lido** precisa da função **Application Mail.ReadWrite**, no mesmo escopo das caixas
 ("Omni - Caixas"). Ela não é marcada no Entra (valeria para o tenant inteiro): é dada pelo Exchange, como as do passo 4.
 
+A mesma função serve à **resposta com a assinatura do Outlook** (0117, 07/12/2026): para pôr o texto e a
+assinatura (HTML com imagens) acima do e-mail citado, o Omni cria o rascunho da resposta (`createReply`),
+troca o corpo, junta os anexos e envia, como o Outlook. Sem a função, o rascunho é recusado (403) e a
+resposta sai pelo `/reply` com o HTML no `comment` (formato não documentado pela Microsoft: confira com um
+envio real).
+
 1. Quem administra o Exchange abre o PowerShell (no Windows: PowerShell; em qualquer sistema: `pwsh`) e conecta:
 
 ```powershell

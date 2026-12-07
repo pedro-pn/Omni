@@ -22,6 +22,22 @@ export type Novidade = {
 
 export const NOVIDADES: Novidade[] = [
   {
+    id: "assinatura-do-outlook",
+    titulo: "Sua assinatura do Outlook nos e-mails",
+    texto: "Ao escrever um e-mail, toque em Importar do Outlook e escolha a pasta de assinaturas do computador. A assinatura vai em cada e-mail que você envia pelo Omni, com foto, logo e links, como no Outlook.",
+    imagem: {
+      src: "/novidades/assinatura-do-outlook.gif",
+      largura: 720,
+      altura: 476,
+      alt: "Num e-mail novo, um toque em Importar do Outlook abre o diálogo; escolhida a pasta de assinaturas do Outlook, aparecem as assinaturas; escolhida uma, a prévia mostra foto, logo, contatos e redes; com Usar esta assinatura, ela aparece embaixo do e-mail, com Incluir assinatura marcado.",
+    },
+    // 7 dias a partir da publicação (08/12/2026): até a meia-noite de 15/12 em Brasília.
+    ate: "2026-12-15T00:00:00-03:00",
+    modulo: "emails",
+    // A pasta de assinaturas do Outlook fica no computador.
+    soComputador: true,
+  },
+  {
     id: "status-no-trilho",
     titulo: "Status do WhatsApp no trilho",
     texto: "Os status dos seus contatos agora ficam no Status do trilho (no celular, na barra de baixo), com um ponto verde quando há novos. Quem postou status ganha o anel verde na foto; depois de visto, ele fica mais claro.",

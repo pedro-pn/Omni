@@ -24,7 +24,11 @@ export const anexosSchema = z
   .max(10, "Até 10 anexos por e-mail.")
   .default([]);
 
-export function lerAnexos(lista: z.infer<typeof anexosSchema>): { anexos: AnexoParaEnviar[]; registro: { nome: string; tipo: string; tamanho: number }[] } {
+/**
+ * `reservado`: bytes que já vão no pedido além dos anexos (as imagens da assinatura, 0117). O
+ * limite de 3 MB vale para tudo junto.
+ */
+export function lerAnexos(lista: z.infer<typeof anexosSchema>, reservado = 0): { anexos: AnexoParaEnviar[]; registro: { nome: string; tipo: string; tamanho: number }[] } {
   let total = 0;
   const anexos = lista.map((a) => {
     const nome = a.nome.replace(/[\x00-\x1f\x7f/\\]/g, "_");
@@ -35,6 +39,11 @@ export function lerAnexos(lista: z.infer<typeof anexosSchema>): { anexos: AnexoP
     const tipo = /^[a-z0-9.+-]+\/[a-z0-9.+-]+$/i.test(a.tipo) ? a.tipo.toLowerCase() : "application/octet-stream";
     return { nome, tipo, conteudo };
   });
-  if (total > MAX_ANEXOS_BYTES) throw new ErroParaTela("Anexos grandes demais: até 3 MB no total por e-mail. Para arquivos maiores, use um link do SharePoint.");
+  if (total + reservado > MAX_ANEXOS_BYTES)
+    throw new ErroParaTela(
+      reservado
+        ? "Anexos grandes demais: até 3 MB no total por e-mail, contando as imagens da assinatura. Para arquivos maiores, use um link do SharePoint."
+        : "Anexos grandes demais: até 3 MB no total por e-mail. Para arquivos maiores, use um link do SharePoint.",
+    );
   return { anexos, registro: anexos.map((a) => ({ nome: a.nome, tipo: a.tipo, tamanho: a.conteudo.length })) };
 }

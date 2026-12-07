@@ -224,6 +224,52 @@ describe("cliente do Graph", () => {
     expect(semAnexo.message).not.toHaveProperty("attachments");
   });
 
+  it("resposta em HTML (assinatura, 0117): rascunho com o citado, trecho acima dele, anexos (embutidos com contentId) e envio", async () => {
+    const R = "RASCUNHO00001";
+    const { g, chamadas } = cliente([
+      [/\/AAMkID123456\/createReply$/, { status: 201, body: { id: R, body: { contentType: "html", content: '<html><head><meta charset="utf-8"></head><body dir="ltr"><div id="divRplyFwdMsg">citado</div></body></html>' } } }],
+      [/\/RASCUNHO00001\/attachments$/, { status: 201, body: {} }],
+      [/\/RASCUNHO00001\/send$/, { status: 202 }],
+      [/\/RASCUNHO00001$/, { status: 200, body: { id: R } }],
+    ]);
+    const anexos = [
+      { nome: "assinatura-1.png", tipo: "image/png", conteudo: Buffer.from("png"), contentId: "assinatura-1.png@abc" },
+      { nome: "proposta.pdf", tipo: "application/pdf", conteudo: Buffer.from("%PDF") },
+    ];
+    await g.responderEmail("eu@filtrovali.com.br", "AAMkID123456", { texto: "ok", html: '<div>ok</div><img src="cid:assinatura-1.png@abc">', para: ["a@b.com"], cc: [], cco: [], anexos });
+    const passos = chamadas.filter((c) => c.url.startsWith(G)).map((c) => `${c.method} ${c.url.replace(`${G}/users/eu%40filtrovali.com.br/messages/`, "")}`);
+    expect(passos).toEqual(["POST AAMkID123456/createReply", `PATCH ${R}`, `POST ${R}/attachments`, `POST ${R}/attachments`, `POST ${R}/send`]);
+    expect(JSON.parse(chamadas.find((c) => c.url.endsWith("/createReply"))!.body!)).toEqual({ message: { toRecipients: [{ emailAddress: { address: "a@b.com" } }], ccRecipients: [], bccRecipients: [] } });
+    const corpo = JSON.parse(chamadas.find((c) => c.method === "PATCH")!.body!).body;
+    expect(corpo).toEqual({ contentType: "HTML", content: '<html><head><meta charset="utf-8"></head><body dir="ltr"><div>ok</div><img src="cid:assinatura-1.png@abc"><div id="divRplyFwdMsg">citado</div></body></html>' });
+    const [embutida, arquivo] = chamadas.filter((c) => c.url.endsWith("/attachments")).map((c) => JSON.parse(c.body!));
+    expect(embutida).toEqual({ "@odata.type": "#microsoft.graph.fileAttachment", name: "assinatura-1.png", contentType: "image/png", contentBytes: Buffer.from("png").toString("base64"), isInline: true, contentId: "assinatura-1.png@abc" });
+    expect(arquivo).not.toHaveProperty("isInline");
+    expect(chamadas.find((c) => c.url.endsWith("/send"))!.body).toBeUndefined();
+  });
+
+  it("resposta em HTML: sem Mail.ReadWrite (403 no rascunho), vai pelo /reply com o HTML; falha no meio apaga o rascunho", async () => {
+    const semPermissao = cliente([
+      [/\/createReply$/, { status: 403, body: { error: { code: "ErrorAccessDenied" } } }],
+      [/\/reply$/, { status: 202 }],
+    ]);
+    const e = { texto: "ok", html: "<div>ok</div>", para: ["a@b.com"], cc: [], cco: [], anexos: [{ nome: "a.png", tipo: "image/png", conteudo: Buffer.from("x"), contentId: "a.png@1" }] };
+    await semPermissao.g.responderEmail("eu@filtrovali.com.br", "AAMkID123456", e);
+    const reply = JSON.parse(semPermissao.chamadas.find((c) => c.url.endsWith("/reply"))!.body!);
+    expect(reply.comment).toBe("<div>ok</div>");
+    expect(reply.message.attachments[0]).toMatchObject({ isInline: true, contentId: "a.png@1" });
+
+    const R = "RASCUNHO00002";
+    const falha = cliente([
+      [/\/createReply$/, { status: 201, body: { id: R, body: { contentType: "html", content: "<html><body>citado</body></html>" } } }],
+      [/\/RASCUNHO00002\/attachments$/, { status: 503, body: { error: { code: "ServiceUnavailable" } } }],
+      [/\/RASCUNHO00002$/, { status: 204 }],
+    ]);
+    await expect(falha.g.responderEmail("eu@filtrovali.com.br", "AAMkID123456", e)).rejects.toMatchObject({ status: 503 });
+    expect(falha.chamadas.at(-1)).toMatchObject({ method: "DELETE", url: `${G}/users/eu%40filtrovali.com.br/messages/${R}` });
+    expect(falha.chamadas.some((c) => c.url.endsWith("/send"))).toBe(false);
+  });
+
   it("pessoas do app Omni: atribuições paginadas e sem repetição, membros de grupos com ConsistencyLevel, convidados e contas desligadas marcados", async () => {
     const APP = "11111111-2222-4333-8444-555555555555";
     const U1 = "aaaaaaaa-0000-4000-8000-000000000001", U2 = "aaaaaaaa-0000-4000-8000-000000000002", G1 = "bbbbbbbb-0000-4000-8000-000000000001";

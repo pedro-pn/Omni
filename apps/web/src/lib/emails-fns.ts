@@ -15,6 +15,21 @@ import { personIdFromRequest } from "../server/session.ts";
 import { ErroParaTela } from "./erros.ts";
 import { enderecoDoProxy } from "../server/email-imagem.ts";
 import { anexosSchema, lerAnexos } from "../server/email-anexos.ts";
+import {
+  assinaturaParaPrevia,
+  bytesDasImagens,
+  CID_ASSINATURA,
+  extensaoDoTipo,
+  lerAssinatura,
+  limparAssinatura,
+  MAX_ASSINATURA_HTML,
+  MAX_IMAGEM_ASSINATURA,
+  MAX_IMAGENS_ASSINATURA,
+  MAX_IMAGENS_ASSINATURA_BYTES,
+  montarCorpo,
+  textoDaAssinatura,
+  tipoDaImagem,
+} from "../server/assinatura-email.ts";
 
 /**
  * Aba E-mails da missão (Fase 4): e-mails das caixas autorizadas que se ligam
@@ -179,7 +194,12 @@ export type ContextoEnvio = {
   /** A própria caixa, se estiver liberada no Omni; sem ela não se envia. */
   caixa: string | null;
   modo: "desligado" | "ensaio" | "real";
+  /** O texto da assinatura (com a do Outlook, o texto dela). */
   assinatura: string;
+  /** Assinatura do Outlook em HTML (0117): a prévia vem de `previaDaAssinatura`. */
+  assinaturaHtml: boolean;
+  /** Bytes das imagens da assinatura: contam no limite de 3 MB dos anexos. */
+  assinaturaBytes: number;
   /** Endereços para sugerir (pessoas da empresa). */
   pessoas: { nome: string; email: string }[];
 };
@@ -188,28 +208,97 @@ export const contextoEnvio = createServerFn({ method: "GET" }).handler(async ():
   const personId = await pessoa();
   return withPerson(getPool(), personId, async (db) => {
     const [c] = (await db.execute<{ caixa: string | null }>(sql`SELECT app.minha_caixa_email() AS caixa`)).rows;
-    const [a] = await db.select({ s: schema.emailSignatures.signature }).from(schema.emailSignatures).where(eq(schema.emailSignatures.personId, personId));
+    const [a] = await db
+      .select({ s: schema.emailSignatures.signature, html: sql<boolean>`${schema.emailSignatures.signatureHtml} IS NOT NULL` })
+      .from(schema.emailSignatures)
+      .where(eq(schema.emailSignatures.personId, personId));
+    const [b] = await db
+      .select({ n: sql<number>`coalesce(sum(octet_length(${schema.emailSignatureImages.data})), 0)::int` })
+      .from(schema.emailSignatureImages)
+      .where(eq(schema.emailSignatureImages.personId, personId));
     const pessoas = await db
       .select({ nome: schema.people.displayName, email: schema.people.email })
       .from(schema.people)
       .where(and(eq(schema.people.active, true), sql`${schema.people.email} NOT LIKE '%.invalid'`))
       .orderBy(asc(schema.people.displayName));
-    return { caixa: c?.caixa ?? null, modo: getEnv().EMAIL_ENVIO, assinatura: a?.s ?? "", pessoas };
+    const html = Boolean(a?.html);
+    return { caixa: c?.caixa ?? null, modo: getEnv().EMAIL_ENVIO, assinatura: a?.s ?? "", assinaturaHtml: html, assinaturaBytes: html ? (b?.n ?? 0) : 0, pessoas };
   });
 });
 
+/** Assinatura em texto. Troca também a do Outlook, se havia (o HTML e as imagens saem). */
 export const salvarAssinatura = createServerFn({ method: "POST" })
   .validator(z.object({ assinatura: z.string().max(2000, "Assinatura com no máximo 2.000 caracteres.") }))
   .handler(async ({ data }) => {
     const personId = await pessoa();
-    await withPerson(getPool(), personId, (db) =>
-      db
+    await withPerson(getPool(), personId, async (db) => {
+      await db.delete(schema.emailSignatureImages).where(eq(schema.emailSignatureImages.personId, personId));
+      await db
         .insert(schema.emailSignatures)
-        .values({ personId, signature: data.assinatura.trim() })
-        .onConflictDoUpdate({ target: schema.emailSignatures.personId, set: { signature: data.assinatura.trim(), updatedAt: new Date() } }),
-    );
+        .values({ personId, signature: data.assinatura.trim(), signatureHtml: null })
+        .onConflictDoUpdate({ target: schema.emailSignatures.personId, set: { signature: data.assinatura.trim(), signatureHtml: null, updatedAt: new Date() } });
+    });
     return { ok: true };
   });
+
+/** Prévia da assinatura do Outlook (as imagens como data:, para o quadro isolado). */
+export const previaDaAssinatura = createServerFn({ method: "GET" }).handler(async (): Promise<{ html: string | null }> => {
+  const personId = await pessoa();
+  const a = await withPerson(getPool(), personId, (db) => lerAssinatura(db, personId));
+  return { html: a ? assinaturaParaPrevia(a) : null };
+});
+
+const maxBase64 = (bytes: number) => Math.ceil((bytes * 4) / 3) + 8;
+
+/**
+ * Assinatura do Outlook (0117): o HTML do arquivo .htm, com cada imagem já reduzida pela tela e
+ * citada como "cid:assinatura-N.ext". Aqui o HTML é limpo de novo e o tipo de cada imagem é
+ * conferido pelo conteúdo; imagens que o HTML não usa ficam de fora.
+ */
+export const importarAssinatura = createServerFn({ method: "POST" })
+  .validator(
+    z.object({
+      html: z.string().min(1, "O arquivo da assinatura está vazio.").max(600_000, "O arquivo da assinatura é grande demais."),
+      imagens: z
+        .array(z.object({ cid: z.string().regex(CID_ASSINATURA), base64: z.string().max(maxBase64(MAX_IMAGEM_ASSINATURA), "Uma das imagens da assinatura é grande demais.") }))
+        .max(MAX_IMAGENS_ASSINATURA, "A assinatura tem imagens demais (até 20)."),
+    }),
+  )
+  .handler(async ({ data }): Promise<{ imagens: number }> => {
+    const personId = await pessoa();
+    const imagens = data.imagens.map((i) => {
+      const dados = Buffer.from(i.base64, "base64");
+      const tipo = tipoDaImagem(dados);
+      if (!tipo || !i.cid.endsWith(`.${extensaoDoTipo(tipo)}`)) throw new ErroParaTela("Uma das imagens da assinatura não é PNG, JPEG ou GIF.");
+      if (dados.length > MAX_IMAGEM_ASSINATURA) throw new ErroParaTela("Uma das imagens da assinatura é grande demais.");
+      return { cid: i.cid, tipo, dados };
+    });
+    const { html, usadas } = limparAssinatura(data.html, new Set(imagens.map((i) => i.cid)));
+    const usar = imagens.filter((i) => usadas.includes(i.cid));
+    if (usar.reduce((t, i) => t + i.dados.length, 0) > MAX_IMAGENS_ASSINATURA_BYTES) throw new ErroParaTela("As imagens da assinatura passam de 600 KB, mesmo reduzidas.");
+    if (html.length > MAX_ASSINATURA_HTML) throw new ErroParaTela("A assinatura é grande demais para o Omni.");
+    const texto = textoDaAssinatura(html);
+    if (!texto && !usar.length) throw new ErroParaTela("A assinatura está vazia.");
+    await withPerson(getPool(), personId, async (db) => {
+      await db
+        .insert(schema.emailSignatures)
+        .values({ personId, signature: texto, signatureHtml: html })
+        .onConflictDoUpdate({ target: schema.emailSignatures.personId, set: { signature: texto, signatureHtml: html, updatedAt: new Date() } });
+      await db.delete(schema.emailSignatureImages).where(eq(schema.emailSignatureImages.personId, personId));
+      if (usar.length) await db.insert(schema.emailSignatureImages).values(usar.map((i) => ({ personId, contentId: i.cid, contentType: i.tipo, data: i.dados })));
+    });
+    return { imagens: usar.length };
+  });
+
+/** Tira a assinatura (texto, HTML e imagens). */
+export const removerAssinatura = createServerFn({ method: "POST" }).handler(async () => {
+  const personId = await pessoa();
+  await withPerson(getPool(), personId, async (db) => {
+    await db.delete(schema.emailSignatureImages).where(eq(schema.emailSignatureImages.personId, personId));
+    await db.delete(schema.emailSignatures).where(eq(schema.emailSignatures.personId, personId));
+  });
+  return { ok: true };
+});
 
 const enderecos = z.array(z.email("E-mail inválido.").transform((e) => e.trim().toLowerCase())).max(50);
 
@@ -224,11 +313,12 @@ export const enviarEmailDaMissao = createServerFn({ method: "POST" })
       texto: z.string().trim().min(1, "Escreva a mensagem.").max(20000),
       responderA: z.uuid().optional(),
       anexos: anexosSchema,
+      /** Sem a assinatura só neste e-mail. */
+      semAssinatura: z.boolean().default(false),
     }),
   )
   .handler(async ({ data }): Promise<{ modo: "ensaio" | "real" }> => {
     const personId = await pessoa();
-    const { anexos, registro } = lerAnexos(data.anexos);
     const modo = getEnv().EMAIL_ENVIO;
     if (modo === "desligado") throw new ErroParaTela("O envio de e-mail pelo Omni está desligado.");
     const graph = getGraph();
@@ -238,8 +328,10 @@ export const enviarEmailDaMissao = createServerFn({ method: "POST" })
     const preparo = await withPerson(getPool(), personId, async (db) => {
       const [c] = (await db.execute<{ caixa: string | null }>(sql`SELECT app.minha_caixa_email() AS caixa`)).rows;
       if (!c?.caixa) return null;
-      const [a] = await db.select({ s: schema.emailSignatures.signature }).from(schema.emailSignatures).where(eq(schema.emailSignatures.personId, personId));
-      const corpo = a?.s ? `${data.texto}\n\n-- \n${a.s}` : data.texto;
+      // O texto e a assinatura (HTML com as imagens embutidas, como o Outlook), 0117.
+      const assinatura = data.semAssinatura ? null : await lerAssinatura(db, personId);
+      const { anexos, registro } = lerAnexos(data.anexos, bytesDasImagens(assinatura));
+      const corpo = montarCorpo(data.texto, assinatura);
       const [copia] = data.responderA
         ? (await db.execute<{ graph_id: string | null }>(sql`SELECT app.copia_na_minha_caixa(${data.responderA}::uuid) AS graph_id`)).rows
         : [];
@@ -253,13 +345,13 @@ export const enviarEmailDaMissao = createServerFn({ method: "POST" })
           ccRecipients: data.cc,
           bccRecipients: data.cco,
           subject: data.assunto,
-          body: corpo,
+          body: corpo.texto,
           replyToMessage: data.responderA ?? null,
           attachments: registro,
           mode: modo,
         })
         .returning({ id: schema.mailOutbox.id });
-      return { id: linha!.id, de: c.caixa, corpo, copia: copia?.graph_id ?? null };
+      return { id: linha!.id, de: c.caixa, corpo, anexos: [...anexos, ...corpo.embutidas], copia: copia?.graph_id ?? null };
     });
     if (!preparo) throw new ErroParaTela("Sua caixa de e-mail ainda não está liberada no Omni. Peça à administração para cadastrá-la.");
 
@@ -276,10 +368,10 @@ export const enviarEmailDaMissao = createServerFn({ method: "POST" })
       return { modo };
     }
     try {
-      const e = { para: data.para, cc: data.cc, cco: data.cco, texto: preparo.corpo, anexos };
+      const e = { para: data.para, cc: data.cc, cco: data.cco, texto: preparo.corpo.texto, anexos: preparo.anexos };
       // Resposta no mesmo fio quando o e-mail está na própria caixa; senão, e-mail novo com o assunto.
-      if (preparo.copia) await graph!.responderEmail(preparo.de, preparo.copia, e);
-      else await graph!.enviarEmail(preparo.de, { ...e, assunto: data.assunto });
+      if (preparo.copia) await graph!.responderEmail(preparo.de, preparo.copia, { ...e, html: preparo.corpo.html });
+      else await graph!.enviarEmail(preparo.de, { ...e, html: preparo.corpo.documento, assunto: data.assunto });
       await concluir("enviado");
       return { modo };
     } catch (error) {
