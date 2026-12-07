@@ -725,13 +725,21 @@ export class PonteDeAcoes {
           if (/^#[0-9a-f]{6}$/i.test(String(corpo.fundo ?? ''))) opcoes.backgroundColor = corpo.fundo;
           if (Number.isInteger(corpo.fonte) && corpo.fonte >= 0 && corpo.fonte <= 9) opcoes.font = corpo.fonte;
         } else throw Object.assign(new Error('dados_invalidos'), { status: 400 });
+        // O meu número vai junto no primeiro lote, como faz o celular: o Baileys manda a chave do status
+        // aos aparelhos de quem está na lista (menos este). Sem ele, o WhatsApp entregava o status aos
+        // meus outros aparelhos (o celular, o WhatsApp Web) sem a chave, eles pediam reenvio e o status
+        // postado pelo Omni não aparecia em "Meu status" no celular (07/12/2026).
+        const eu = semAparelho(l.sock.authState?.creds?.me?.id ?? '');
+        const outros = contatos.filter((j) => j !== eu);
+        if (!outros.length) throw Object.assign(new Error('sem_contatos'), { status: 400 });
         const lotes = [];
-        for (let i = 0; i < contatos.length; i += 10) lotes.push(contatos.slice(i, i + 10));
+        for (let i = 0; i < outros.length; i += 10) lotes.push(outros.slice(i, i + 10));
+        if (PESSOA.test(eu)) lotes[0] = [eu, ...lotes[0]];
         const primeira = await l.sock.sendMessage('status@broadcast', conteudo, { ...opcoes, statusJidList: lotes[0] });
         const id = primeira?.key?.id;
         if (!id) throw Object.assign(new Error('falhou'), { status: 502 });
         await Promise.allSettled(lotes.slice(1).map((lote) => l.sock.relayMessage('status@broadcast', primeira.message, { messageId: id, statusJidList: lote })));
-        return { id, contatos: contatos.length };
+        return { id, contatos: outros.length };
       }
       case 'recibos': {
         // Quem recebeu e quem leu (segundos desde 1970) cada uma das minhas mensagens pedidas.
