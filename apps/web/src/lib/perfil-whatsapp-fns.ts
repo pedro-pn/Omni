@@ -6,6 +6,7 @@ import { and, desc, eq, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 
 import { getPool } from "../server/db.ts";
+import { enderecoDoProxy } from "../server/email-imagem.ts";
 import { getEnv } from "../server/env.ts";
 import { exigirModulo } from "../server/modulos.ts";
 import { personIdFromRequest } from "../server/session.ts";
@@ -53,7 +54,10 @@ export const meuPerfilWhatsApp = createServerFn({ method: "GET" }).handler(async
   const n = await meuNumero(personId);
   try {
     const [p, comercial] = await Promise.all([n.w.perfil(n.instancia, n.telefone), n.w.perfilComercial(n.instancia, n.telefone)]);
-    return { nome: p?.nome ?? null, recado: p?.recado ?? null, foto: p?.foto ?? null, comercial, real: getEnv().WHATSAPP_ENVIO === "real" };
+    // A foto vem num endereço do WhatsApp (pps.whatsapp.net): passa pelo proxy do Omni, porque a CSP
+    // só libera imagens do próprio Omni (o <img> direto virava erro "csp img-src" e, com CSP_MODO=aplicar, não abria).
+    const foto = p?.foto ? enderecoDoProxy(getEnv().AUTH_SECRET, p.foto) : null;
+    return { nome: p?.nome ?? null, recado: p?.recado ?? null, foto, comercial, real: getEnv().WHATSAPP_ENVIO === "real" };
   } catch (error) {
     if (error instanceof WhatsAppError) throw new ErroParaTela("O WhatsApp não respondeu agora. Tente de novo.");
     throw error;
