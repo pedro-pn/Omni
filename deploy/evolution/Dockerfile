@@ -44,7 +44,14 @@ RUN node /tmp/omni-reenvio/patch-reenvio-midia.mjs \
     && node --check /evolution/node_modules/baileys/lib/Socket/messages-send.js \
     && node /tmp/omni-reenvio/reenvio-midia.test.mjs \
     && rm -r /tmp/omni-reenvio
+# Status: o Omni liga o readStatus (sem ele o status@broadcast nem chega); a leitura automática sai.
+COPY patch-status.mjs status.test.mjs /tmp/omni-status/
+RUN node /tmp/omni-status/patch-status.mjs \
+    && node --check /evolution/dist/main.mjs \
+    && node /tmp/omni-status/status.test.mjs \
+    && rm -r /tmp/omni-status
 LABEL com.filtrovali.patch="baileys-partial-credential-presence-1"
+LABEL com.filtrovali.patch-status="evolution-status-no-autoread-1"
 LABEL com.filtrovali.patch-contatos="evolution-contact-names-1"
 LABEL com.filtrovali.patch-lid="evolution-lid-mapping-1"
 LABEL com.filtrovali.patch-ligacoes="historico-ligacoes-1"

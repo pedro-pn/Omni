@@ -453,6 +453,11 @@ export function lerEventoWebhook(corpo: unknown): EventoWhatsApp[] {
   if (evento === "messages.edited") {
     return lista.flatMap((d) => {
       const pm = o(d);
+      // Status apagado por quem postou: a Evolution manda o protocolMessage por aqui, não no upsert.
+      if (o(pm.key).remoteJid === "status@broadcast") {
+        const id = s(o(pm.key).id, 128);
+        return id && (String(pm.type ?? "") === "0" || pm.type === "REVOKE") ? [{ tipo: "status-apagado" as const, instancia, id }] : [];
+      }
       const onde = ondeDaChave(instancia, o(pm.key));
       const e = onde ? eventoDeProtocolo(onde, { ...pm, type: pm.type ?? "MESSAGE_EDIT" }, new Date()) : null;
       return e ? [e] : [];

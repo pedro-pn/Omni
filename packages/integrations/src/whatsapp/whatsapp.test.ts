@@ -30,10 +30,26 @@ describe("Evolution", () => {
     await c.criarNumero("omni-abc123", WEBHOOK);
     expect(chamadas.map((x) => `${x.metodo} ${x.rota}`)).toEqual(["POST instance/create", "POST settings/set/omni-abc123", "POST webhook/set/omni-abc123", "GET webhook/find/omni-abc123"]);
     expect(chamadas.every((x) => x.chave === CHAVE)).toBe(true);
-    expect(chamadas[0]!.body).toMatchObject({ instanceName: "omni-abc123", integration: "WHATSAPP-BAILEYS", alwaysOnline: false, readMessages: false, syncFullHistory: true });
+    // readStatus: sem ele a Evolution 2.3.7 descarta todo status@broadcast (e não lê nada sozinha: patch-status).
+    expect(chamadas[0]!.body).toMatchObject({ instanceName: "omni-abc123", integration: "WHATSAPP-BAILEYS", alwaysOnline: false, readMessages: false, readStatus: true, syncFullHistory: true });
     expect(chamadas[2]!.body).toEqual({
       webhook: { enabled: true, url: WEBHOOK.url, headers: { [CABECALHO_WEBHOOK]: SEGREDO }, byEvents: false, base64: false, events: [...EVENTOS_WEBHOOK] },
     });
+  });
+
+  it("configurações de um número criado antes: grava só quando difere das do Omni", async () => {
+    const gravadas = { rejectCall: false, msgCall: "", groupsIgnore: false, alwaysOnline: false, readMessages: false, readStatus: true, syncFullHistory: true, wavoipToken: "" };
+    const { c, chamadas } = evolution({
+      "GET settings/find/omni-abc123": [{ status: 200, body: gravadas }, { status: 200, body: { ...gravadas, readStatus: false } }, { status: 200, body: null }, { status: 404, body: {} }],
+      "POST settings/set/omni-abc123": [{ status: 201, body: {} }, { status: 201, body: {} }],
+    });
+    expect(await c.garantirConfiguracao("omni-abc123")).toBe(false);
+    expect(await c.garantirConfiguracao("omni-abc123")).toBe(true);
+    expect(chamadas.at(-1)).toMatchObject({ metodo: "POST", rota: "settings/set/omni-abc123", body: { readStatus: true, readMessages: false } });
+    // Sem configuração gravada: grava.
+    expect(await c.garantirConfiguracao("omni-abc123")).toBe(true);
+    await expect(c.garantirConfiguracao("omni-abc123")).rejects.toMatchObject({ code: "inexistente" });
+    expect(chamadas.filter((x) => x.metodo === "POST")).toHaveLength(2);
   });
 
   it("webhook gravado diferente do pedido é erro; nome de instância fora do padrão é recusado antes de chamar", async () => {
@@ -156,6 +172,11 @@ describe("eventos do webhook", () => {
     expect(st({ id: "ST04", fromMe: false, participant: "5547900000011@s.whatsapp.net" }, { protocolMessage: { type: "REVOKE", key: { id: "ST01" } } })).toEqual({ tipo: "status-apagado", instancia: "omni-abc123", id: "ST01" });
     // Sem quem postou, ou o que o Omni não mostra: nada.
     expect(st({ id: "ST05", fromMe: false }, { conversation: "?" })).toBeUndefined();
+    // Apagado de verdade: a Evolution não repassa o protocolMessage no upsert, manda em messages.edited.
+    const editado = (data: unknown) => lerEventoWebhook({ event: "messages.edited", instance: "omni-abc123", data });
+    expect(editado({ key: { remoteJid: "status@broadcast", fromMe: false, id: "ST01", participant: "123456789012345@lid" }, type: "REVOKE" })).toEqual([{ tipo: "status-apagado", instancia: "omni-abc123", id: "ST01" }]);
+    expect(editado({ key: { remoteJid: "status@broadcast", fromMe: true, id: "ST03" }, type: 0 })).toEqual([{ tipo: "status-apagado", instancia: "omni-abc123", id: "ST03" }]);
+    expect(editado({ key: { remoteJid: "status@broadcast", fromMe: false, id: "ST01" }, type: "MESSAGE_EDIT", editedMessage: { conversation: "x" } })).toEqual([]);
   });
 
   it("mensagem temporária traz a expiração; ligar/desligar as temporárias vira evento", () => {

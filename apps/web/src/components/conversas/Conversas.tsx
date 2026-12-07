@@ -19,7 +19,6 @@ import {
   Bell,
   BellOff,
   Tag,
-  CircleDashed,
   UserPlus,
   Download,
   FileText,
@@ -76,7 +75,7 @@ import { LinhaQueRecebeArquivos, soltarSoNasLinhas } from "./SoltarNaLista.tsx";
 import { AudioComVelocidade, CartaoDeContato, Enquete, Gif, Localizacao, VisualizacaoUnica } from "./MidiaEspecial.tsx";
 import { AvisoDeBloqueio, DialogoSilenciar, silenciadaAgora } from "./ControleDaConversa.tsx";
 import { DialogoEtiquetas, EtiquetasNaLinha, useContaComercial } from "./Comercial.tsx";
-import { ListaDeStatus } from "./Status.tsx";
+import { AnelDeStatus, useStatusDaConversa } from "./Status.tsx";
 import { FiguraLottie } from "./FiguraLottie.tsx";
 import { corDaEtiqueta } from "../../lib/comercial.ts";
 import { CaixaDeEscrever, useSoltarNaConversa, type AnexarNaCaixa } from "./CaixaDeEscrever.tsx";
@@ -289,8 +288,8 @@ export function AvisoConversas() {
   );
 }
 
-/** Topo da lista (do WhatsApp e de Tudo): andamento da cópia do histórico para este aparelho, nova conversa, novo grupo, status, favoritas, atalhos e meu perfil. */
-export function BarraDoWhatsApp({ numero, onSelecionar, onFavoritas, onStatus }: { numero: MeuWhatsApp["numero"]; onSelecionar: (id: string) => void; onFavoritas?: () => void; onStatus?: () => void }) {
+/** Topo da lista (do WhatsApp e de Tudo): andamento da cópia do histórico para este aparelho, nova conversa, novo grupo, favoritas, atalhos e meu perfil. O Status fica no trilho (07/12/2026). */
+export function BarraDoWhatsApp({ numero, onSelecionar, onFavoritas }: { numero: MeuWhatsApp["numero"]; onSelecionar: (id: string) => void; onFavoritas?: () => void }) {
   const [nova, setNova] = useState(false);
   const [novoGrupo, setNovoGrupo] = useState(false);
   // Ctrl+Alt+N e Ctrl+Alt+Shift+N (como no WhatsApp Web).
@@ -343,17 +342,6 @@ export function BarraDoWhatsApp({ numero, onSelecionar, onFavoritas, onStatus }:
         >
           <Users size={16} aria-hidden />
         </button>
-        {onStatus && (
-          <button
-            type="button"
-            onClick={onStatus}
-            title="Status"
-            aria-label="Status"
-            className="flex shrink-0 items-center justify-center rounded-md border border-linha p-1.5 hover:bg-superficie-2"
-          >
-            <CircleDashed size={16} aria-hidden />
-          </button>
-        )}
         {onFavoritas && (
           <button
             type="button"
@@ -674,7 +662,6 @@ export function ListaConversas({
     ? conversas.filter((c) => !mantida(c) && (filtro.vale(c) || (filtro.id === "nao-lidas" && c.id === selecionada)))
     : filtrarPorAba(conversas, (c) => c.id, org.data, aba === "arquivadas" ? "todas" : aba);
   const [verFavoritas, setVerFavoritas] = useState(false);
-  const [verStatus, setVerStatus] = useState(false);
   // Conversa com rascunho sobe pela hora do rascunho; sem ele, volta ao lugar (como no WhatsApp Web).
   const horasDosRascunhos = useHorasDosRascunhos();
   // A busca acha tudo, inclusive as arquivadas; sem busca, vale a aba (ou a lista das arquivadas).
@@ -702,12 +689,6 @@ export function ListaConversas({
       </div>
     );
   }
-  if (verStatus)
-    return (
-      <div className="flex min-h-0 flex-1 flex-col">
-        <ListaDeStatus onVoltar={() => setVerStatus(false)} />
-      </div>
-    );
   if (verFavoritas)
     return (
       <div className="flex min-h-0 flex-1 flex-col">
@@ -716,7 +697,7 @@ export function ListaConversas({
     );
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <BarraDoWhatsApp numero={meu.data?.numero ?? null} onSelecionar={onSelecionar} onFavoritas={() => setVerFavoritas(true)} onStatus={() => setVerStatus(true)} />
+      <BarraDoWhatsApp numero={meu.data?.numero ?? null} onSelecionar={onSelecionar} onFavoritas={() => setVerFavoritas(true)} />
       {!termo && !verArquivadas && <AbasOrganizacao tipo="conversa" aba={aba} onAba={setAba} semArquivadas filtros={filtros} />}
       <ul className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden" {...soltarSoNasLinhas}>
         {precisaConectar && (
@@ -1957,15 +1938,24 @@ export function WhatsAppDaMissao({ missionId }: { missionId: string }) {
   );
 }
 
-/** Foto do contato ou do grupo (pelo servidor do Omni); sem foto ou se falhar, iniciais ou o ícone do grupo. */
+/**
+ * Foto do contato ou do grupo (pelo servidor do Omni); sem foto ou se falhar, iniciais ou o ícone do grupo.
+ * Quem tem status nas últimas 24 h ganha o anel verde, como no WhatsApp (07/12/2026).
+ */
 export function FotoConversa({
   c,
   tamanho,
 }: {
-  c: { foto: string | null; grupo: boolean; nome: string };
+  c: { id?: string; foto: string | null; grupo: boolean; nome: string };
   tamanho: string;
 }) {
-  return <Avatar src={c.foto} nome={c.nome} grupo={c.grupo} tamanho={tamanho} />;
+  const status = useStatusDaConversa(c.grupo ? null : c.id);
+  if (!status) return <Avatar src={c.foto} nome={c.nome} grupo={c.grupo} tamanho={tamanho} />;
+  return (
+    <AnelDeStatus naoVistos={status.naoVistos} tamanho={tamanho}>
+      <Avatar src={c.foto} nome={c.nome} grupo={c.grupo} tamanho="size-full" />
+    </AnelDeStatus>
+  );
 }
 
 /**

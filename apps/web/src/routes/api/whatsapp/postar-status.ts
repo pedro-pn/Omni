@@ -1,7 +1,7 @@
 import { schema, withPerson } from "@omni/db";
 import { WhatsAppError } from "@omni/integrations/whatsapp";
 import { createFileRoute } from "@tanstack/react-router";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { z } from "zod";
 
 import { getPool } from "../../../server/db.ts";
@@ -16,7 +16,8 @@ import { ErroParaTela } from "../../../lib/erros.ts";
 /**
  * Postar no meu status do WhatsApp (formulário: texto, fundo e fonte; ou arquivo com legenda), como
  * no WhatsApp Web. Vai só para os contatos salvos na agenda do celular ("Meus contatos"), pela ponte;
- * só com o envio real. O status volta pelo webhook e aparece em "Meu status".
+ * só com o envio real. A ponte envia pelo próprio Baileys, que não devolve o que este aparelho manda
+ * (nem pelo webhook): o status entra em "Meu status" aqui mesmo, com o id do WhatsApp (07/12/2026).
  */
 
 const json = (corpo: unknown, status: number) => new Response(JSON.stringify(corpo), { status, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });
@@ -61,9 +62,12 @@ export const Route = createFileRoute("/api/whatsapp/postar-status")({
           const jids = [...new Set(contatos.map((c) => (c.telefone && /^\d{8,15}$/.test(c.telefone) ? `${c.telefone}@s.whatsapp.net` : c.jid)))];
           if (!jids.length) throw new ErroParaTela("A agenda do celular ainda não chegou ao Omni: o status iria para ninguém. Tente mais tarde.");
           const r = await ponte.postarStatus(n.telefone, { contatos: jids, texto: texto.data.trim() || undefined, fundo: fundo.data ?? undefined, fonte: fonte.data ?? undefined, arquivo: midia });
-          await withPerson(getPool(), personId, (db) =>
-            db.insert(schema.auditLog).values({ actorPersonId: personId, action: "whatsapp.status_postado", entityType: "whatsapp_number", metadata: { tipo: midia?.tipo ?? "texto", contatos: r.contatos } }),
-          );
+          await withPerson(getPool(), personId, async (db) => {
+            await db.execute(
+              sql`SELECT app.whatsapp_registrar_status_contato(${n.instancia}, ${r.id}, true, NULL, NULL, ${midia?.tipo ?? "texto"}, ${texto.data.trim() || null}, ${midia ? null : (fundo.data?.toLowerCase() ?? null)}, now())`,
+            );
+            await db.insert(schema.auditLog).values({ actorPersonId: personId, action: "whatsapp.status_postado", entityType: "whatsapp_number", metadata: { tipo: midia?.tipo ?? "texto", contatos: r.contatos } });
+          });
           return json({ ok: true, contatos: r.contatos }, 200);
         } catch (error) {
           if (error instanceof ErroParaTela) return json({ erro: error.message }, 400);

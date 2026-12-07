@@ -29,6 +29,8 @@ export interface WhatsApp {
   criarNumero(instancia: string, webhook: ConfigWebhook): Promise<void>;
   /** Reaplica webhook e configurações (idempotente). */
   configurarNumero(instancia: string, webhook: ConfigWebhook): Promise<void>;
+  /** Grava as configurações de novo só se alguma difere das do Omni; devolve se gravou. */
+  garantirConfiguracao(instancia: string): Promise<boolean>;
   /** Grava o webhook de novo só se faltar algum evento que o Omni lê. */
   garantirEventosDoWebhook(instancia: string, webhook: ConfigWebhook): Promise<void>;
   /** QR code para parear (imagem PNG em data URL); null se já conectado. */

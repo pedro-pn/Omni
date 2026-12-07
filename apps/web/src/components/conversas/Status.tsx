@@ -1,41 +1,90 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, ChevronLeft, ChevronRight, Image as ImagemIcone, Plus, Type, X } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { ChevronLeft, ChevronRight, Image as ImagemIcone, Plus, Type, X } from "lucide-react";
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 
+import { listarConversas } from "../../lib/conversas-fns.ts";
 import { quandoCurto } from "../../lib/datas-sp.ts";
 import { marcarStatusVisto, statusDoWhatsApp, type StatusDeAlguem } from "../../lib/status-fns.ts";
 import { Carregando } from "../comum/Carregando.tsx";
 import { fotoEmPe } from "../../lib/foto-em-pe.ts";
+import { Avatar } from "./Avatar.tsx";
 
 /**
  * Status do WhatsApp no Omni (30/11/2026), como no WhatsApp Web: "Meu status" (com "Adicionar"), os
  * recentes (não vistos) e os vistos; tocar abre o visualizador em tela cheia (barras de progresso,
  * avança sozinho, tocar nos lados volta/avança). Ver marca como visto.
+ *
+ * 07/12/2026: no trilho, como no WhatsApp Web (vista "status" do AppShell, com o ponto verde quando
+ * há status não visto), e a foto de quem tem status ganha o anel verde nas listas e na conversa
+ * (`StatusDasConversas`, lido por `FotoConversa`).
  */
 
-const CHAVE = ["whatsapp", "status"];
+export const CHAVE_STATUS = ["whatsapp", "status"];
 const FUNDOS = ["#30503a", "#11437e", "#c81519", "#7b3fa0", "#d97706", "#0f766e", "#1b211d"];
 const erroDe = (e: unknown, padrao: string) => (e instanceof Error && e.message ? e.message : padrao);
 
-function Anel({ g }: { g: StatusDeAlguem }) {
-  const inicial = g.meu ? "Eu" : (/\p{L}/u.exec(g.nome)?.[0] ?? "?").toUpperCase();
+/** Os status das últimas 24 h (uma consulta para o trilho, a lista e os anéis das fotos). */
+export function useStatusDoWhatsApp(ativo: boolean) {
+  return useQuery({ queryKey: CHAVE_STATUS, queryFn: () => statusDoWhatsApp(), enabled: ativo, staleTime: 30_000, refetchInterval: 60_000 });
+}
+
+/** Quem tem status, pela conversa com a pessoa: o anel verde da foto (mais forte enquanto há não visto). */
+export type StatusDaConversa = { naoVistos: number };
+const StatusDasConversas = createContext<ReadonlyMap<string, StatusDaConversa>>(new Map());
+
+export function ProvedorDeStatus({ dados, children }: { dados: StatusDeAlguem[] | undefined; children: ReactNode }) {
+  const mapa = useMemo(() => {
+    const m = new Map<string, StatusDaConversa>();
+    for (const g of dados ?? []) if (g.conversaId) m.set(g.conversaId, { naoVistos: g.naoVistos });
+    return m;
+  }, [dados]);
+  return <StatusDasConversas.Provider value={mapa}>{children}</StatusDasConversas.Provider>;
+}
+
+export function useStatusDaConversa(conversaId: string | null | undefined): StatusDaConversa | null {
+  const mapa = useContext(StatusDasConversas);
+  return conversaId ? (mapa.get(conversaId) ?? null) : null;
+}
+
+/** Foto redonda com o anel verde de quem tem status (o espaço entre os dois é transparente, vale em qualquer fundo). */
+export function AnelDeStatus({ naoVistos, tamanho, children }: { naoVistos: number; tamanho: string; children: ReactNode }) {
   return (
-    <span className={`flex size-11 shrink-0 items-center justify-center rounded-full p-0.5 ${g.naoVistos ? "bg-floresta" : "bg-linha"}`}>
-      <span className="flex size-full items-center justify-center rounded-full border-2 border-superficie bg-floresta-clara text-sm font-semibold text-floresta-texto">{inicial}</span>
+    <span
+      className={`flex ${tamanho} shrink-0 rounded-full border-2 p-[2px] ${naoVistos ? "border-contador" : "border-contador/40"}`}
+      title={naoVistos ? "Tem status novo" : "Tem status"}
+    >
+      {children}
     </span>
   );
 }
 
-export function ListaDeStatus({ onVoltar }: { onVoltar: () => void }) {
-  const q = useQuery({ queryKey: CHAVE, queryFn: () => statusDoWhatsApp(), staleTime: 30_000, refetchInterval: 60_000 });
+function FotoDoStatus({ g, fotos }: { g: StatusDeAlguem; fotos: ReadonlyMap<string, string | null> }) {
+  const foto = g.conversaId ? (fotos.get(g.conversaId) ?? null) : null;
+  return (
+    <AnelDeStatus naoVistos={g.meu ? 1 : g.naoVistos} tamanho="size-12">
+      {g.meu ? (
+        <span className="flex size-full items-center justify-center rounded-full bg-floresta-clara text-sm font-semibold text-floresta-texto">Eu</span>
+      ) : (
+        <Avatar src={foto} nome={g.nome} tamanho="size-full" />
+      )}
+    </AnelDeStatus>
+  );
+}
+
+/** A lista do trilho (Status): Meu status, os recentes (não vistos) e os vistos. */
+export function ListaDeStatus() {
+  const q = useStatusDoWhatsApp(true);
+  // As fotos vêm das conversas (a mesma consulta da lista do WhatsApp).
+  const conversas = useQuery({ queryKey: ["whatsapp", "conversas"], queryFn: () => listarConversas(), staleTime: 60_000 });
+  const fotos = useMemo(() => new Map((conversas.data ?? []).map((c) => [c.id, c.foto])), [conversas.data]);
   const [vendo, setVendo] = useState<StatusDeAlguem | null>(null);
   const [postar, setPostar] = useState(false);
   const linha = (g: StatusDeAlguem) => (
-    <li key={g.chave} className="border-b border-linha">
+    <li key={g.chave}>
       <button type="button" onClick={() => setVendo(g)} className="flex w-full items-center gap-3 px-4 py-2.5 text-left hover:bg-superficie-2">
-        <Anel g={g} />
-        <span className="min-w-0 flex-1">
+        <FotoDoStatus g={g} fotos={fotos} />
+        <span className="min-w-0 flex-1 border-b border-linha pb-2.5 pt-1">
           <span className="block truncate font-medium">{g.nome}</span>
           <span className="block text-xs text-muted">
             {g.status.length === 1 ? "1 atualização" : `${g.status.length} atualizações`} · {quandoCurto(g.ultimaEm)}
@@ -48,38 +97,47 @@ export function ListaDeStatus({ onVoltar }: { onVoltar: () => void }) {
   const vistos = q.data?.contatos.filter((g) => !g.naoVistos) ?? [];
   return (
     <>
-      <div className="flex items-center gap-2 border-b border-linha bg-superficie-2 px-3 py-2 text-sm">
-        <button type="button" onClick={onVoltar} aria-label="Voltar às conversas" className="flex size-8 items-center justify-center rounded-full hover:bg-superficie">
-          <ArrowLeft size={18} aria-hidden />
-        </button>
-        <span className="flex-1 font-medium">Status</span>
-        <button type="button" onClick={() => setPostar(true)} aria-label="Adicionar status" title="Adicionar status" className="flex size-8 items-center justify-center rounded-full hover:bg-superficie">
-          <Plus size={18} aria-hidden />
-        </button>
-      </div>
       <ul className="min-h-0 flex-1 overflow-y-auto">
         {q.isPending ? (
           <li>
-            <Carregando className="py-8" />
+            <Carregando rotulo="Carregando status" className="py-8" />
           </li>
         ) : q.isError ? (
           <li className="px-6 py-8 text-center text-vermelho">Não foi possível carregar os status.</li>
         ) : (
           <>
-            <li className="border-b border-linha">
+            <li>
               <div className="flex items-center gap-3 px-4 py-2.5">
                 <button type="button" onClick={() => (q.data.meus ? setVendo(q.data.meus) : setPostar(true))} className="flex min-w-0 flex-1 items-center gap-3 text-left">
-                  {q.data.meus ? <Anel g={q.data.meus} /> : <span className="flex size-11 items-center justify-center rounded-full bg-floresta-clara text-floresta-texto"><Plus size={20} aria-hidden /></span>}
+                  {q.data.meus ? (
+                    <FotoDoStatus g={q.data.meus} fotos={fotos} />
+                  ) : (
+                    <span className="relative flex size-12 shrink-0 items-center justify-center rounded-full bg-floresta-clara text-sm font-semibold text-floresta-texto">
+                      Eu
+                      <span className="absolute -bottom-0.5 -right-0.5 flex size-5 items-center justify-center rounded-full border-2 border-superficie bg-contador text-contador-texto">
+                        <Plus size={12} strokeWidth={3} aria-hidden />
+                      </span>
+                    </span>
+                  )}
                   <span className="min-w-0">
                     <span className="block font-medium">Meu status</span>
                     <span className="block text-xs text-muted">{q.data.meus ? `${q.data.meus.status.length} · ${quandoCurto(q.data.meus.ultimaEm)}` : "Toque para adicionar"}</span>
                   </span>
                 </button>
+                <button
+                  type="button"
+                  onClick={() => setPostar(true)}
+                  aria-label="Adicionar status"
+                  title="Adicionar status"
+                  className="flex size-9 shrink-0 items-center justify-center rounded-full text-muted hover:bg-superficie-2 hover:text-ink"
+                >
+                  <Plus size={20} aria-hidden />
+                </button>
               </div>
             </li>
-            {recentes.length > 0 && <li className="px-4 pb-1 pt-3 text-xs font-medium text-floresta-texto">Recentes</li>}
+            {recentes.length > 0 && <li className="px-4 pb-1 pt-3 text-xs font-medium uppercase tracking-wide text-contador">Recentes</li>}
             {recentes.map(linha)}
-            {vistos.length > 0 && <li className="px-4 pb-1 pt-3 text-xs font-medium text-muted">Vistos</li>}
+            {vistos.length > 0 && <li className="px-4 pb-1 pt-3 text-xs font-medium uppercase tracking-wide text-muted">Vistos</li>}
             {vistos.map(linha)}
             {!q.data.contatos.length && <li className="px-6 py-8 text-center text-sm text-muted">Nenhum status dos seus contatos nas últimas 24 horas.</li>}
           </>
@@ -98,9 +156,11 @@ function VisualizadorDeStatus({ g, fechar }: { g: StatusDeAlguem; fechar: () => 
   const primeiroNaoVisto = Math.max(0, g.status.findIndex((s) => !s.visto));
   const [i, setI] = useState(primeiroNaoVisto);
   const [progresso, setProgresso] = useState(0);
+  // A mídia é lida da Evolution: a que o Omni postou (pela ponte) e a que já saiu de lá não abrem.
+  const [semMidia, setSemMidia] = useState<string | null>(null);
   const vistos = useRef(new Set<string>());
   const s = g.status[i]!;
-  const visto = useMutation({ mutationFn: (ids: string[]) => marcarStatusVisto({ data: { ids } }), onSettled: () => void qc.invalidateQueries({ queryKey: CHAVE }) });
+  const visto = useMutation({ mutationFn: (ids: string[]) => marcarStatusVisto({ data: { ids } }), onSettled: () => void qc.invalidateQueries({ queryKey: CHAVE_STATUS }) });
   const avancar = () => (i < g.status.length - 1 ? setI(i + 1) : fechar());
   const voltar = () => setI(Math.max(0, i - 1));
   // Marca como visto o que aparece (uma vez cada).
@@ -110,10 +170,11 @@ function VisualizadorDeStatus({ g, fechar }: { g: StatusDeAlguem; fechar: () => 
     visto.mutate([s.id]);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [s.id]);
-  // Texto e foto avançam sozinhos; vídeo e voz, quando acabam.
+  // Texto e foto avançam sozinhos; vídeo e voz, quando acabam (os que não abrem, como a foto).
+  const esperaAcabar = (s.tipo === "video" || s.tipo === "audio") && semMidia !== s.id;
   useEffect(() => {
     setProgresso(0);
-    if (s.tipo === "video" || s.tipo === "audio") return;
+    if (esperaAcabar) return;
     const inicio = Date.now();
     const t = setInterval(() => {
       const p = (Date.now() - inicio) / DURACAO_MS;
@@ -124,7 +185,7 @@ function VisualizadorDeStatus({ g, fechar }: { g: StatusDeAlguem; fechar: () => 
     }, 100);
     return () => clearInterval(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [i]);
+  }, [i, esperaAcabar]);
   useEffect(() => {
     const tecla = (e: KeyboardEvent) => {
       if (e.key === "Escape") fechar();
@@ -156,12 +217,24 @@ function VisualizadorDeStatus({ g, fechar }: { g: StatusDeAlguem; fechar: () => 
           <div className="flex h-full w-full max-w-xl items-center justify-center p-8 text-center text-2xl font-medium sm:text-3xl" style={{ background: s.fundo ?? "#30503a" }}>
             <p className="whitespace-pre-wrap break-words">{s.texto}</p>
           </div>
+        ) : semMidia === s.id ? (
+          <p className="px-8 text-center text-white/70">{g.meu ? "Este status abre só no celular." : "Este status não está mais disponível."}</p>
         ) : s.tipo === "imagem" ? (
-          <img src={src} alt={s.texto ?? "Status"} className="max-h-full max-w-full object-contain" />
+          <img key={s.id} src={src} alt={s.texto ?? "Status"} onError={() => setSemMidia(s.id)} className="max-h-full max-w-full object-contain" />
         ) : s.tipo === "video" ? (
-          <video key={s.id} src={src} autoPlay playsInline controls onEnded={avancar} onTimeUpdate={(e) => setProgresso(e.currentTarget.currentTime / (e.currentTarget.duration || 1))} className="max-h-full max-w-full" />
+          <video
+            key={s.id}
+            src={src}
+            autoPlay
+            playsInline
+            controls
+            onEnded={avancar}
+            onError={() => setSemMidia(s.id)}
+            onTimeUpdate={(e) => setProgresso(e.currentTarget.currentTime / (e.currentTarget.duration || 1))}
+            className="max-h-full max-w-full"
+          />
         ) : s.tipo === "audio" ? (
-          <audio key={s.id} src={src} autoPlay controls onEnded={avancar} />
+          <audio key={s.id} src={src} autoPlay controls onEnded={avancar} onError={() => setSemMidia(s.id)} />
         ) : (
           <p className="text-white/70">Este status abre só no celular.</p>
         )}
@@ -195,7 +268,7 @@ function DialogoPostarStatus({ real, fechar }: { real: boolean; fechar: () => vo
       if (!r.ok) throw new Error(corpo.erro ?? "O status não saiu.");
     },
     onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: CHAVE });
+      void qc.invalidateQueries({ queryKey: CHAVE_STATUS });
       fechar();
     },
   });

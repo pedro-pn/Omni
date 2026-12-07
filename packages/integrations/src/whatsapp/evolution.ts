@@ -20,6 +20,11 @@ export const EVENTOS_WEBHOOK = ["MESSAGES_UPSERT", "SEND_MESSAGE", "MESSAGES_UPD
  * Configurações de cada número: não fica "online" nem marca como lido por conta própria.
  * Pede o histórico completo no pareamento: ele fica só na Evolution e o Omni importa
  * apenas os grupos escolhidos (os demais são apagados de lá depois da importação).
+ *
+ * readStatus ligado (07/12/2026): na Evolution 2.3.7 é ele que deixa o Baileys receber o
+ * status@broadcast (`shouldIgnoreJid` descarta todo JID de broadcast com ele desligado) — sem
+ * isso nenhum status chegava ao Omni. A leitura automática que o nome sugere fica desligada
+ * na imagem do Omni (deploy/evolution/patch-status.mjs): só ver no Omni marca como visto.
  */
 export const CONFIG_NUMERO = {
   rejectCall: false,
@@ -27,9 +32,12 @@ export const CONFIG_NUMERO = {
   groupsIgnore: false,
   alwaysOnline: false,
   readMessages: false,
-  readStatus: false,
+  readStatus: true,
   syncFullHistory: true,
 } as const;
+
+/** Os campos de CONFIG_NUMERO que a Evolution devolve em settings/find. */
+const CAMPOS_CONFERIDOS = ["rejectCall", "groupsIgnore", "alwaysOnline", "readMessages", "readStatus", "syncFullHistory"] as const;
 
 /** Cabeçalho com o segredo que o webhook do Omni confere. */
 export const CABECALHO_WEBHOOK = "x-omni-webhook-key";
@@ -111,6 +119,20 @@ export class EvolutionClient implements WhatsApp {
     const s = await this.chamar("POST", "settings/set", instancia, CONFIG_NUMERO);
     if (s.status < 200 || s.status >= 300) this.falha("settings/set", s.status);
     await this.gravarWebhook(instancia, webhook);
+  }
+
+  /**
+   * Garante que as configurações do número são as do Omni (número criado antes de uma mudança, como
+   * o readStatus dos status): lê o que está gravado e só grava de novo se algo difere. Devolve se gravou.
+   */
+  async garantirConfiguracao(instancia: string): Promise<boolean> {
+    const f = await this.chamar("GET", "settings/find", instancia);
+    if (f.status < 200 || f.status >= 300) this.falha("settings/find", f.status);
+    const atual = z.record(z.string(), z.unknown()).nullable().safeParse(f.dados);
+    if (atual.success && atual.data && CAMPOS_CONFERIDOS.every((c) => atual.data![c] === CONFIG_NUMERO[c])) return false;
+    const s = await this.chamar("POST", "settings/set", instancia, CONFIG_NUMERO);
+    if (s.status < 200 || s.status >= 300) this.falha("settings/set", s.status);
+    return true;
   }
 
   /**

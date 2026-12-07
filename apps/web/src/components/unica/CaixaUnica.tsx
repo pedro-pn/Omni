@@ -45,7 +45,6 @@ import { PreviaDaConversa } from "../conversas/Presenca.tsx";
 import { BarraDoWhatsApp, ListaDeFavoritas, TiqueDaLista, FotoConversa, quandoCurto, useAcoesDaConversa, useMarcarConversaLida } from "../conversas/Conversas.tsx";
 import { EtiquetasNaLinha } from "../conversas/Comercial.tsx";
 import { LinhaQueRecebeArquivos, soltarSoNasLinhas } from "../conversas/SoltarNaLista.tsx";
-import { ListaDeStatus } from "../conversas/Status.tsx";
 import { CartaoEmail } from "./CartaoEmail.tsx";
 import { VincularContato } from "./Vincular.tsx";
 import { useListaProgressiva } from "../comum/ListaProgressiva.tsx";
@@ -207,7 +206,6 @@ export function ListaUnica({
   onAbrirConversa: (chatId: string) => void;
 }) {
   const meu = useQuery({ queryKey: ["whatsapp", "meu"], queryFn: () => meuWhatsApp(), staleTime: 30_000, enabled: comWhatsApp });
-  const [verStatus, setVerStatus] = useState(false);
   const [verFavoritas, setVerFavoritas] = useState(false);
   // Só não lidas (como o filtro da aba WhatsApp): o item aberto fica até sair dele; na busca, vale tudo.
   const [soNaoLidas, setSoNaoLidas] = useSoNaoLidas("tudo");
@@ -247,12 +245,6 @@ export function ListaUnica({
   ];
   const ordenadas = ordemDaCaixa(linhas, !termo);
   const progressiva = useListaProgressiva(ordenadas.length, termo);
-  if (verStatus)
-    return (
-      <div className="flex min-h-0 flex-1 flex-col">
-        <ListaDeStatus onVoltar={() => setVerStatus(false)} />
-      </div>
-    );
   if (verFavoritas)
     return (
       <div className="flex min-h-0 flex-1 flex-col">
@@ -261,7 +253,7 @@ export function ListaUnica({
     );
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      {comWhatsApp && <BarraDoWhatsApp numero={meu.data?.numero ?? null} onSelecionar={onAbrirConversa} onFavoritas={() => setVerFavoritas(true)} onStatus={() => setVerStatus(true)} />}
+      {comWhatsApp && <BarraDoWhatsApp numero={meu.data?.numero ?? null} onSelecionar={onAbrirConversa} onFavoritas={() => setVerFavoritas(true)} />}
       {!termo && <FiltroNaoLidas so={soNaoLidas} onMudar={setSoNaoLidas} rotulo="Filtrar Tudo" />}
       <div className="min-h-0 flex-1 overflow-y-auto" {...soltarSoNasLinhas}>
         {!termo && !filtrando && <SugestoesDeVinculo contatos={contatos} />}

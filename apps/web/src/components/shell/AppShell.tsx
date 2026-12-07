@@ -1,4 +1,4 @@
-import { BellRing, ChartColumn, Download, Inbox, KeyRound, ListChecks, LogOut, type LucideIcon, Mail, MessageCircle, Moon, Phone, Search, Settings, ShieldCheck, Smartphone, Sun, Target, Users } from "lucide-react";
+import { BellRing, ChartColumn, CircleDashed, Download, Inbox, KeyRound, ListChecks, LogOut, type LucideIcon, Mail, MessageCircle, Moon, Phone, Search, Settings, ShieldCheck, Smartphone, Sun, Target, Users } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -31,6 +31,7 @@ import { horaComRascunho, useHorasDosRascunhos } from "../../lib/rascunhos.ts";
 import { useSomDasNotificacoes } from "./SomDasNotificacoes.ts";
 import { AbrirDadosContexto, PainelDeBusca, PainelDeDados } from "../conversas/DadosDaConversa.tsx";
 import { DialogoAtalhos } from "../conversas/Atalhos.tsx";
+import { ListaDeStatus, ProvedorDeStatus, useStatusDoWhatsApp } from "../conversas/Status.tsx";
 import { acaoDoAtalho, vizinhaNaLista, type AcaoDeAtalho } from "../../lib/atalhos.ts";
 import { avisarAtalho, ordemDaLista, ouvirAtalho } from "../../lib/whatsapp-tela.ts";
 import { iconeComBarraAntiga } from "../../lib/tela-iphone.ts";
@@ -44,11 +45,12 @@ import { AvisoDeNovidade } from "../comum/AvisoDeNovidade.tsx";
  * Os módulos entram fase a fase (PLANEJAMENTO.md §8); por enquanto, estados vazios.
  */
 
-type View = "tudo" | "conversas" | "emails" | "missoes" | "tarefas" | "revisao" | "chamadas";
+type View = "tudo" | "status" | "conversas" | "emails" | "missoes" | "tarefas" | "revisao" | "chamadas";
 /** Caixa única (17/11/2026): estas vistas são filtros de uma aba só. */
 const NA_CAIXA: View[] = ["tudo", "conversas", "emails", "missoes", "tarefas"];
 /** Módulo de cada vista (0071): sem o módulo liberado, a vista some. "tudo" sempre aparece. */
 const MODULO_DA_VISTA: Partial<Record<View, Modulo>> = {
+  status: "whatsapp",
   conversas: "whatsapp",
   emails: "emails",
   missoes: "missoes",
@@ -59,6 +61,8 @@ const MODULO_DA_VISTA: Partial<Record<View, Modulo>> = {
 
 const VIEWS: Array<{ id: View; label: string; icon: LucideIcon; empty: string }> = [
   { id: "tudo", label: "Caixa", icon: Inbox, empty: "Conversas, e-mails, missões e tarefas." },
+  // Status do WhatsApp no trilho, como no WhatsApp Web (07/12/2026).
+  { id: "status", label: "Status", icon: CircleDashed, empty: "Os status dos seus contatos." },
   {
     id: "conversas",
     label: "Conversas",
@@ -133,7 +137,7 @@ function RailButton({
   active?: boolean;
   onClick?: () => void;
   badge?: number;
-  /** Ponto verde (ex.: linha pronta para receber ligações). */
+  /** Ponto verde (ex.: linha pronta para receber ligações, status novo). */
   ponto?: boolean;
 }) {
   return (
@@ -315,6 +319,9 @@ export function AppShell({ me }: { me: Me }) {
     };
   }, [comWhatsApp]);
   const perdidas = useChamadasPerdidas(me.id);
+  // Status do WhatsApp: o ponto verde no trilho e o anel verde nas fotos de quem postou.
+  const status = useStatusDoWhatsApp(!semAcesso && comWhatsApp);
+  const statusNovo = (status.data?.contatos ?? []).some((g) => g.naoVistos > 0);
   // App instalável: service worker e convite de instalação; se o navegador trocar a inscrição, inscreve de novo.
   useEffect(
     () =>
@@ -486,6 +493,7 @@ export function AppShell({ me }: { me: Me }) {
     // Fixa na janela inteira (no app instalado do iPhone, 100dvh vinha mais curto que a tela e sobrava
     // uma faixa embaixo), com as áreas seguras: o relógio em cima (faixa verde) e as laterais deitado.
     <AbrirDadosContexto.Provider value={missao || conversa || unico ? abrirDados : null}>
+    <ProvedorDeStatus dados={status.data?.contatos}>
     <div
       className={`fixed inset-0 grid overflow-hidden bg-floresta pt-[env(safe-area-inset-top)] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] grid-cols-[minmax(0,1fr)] grid-rows-[1fr_auto] md:grid-cols-[64px_340px_minmax(0,1fr)] md:grid-rows-1 ${
         // A 4ª coluna só com o contexto das tarefas, a revisão (tabela larga) ou os dados abertos.
@@ -511,12 +519,14 @@ export function AppShell({ me }: { me: Me }) {
             label={
               v.id === "chamadas"
                 ? `${v.label}${perdidas ? ` (${perdidas} perdida${perdidas === 1 ? "" : "s"})` : ""}${linhaPronta ? " · pronto para receber ligações" : ""}`
-                : v.label
+                : v.id === "status" && statusNovo
+                  ? `${v.label} (novos)`
+                  : v.label
             }
             icon={v.icon}
             active={v.id === view || (v.id === "tudo" && NA_CAIXA.includes(view))}
             badge={v.id === "chamadas" && view !== "chamadas" ? perdidas : 0}
-            ponto={v.id === "chamadas" && linhaPronta}
+            ponto={v.id === "chamadas" ? linhaPronta : v.id === "status" && statusNovo && view !== "status"}
             onClick={() => trocarView(v.id === "tudo" && NA_CAIXA.includes(view) && view !== "tudo" ? view : v.id)}
           />
         ))}
@@ -665,7 +675,7 @@ export function AppShell({ me }: { me: Me }) {
               }
             />
           )}
-          {view !== "revisao" && (
+          {view !== "revisao" && view !== "status" && (
           <label className="mt-3 flex items-center gap-2 rounded-md bg-superficie-2 px-3 py-2 text-muted focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-azul focus-within:outline-solid">
             <Search size={16} aria-hidden />
             <input
@@ -682,7 +692,9 @@ export function AppShell({ me }: { me: Me }) {
           </label>
           )}
         </header>
-        {naTudo ? (
+        {view === "status" && !semAcesso ? (
+          <ListaDeStatus />
+        ) : naTudo ? (
           <ListaUnica
             contatos={contatosUnicos}
             carregando={conversas.isPending || correspondentes.isPending}
@@ -841,8 +853,17 @@ export function AppShell({ me }: { me: Me }) {
         </main>
       ) : (
         <main className="hidden min-h-0 flex-col items-center justify-center gap-2 bg-fundo text-muted md:flex">
-          <Target size={36} strokeWidth={1.4} aria-hidden />
-          <p>Escolha uma conversa ou missão.</p>
+          {view === "status" ? (
+            <>
+              <CircleDashed size={36} strokeWidth={1.4} aria-hidden />
+              <p>Toque num contato para ver o status.</p>
+            </>
+          ) : (
+            <>
+              <Target size={36} strokeWidth={1.4} aria-hidden />
+              <p>Escolha uma conversa ou missão.</p>
+            </>
+          )}
         </main>
       )}
 
@@ -916,6 +937,7 @@ export function AppShell({ me }: { me: Me }) {
         </aside>
       ) : null}
     </div>
+    </ProvedorDeStatus>
     </AbrirDadosContexto.Provider>
   );
 }
