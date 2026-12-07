@@ -5,8 +5,13 @@
  *
  * Extensões do navegador ficam de fora: rodam na página com o código delas (gerenciador de senhas,
  * corretor, tradutor) e a CSP do Omni também vale para elas. Não é falha do Omni nem há o que
- * corrigir aqui — o `wasm-eval` em script-src de 02 a 04/12/2026 era isso: o build do Omni não usa
- * WebAssembly. Liberar o que uma extensão pede abriria a política para todos.
+ * corrigir aqui; liberar o que uma extensão pede abriria a política para todos. Ficam de fora:
+ * - o endereço da extensão no script que tentou ou no que foi bloqueado;
+ * - `eval` e `wasm-eval` sem o script que tentou (07/12/2026). Os dois só acontecem dentro de um
+ *   script rodando, e o navegador manda o endereço dele: o arquivo de /assets ou a própria página, no
+ *   script inline (conferido no Chromium). Sem endereço, o código foi posto na página sem arquivo, como
+ *   o que uma extensão injeta — nunca pelo Omni. O `wasm-eval` de 02 a 07/12/2026 era isso: vinha
+ *   sem o script (o filtro pelo endereço da extensão não pegava), e o build do Omni não usa WebAssembly.
  */
 export type Violacao = { diretiva: string; bloqueado: string; fonte: string | null };
 
@@ -26,9 +31,12 @@ export function origemDe(valor: unknown): string {
 }
 
 const deExtensao = (valor: unknown) => typeof valor === "string" && DE_EXTENSAO.test(valor.trim());
+// Bloqueios que só um script rodando provoca: sem o endereço dele, o código não é do Omni.
+const SO_DE_SCRIPT = new Set(["eval", "wasm-eval"]);
+const semScript = (bloqueado: unknown, fonte: unknown) => typeof bloqueado === "string" && SO_DE_SCRIPT.has(bloqueado) && !(typeof fonte === "string" && fonte.trim());
 
 function violacao(diretiva: unknown, bloqueado: unknown, fonte: unknown): Violacao | null {
-  if (deExtensao(bloqueado) || deExtensao(fonte)) return null;
+  if (deExtensao(bloqueado) || deExtensao(fonte) || semScript(bloqueado, fonte)) return null;
   return { diretiva: String(diretiva ?? "?"), bloqueado: origemDe(bloqueado), fonte: typeof fonte === "string" && fonte ? origemDe(fonte) : null };
 }
 
