@@ -15,9 +15,10 @@ import { join } from 'node:path';
 //  3. Status com mais de 24 h que não decifra: o rc.9 pedia reenvio a quem postou e respondia com
 //     erro 500, e o servidor o entregava de novo a cada conexão. Agora só confirma (Baileys:
 //     "skipping retry for expired status message").
-// Sem conferir o SHA-256 dos arquivos: na imagem das chamadas a ponte (evolution-bridge/patch.mjs)
-// muda o messages-recv.js antes, e o patch da CVE muda o decode-wa-message.js. Cada trecho é conferido
-// por inteiro e precisa aparecer uma vez só.
+// Sem conferir o SHA-256 dos arquivos (o patch da CVE muda o decode-wa-message.js antes): cada trecho é
+// conferido por inteiro e precisa aparecer uma vez só. Roda antes da ponte das chamadas, que confere o
+// SHA-256 do messages-recv.js já com esta correção (evolution-bridge/patch.mjs): mudou o texto daqui,
+// atualize o hash lá.
 const root = process.argv[2] || '/evolution/node_modules/baileys/lib';
 
 function trocar(source, antigo, novo, nome) {

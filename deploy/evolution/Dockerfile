@@ -51,7 +51,7 @@ RUN node /tmp/omni-status/patch-status.mjs \
     && node /tmp/omni-status/status.test.mjs \
     && rm -r /tmp/omni-status
 # Fila de pendentes do Baileys: um item com erro não para a fila; Meta AI lida; status vencido só confirmado.
-# Depois da ponte (nas chamadas), que confere o SHA-256 do messages-recv.js original.
+# Antes da ponte (Dockerfile.chamadas e a prova de chamadas, que parte desta imagem); a ponte confere o SHA-256.
 COPY patch-fila-offline.mjs fila-offline.test.mjs /tmp/omni-fila/
 RUN node /tmp/omni-fila/patch-fila-offline.mjs \
     && node --check /evolution/node_modules/baileys/lib/Socket/messages-recv.js \

@@ -50,6 +50,15 @@ RUN node /tmp/omni-status/patch-status.mjs \
     && node --check /evolution/dist/main.mjs \
     && node /tmp/omni-status/status.test.mjs \
     && rm -r /tmp/omni-status
+# Fila de pendentes do Baileys: um item com erro não para a fila; Meta AI lida; status vencido só confirmado.
+# Antes da ponte, que aceita o messages-recv.js original ou com esta correção (SHA-256 de cada um).
+COPY patch-fila-offline.mjs fila-offline.test.mjs /tmp/omni-fila/
+RUN node /tmp/omni-fila/patch-fila-offline.mjs \
+    && node --check /evolution/node_modules/baileys/lib/Socket/messages-recv.js \
+    && node --check /evolution/node_modules/baileys/lib/Utils/decode-wa-message.js \
+    && node -e 'import("/evolution/node_modules/baileys/lib/index.js").then(() => console.log("BAILEYS_MODULE_LOAD_OK"))' \
+    && node /tmp/omni-fila/fila-offline.test.mjs \
+    && rm -r /tmp/omni-fila
 COPY --from=ponte *.mjs /evolution/node_modules/baileys/lib/omni-chamada/
 RUN node /evolution/node_modules/baileys/lib/omni-chamada/patch.mjs \
     && node --check /evolution/node_modules/baileys/lib/Socket/index.js \
@@ -58,15 +67,6 @@ RUN node /evolution/node_modules/baileys/lib/omni-chamada/patch.mjs \
     && node --test /evolution/node_modules/baileys/lib/omni-chamada/bridge.test.mjs \
     && node --test /evolution/node_modules/baileys/lib/omni-chamada/acoes.test.mjs \
     && node /evolution/node_modules/baileys/lib/omni-chamada/acoes-baileys.check.mjs
-# Fila de pendentes do Baileys: um item com erro não para a fila; Meta AI lida; status vencido só confirmado.
-# Depois da ponte (nas chamadas), que confere o SHA-256 do messages-recv.js original.
-COPY patch-fila-offline.mjs fila-offline.test.mjs /tmp/omni-fila/
-RUN node /tmp/omni-fila/patch-fila-offline.mjs \
-    && node --check /evolution/node_modules/baileys/lib/Socket/messages-recv.js \
-    && node --check /evolution/node_modules/baileys/lib/Utils/decode-wa-message.js \
-    && node -e 'import("/evolution/node_modules/baileys/lib/index.js").then(() => console.log("BAILEYS_MODULE_LOAD_OK"))' \
-    && node /tmp/omni-fila/fila-offline.test.mjs \
-    && rm -r /tmp/omni-fila
 LABEL com.filtrovali.patch="baileys-partial-credential-presence-1"
 LABEL com.filtrovali.patch-contatos="evolution-contact-names-1"
 LABEL com.filtrovali.patch-lid="evolution-lid-mapping-1"
