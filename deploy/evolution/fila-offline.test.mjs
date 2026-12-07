@@ -64,6 +64,17 @@ const pessoa = decodeMessageNode({ tag: 'message', attrs: { from: '5547900000011
 assert.equal(pessoa.fullMessage.key.remoteJid, '5547900000011@s.whatsapp.net');
 assert.throws(() => decodeMessageNode({ tag: 'message', attrs: { from: 'algo@desconhecido', id: 'X', t: '1' }, content: [] }, meu, ''), /Unknown message type/);
 
+// 6. O meu status postado no celular (pelo meu @lid ou pelo meu número) é meu; o de um contato, não.
+const meuLid = '111111111111111:12@lid';
+const statusDe = (participant) =>
+  decodeMessageNode({ tag: 'message', attrs: { from: 'status@broadcast', participant, id: 'ST2', t: '1796600000', type: 'text' }, content: [] }, '5547900000001:12@s.whatsapp.net', meuLid);
+assert.equal(statusDe('111111111111111@lid').fullMessage.key.fromMe, true, 'status pelo meu @lid é meu');
+assert.equal(statusDe('5547900000001@s.whatsapp.net').fullMessage.key.fromMe, true, 'status pelo meu número é meu');
+assert.equal(statusDe('222222222222222@lid').fullMessage.key.fromMe, false, 'status de contato pelo @lid não é meu');
+assert.equal(statusDe('5547900000011@s.whatsapp.net').fullMessage.key.fromMe, false, 'status de contato pelo número não é meu');
+// Sem @lid conhecido (conta antiga): só o número conta.
+assert.equal(decodeMessageNode({ tag: 'message', attrs: { from: 'status@broadcast', participant: '111111111111111@lid', id: 'ST3', t: '1796600000' }, content: [] }, meu, '').fullMessage.key.fromMe, false);
+
 // 5. Status de contato que chega como <status> (Baileys #2958): vai à fila/handleMessage como mensagem,
 // decifra como status@broadcast de quem postou e, sem recibo, é confirmado com class="status".
 const registro = recv.slice(recv.indexOf('    // recv a message\n'), recv.indexOf("    ws.on('CB:ack,class:message'"));
