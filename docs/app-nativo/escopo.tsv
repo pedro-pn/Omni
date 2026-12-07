@@ -1,0 +1,98 @@
+area	funcao	no_web	no_app	etapa	situacao	observacao
+Acesso e conta	Entrar com Microsoft (Entra, MFA)	Feito	V1	A2	A fazer	Pelo navegador do sistema: Authenticator e passkey
+Acesso e conta	Entrar com usuário e senha (login interno)	Feito	V1	A2	A fazer	Tela nativa, mesmas regras de bloqueio
+Acesso e conta	Sessão que se renova sozinha (credencial do aparelho)	Não existe	V1	A1	A fazer	Hoje a sessão vence em 12 h
+Acesso e conta	Aparelhos conectados e desconectar	Não existe	V1	A1	A fazer	Em Meu perfil e na Administração
+Acesso e conta	Termo de uso no primeiro acesso	Feito	V1	A2	A fazer	Nova versão citando o app em celular pessoal
+Acesso e conta	Módulos liberados por pessoa	Feito	V1	A2	A fazer	O app esconde o que o módulo não libera
+Acesso e conta	Preferências de notificação e som	Feito	V1	A2	A fazer	Por aparelho, com Não perturbe
+Acesso e conta	Criar e recuperar senha pelo link	Feito	Navegador	—	—	O link abre o Omni no navegador
+Acesso e conta	Baixar meus dados	Feito	Navegador	—	—	—
+Acesso e conta	Chaves de API, agenda (.ics) e conexão com o Prisma	Feito	Navegador	—	—	—
+Caixa (Tudo)	Tudo com os filtros WhatsApp, E-mail e Tarefas	Feito	V1	A3	A fazer	—
+Caixa (Tudo)	Filtro Todas / Não lidas	Feito	V1	A3	A fazer	—
+Caixa (Tudo)	Contato com WhatsApp e e-mail juntos	Feito	V1	A3	A fazer	Só leitura na V1
+Caixa (Tudo)	Fixar, arquivar, silenciar e marcar lida (deslizar)	Feito	V1	A3	A fazer	—
+Caixa (Tudo)	Busca na caixa	Feito	V1	A3	A fazer	—
+Caixa (Tudo)	Missão na caixa (o grupo abre a missão)	Feito	V1	A4	A fazer	—
+Caixa (Tudo)	Vincular telefone ou e-mail, Mesma pessoa? e Enviar ao Prisma	Feito	Depois	—	—	—
+WhatsApp	Lista de conversas em tempo real (fotos, prévias, tiques, não lidas)	Feito	V1	A3	A fazer	Lista nativa
+WhatsApp	Histórico das conversas guardado no aparelho	Feito	V1	A3	A fazer	Banco local cifrado no lugar do IndexedDB
+WhatsApp	Enviar texto, responder e reagir	Feito	V1	A3	A fazer	—
+WhatsApp	Editar, apagar, encaminhar, fixar e favoritar mensagem	Feito	V1	A3	A fazer	—
+WhatsApp	Fotos, vídeos e documentos até 500 MB, com câmera	Feito	V1	A3	A fazer	—
+WhatsApp	Mensagem de voz: gravar, ouvir em 1,5× e 2×, marca de não ouvida	Feito	V1	A3	A fazer	—
+WhatsApp	Transcrever mensagem de voz (IA)	Feito	V1	A3	A fazer	—
+WhatsApp	Marcações (@) e @todos	Feito	V1	A3	A fazer	—
+WhatsApp	Prévia de links	Feito	V1	A3	A fazer	—
+WhatsApp	Presença (online, digitando) e confirmação de leitura	Feito	V1	A3	A fazer	—
+WhatsApp	Rascunho por conversa	Feito	V1	A3	A fazer	—
+WhatsApp	Nova conversa	Feito	V1	A3	A fazer	—
+WhatsApp	Dados da conversa (mídia, links, docs, participantes)	Feito	V1	A3	A fazer	Só ver na V1
+WhatsApp	Silenciar conversa	Feito	V1	A3	A fazer	—
+WhatsApp	Ver enquetes, contatos, localização, GIFs e figurinhas recebidos	Feito	V1	A3	A fazer	Figurinha animada fica para depois
+WhatsApp	Criar enquete, enviar contato e localização	Feito	Depois	—	—	—
+WhatsApp	Enviar figurinhas e GIFs	Feito	Depois	—	—	—
+WhatsApp	Novo grupo e administrar grupo	Feito	Depois	—	—	—
+WhatsApp	Status (stories)	Feito	Depois	—	—	—
+WhatsApp	Etiquetas, respostas rápidas e catálogo (Business)	Feito	Depois	—	—	—
+WhatsApp	Bloquear e mensagens temporárias	Feito	Depois	—	—	—
+WhatsApp	Pesquisar na conversa e mensagens favoritas	Feito	Depois	—	—	—
+WhatsApp	Plano de fundo da conversa	Feito	Depois	—	—	—
+WhatsApp	Editor de imagem	Feito	Navegador	—	—	No app, só recortar ao escolher a foto
+WhatsApp	Conectar meu WhatsApp (QR) e Meu WhatsApp (perfil, privacidade)	Feito	Navegador	—	—	—
+Ligações	Ligar e atender pelo WhatsApp	Feito	V1	A6	A fazer	Áudio nativo no lugar do worklet
+Ligações	Tocar com a tela bloqueada e com o app fechado	Não existe	V1	A6	A fazer	CallKit (iOS) e Telecom (Android)
+Ligações	Áudio da ligação com o app no fundo	Não existe	V1	A6	A fazer	—
+Ligações	Gravação com o aviso confirmado em cada ligação	Feito	V1	A6	A fazer	Atendida bloqueada começa sem gravar
+Ligações	Histórico de ligações, inclusive as do celular	Feito	V1	A6	A fazer	—
+Ligações	Resumo com IA e transcrição	Feito	V1	A6	A fazer	Ver e pedir
+Ligações	Compartilhar gravação	Feito	Depois	—	—	—
+Missões	Lista de missões (WhatsApp › Missões)	Feito	V1	A4	A fazer	—
+Missões	Aba WhatsApp (grupo da missão)	Feito	V1	A4	A fazer	—
+Missões	Resumo (etapa, avanço, responsáveis, alertas)	Feito	V1	A4	A fazer	—
+Missões	Interno e Gerencial (mensagens, arquivos, tempo real)	Feito	V1	A4	A fazer	—
+Missões	Perguntas da IA e alertas (@IA, Ativar)	Feito	V1	A4	A fazer	—
+Missões	Tarefas da missão	Feito	V1	A4	A fazer	—
+Missões	Tudo da missão	Feito	Depois	—	—	—
+Missões	RDOs e Relatórios (PDF)	Feito	Depois	—	—	—
+Missões	Arquivos da missão (SharePoint)	Feito	Depois	—	—	—
+Missões	Reuniões do Teams	Feito	Depois	—	—	—
+Missões	Participantes e acesso à missão	Feito	Depois	—	—	—
+Missões	Gestão (avanço, custos, faturamento, desvios)	Feito	Navegador	—	—	—
+Tarefas	Captura rápida (texto do Foco)	Feito	V1	A4	A fazer	Mesmo parser de packages/core
+Tarefas	Minhas, Delegadas, projetos e pastas por etiqueta	Feito	V1	A4	A fazer	—
+Tarefas	Concluir com repetição	Feito	V1	A4	A fazer	Mesma recorrência de packages/core
+Tarefas	Comentários, menções e reações	Feito	V1	A4	A fazer	—
+Tarefas	Subtarefas e seções	Feito	V1	A4	A fazer	—
+Tarefas	Anexos da tarefa	Feito	V1	A4	A fazer	—
+Tarefas	Lembretes no celular	Feito	V1	A4	A fazer	Pelo push nativo
+Tarefas	Quadro, semana e mês	Feito	Depois	—	—	—
+Tarefas	Lote e filtros salvos	Feito	Depois	—	—	—
+E-mail	Caixa pessoal (pastas, lista, pesquisa)	Feito	V1	A5	A fazer	—
+E-mail	Ler e-mail (corpo isolado, imagens pelo proxy, anexos)	Feito	V1	A5	A fazer	Mesma limpeza do web
+E-mail	Responder, responder a todos e novo, com anexos	Feito	V1	A5	A fazer	—
+E-mail	Lido/não lido e excluir	Feito	V1	A5	A fazer	—
+E-mail	E-mail na conversa do contato	Feito	V1	A5	A fazer	—
+E-mail	Registrar no Prisma	Feito	Depois	—	—	—
+Sino e notificações	Sino (avisos) em tempo real	Feito	V1	A2	A fazer	—
+Sino e notificações	Notificações com o app fechado (WhatsApp, e-mail, canais, avisos)	Feito	V1	A2	A fazer	APNs e FCM, conteúdo cifrado
+Sino e notificações	Som do Omni por situação, também com o app fechado	Parcial	V1	A2	A fazer	Hoje só com a tela aberta
+Sino e notificações	Tocar no aviso abre o lugar certo	Feito	V1	A2	A fazer	—
+Só no app	Compartilhar de outro app para uma conversa ou missão	Não existe	V1	A7	A fazer	—
+Só no app	Bloqueio do app com Face ID ou digital	Não existe	V1	A7	A fazer	—
+Só no app	Contador de não lidas no ícone	Não existe	V1	A7	A fazer	—
+Só no app	Apagar os dados do aparelho ao sair ou ao ser desconectado	Não existe	V1	A2	A fazer	Chave dividida com o servidor
+Administração e gestão	Administração (pessoas, perfis, funções, feriados, módulos, caixas)	Feito	Navegador	—	—	—
+Administração e gestão	Segurança, Erros, Desempenho, Saúde e Incidentes	Feito	Navegador	—	—	—
+Administração e gestão	Revisão semanal	Feito	Navegador	—	—	—
+Servidor e plataforma	Prova técnica (login, push, CallKit com áudio, Ad Hoc e APK)	Não existe	V1	A0	A fazer	—
+Servidor e plataforma	Contas Apple Developer e Google (D-U-N-S, verificação)	Não existe	V1	A0	A fazer	Começa já: o D-U-N-S leva semanas
+Servidor e plataforma	API do app com o contrato e as regras do web	Não existe	V1	A1	A fazer	Uma regra, duas portas
+Servidor e plataforma	Tempo real para o app (eventos com token)	Parcial	V1	A1	A fazer	O SSE existe; falta o token
+Servidor e plataforma	Push nativo cifrado no worker (APNs e FCM)	Não existe	V1	A1	A fazer	—
+Servidor e plataforma	Atualização das telas sem reinstalar (servidor assinado)	Não existe	V1	A1	A fazer	—
+Servidor e plataforma	Página Instalar o app (cadastro do iPhone, APK)	Não existe	V1	A2	A fazer	—
+Servidor e plataforma	Erros do app no registro de erros do Omni	Parcial	V1	A2	A fazer	O registro existe; falta a rota do app
+Servidor e plataforma	Testes do app (componentes, Maestro, roteiro com aparelho)	Não existe	V1	A2	A fazer	—
+Servidor e plataforma	Oferta de ligação, push de VoIP e linha mantida pelo worker	Não existe	V1	A6	A fazer	—

@@ -186,7 +186,7 @@ Regras:
 | WhatsApp | **Evolution** com pareamento por QR code (decisão de 03/11/2026, ADR 0004), atrás de uma interface do Omni; webhook autenticado | Risco de banimento aceito; um número banido pode migrar para a Cloud API pela mesma interface. |
 | IA | **API da OpenAI (GPT)** — decisão de 03/11/2026, ADR 0005. SDK `openai`, chamada de ferramentas + saída estruturada; modelos por variável de ambiente, escolhidos pelo conjunto de avaliação | Respostas por botão **não** passam pelo LLM. |
 | Transcrição | Transcrições do Teams via Graph; áudio próprio (chamadas) via serviço STT com região Brasil (ex.: Azure AI Speech) | Dados no Brasil quando possível. |
-| PWA | `vite-plugin-pwa` (Workbox) + Web Push | Celular primeiro como PWA; app nativo depois (Expo ou Capacitor). |
+| PWA | `vite-plugin-pwa` (Workbox) + Web Push | Celular primeiro como PWA; app nativo depois: React Native com Expo, distribuído só para a equipe (proposta de 07/12/2026, ADR 0006, `docs/app-nativo/planejamento.md`). |
 | Testes | **Vitest** (unidade/integração), **Playwright** (e2e, já usado no protótipo e no filtroAPP), testes de RLS no banco real | Ver seção 11. |
 | Logs e erros | pino (JSON, `requestId`, sem corpo nem tokens) + webhook de erros no mesmo padrão do filtroAPP | Regras de log da LGPD já usadas no filtroAPP. |
 | Deploy | Docker Compose na VPS da Filtrovali, atrás do **Caddy compartilhado** (`deploy/infra-proxy` do filtroAPP), `omni.filtrovali.com.br` + homologação com IP restrito | Padrão do RUNBOOK do filtroAPP (Docker rootless, porta interna, `mem_limit`). |
@@ -466,6 +466,7 @@ Por que nesta posição: evita construir uma integração com a API do Foco que 
 ### Fase 11 — Endurecimento e app (M)
 - Alertas de risco (download em massa, envio de arquivo para fora), retenção por tipo de dado, revisão de RLS por terceiro, teste de carga, plano de incidentes.
 - PWA instalável com push; avaliar app nativo. **Feito em 05/11/2026:** manifesto, service worker só de notificações, Web Push pelo worker (avisos, canais acompanhados, WhatsApp), preferências por pessoa; conferido no Chromium (instalável, inscrição e notificação de teste entregue). Falta conferir em Android e iPhone com o Omni publicado (HTTPS).
+- **App nativo (Android e iOS):** plano de 07/12/2026 em `docs/app-nativo/planejamento.md` (ADR 0006, proposta): React Native com Expo, telas nativas, API do app pelas mesmas funções do web, ligações por CallKit/Telecom e distribuição privada (Ad Hoc no iPhone, APK verificado no Android, sem lojas, celulares pessoais sem MDM). Primeira versão com 70 das 97 funções levantadas em `docs/app-nativo/escopo.tsv`; etapas A0–A8, ~40 semanas.
 
 > **Piloto contínuo:** a partir da Fase 2, escolher **uma missão real** e um grupo pequeno (Otávio + um líder de projetos + um gerente) para usar em homologação a cada entrega.
 

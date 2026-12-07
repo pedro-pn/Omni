@@ -1,0 +1,10 @@
+etapa	nome	tamanho	semana_inicio	semana_fim	situacao	pronta_quando
+A0	Prova técnica	P	1	2	A fazer	A ADR 0006 sai de proposta
+A1	API e servidor	G	3	8	A fazer	Testes de permissão de cada ação verdes e push cifrado nos dois sistemas
+A2	Base do app	M	9	12	A fazer	O app abre, entra, recebe aviso e abre o lugar certo
+A3	Caixa e WhatsApp	G	13	20	A fazer	Piloto usando o WhatsApp pelo app no dia a dia
+A4	Missões e Tarefas	G	21	26	A fazer	Uma missão acompanhada só pelo app por uma semana
+A5	E-mail	M	27	30	A fazer	Primeira versão para todos pode sair, sem ligações
+A6	Ligações	G	31	37	A fazer	Atender com a tela bloqueada e 10 ligações seguidas sem queda
+A7	Compartilhar e acabamento	M	38	40	A fazer	Foto da galeria chega ao grupo da missão em 3 toques
+A8	Distribuição	Contínuo	1	40	A fazer	Todos que quiserem com o app instalado
