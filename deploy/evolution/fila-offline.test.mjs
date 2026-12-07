@@ -1,5 +1,5 @@
-// Confere, na imagem, a fila de pendentes do Baileys (patch-fila-offline.mjs): roda a fila instalada e a
-// leitura da mensagem da Meta AI, com o WhatsApp simulado. Sem socket, rede ou sessão.
+// Confere, na imagem, a fila de pendentes do Baileys (patch-fila-offline.mjs): roda a fila instalada, a
+// leitura da mensagem da Meta AI e o caminho do <status>, com o WhatsApp simulado. Sem socket, rede ou sessão.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
@@ -61,4 +61,52 @@ assert.equal(status.author, '5547900000011@s.whatsapp.net');
 const pessoa = decodeMessageNode({ tag: 'message', attrs: { from: '5547900000011@s.whatsapp.net', id: 'P1', t: '1796600000', type: 'text' }, content: [] }, meu, '');
 assert.equal(pessoa.fullMessage.key.remoteJid, '5547900000011@s.whatsapp.net');
 assert.throws(() => decodeMessageNode({ tag: 'message', attrs: { from: 'algo@desconhecido', id: 'X', t: '1' }, content: [] }, meu, ''), /Unknown message type/);
+
+// 5. Status de contato que chega como <status> (Baileys #2958): vai à fila/handleMessage como mensagem,
+// decifra como status@broadcast de quem postou e, sem recibo, é confirmado com class="status".
+const registro = recv.slice(recv.indexOf('    // recv a message\n'), recv.indexOf("    ws.on('CB:ack,class:message'"));
+assert(registro.includes("ws.on('CB:status'"), 'ouvinte do <status> registrado junto dos outros');
+const ouvintes = {};
+const processados = [];
+const handleMessage = async () => {};
+vm.runInNewContext(registro, {
+  ws: { on: (evento, fn) => { ouvintes[evento] = fn; } },
+  processNode: async (...args) => processados.push(args),
+  forwardCall: async () => false,
+  sock: {},
+  handleMessage,
+  handleCall: async () => {},
+  handleReceipt: async () => {},
+  handleNotification: async () => {},
+}, { timeout: 1000 });
+const stanza = {
+  tag: 'status',
+  attrs: { from: 'status@broadcast', participant: '100000000000001@lid', participant_pn: '5547900000011@s.whatsapp.net', type: 'media', id: 'AC00000000000000000000000000001', t: '1796600000', offline: '2' },
+  content: [],
+};
+await ouvintes['CB:status'](stanza);
+assert.equal(processados.length, 1);
+assert.deepEqual(processados[0].slice(0, 3), ['message', stanza, 'processing status']);
+assert.equal(processados[0][3], handleMessage, 'o <status> passa por handleMessage, como a mensagem');
+const doStatus = decodeMessageNode(stanza, meu, '');
+assert.equal(doStatus.fullMessage.key.remoteJid, 'status@broadcast');
+assert.equal(doStatus.fullMessage.key.participant, '100000000000001@lid');
+assert.equal(doStatus.fullMessage.key.fromMe, false);
+assert.equal(doStatus.author, '100000000000001@lid');
+const ackInicio = recv.indexOf('const sendMessageAck = async ({ tag, attrs, content }, errorCode) => {');
+const ackFim = recv.indexOf('    const rejectCall = ', ackInicio);
+assert(ackInicio > 0 && ackFim > ackInicio, 'sendMessageAck encontrado');
+const enviados = [];
+const sendMessageAck = vm.runInNewContext(`(() => { ${recv.slice(ackInicio, ackFim)}; return sendMessageAck; })()`, {
+  sendNode: async (no) => enviados.push(no),
+  getBinaryNodeChild: (no, tag) => (Array.isArray(no?.content) ? no.content.find((c) => c?.tag === tag) : undefined),
+  logger: { debug: () => {} },
+  authState: { creds: { me: { id: meu } } },
+}, { timeout: 1000 });
+await sendMessageAck(stanza, 487);
+// O nó vem de outro contexto do vm: compara o conteúdo, não o protótipo.
+assert.deepEqual(JSON.parse(JSON.stringify(enviados[0])), {
+  tag: 'ack',
+  attrs: { id: stanza.attrs.id, to: 'status@broadcast', class: 'status', error: '487', participant: '100000000000001@lid', type: 'media' },
+});
 console.log('FILA_OFFLINE_TEST_OK');
