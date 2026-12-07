@@ -26,6 +26,7 @@ import type { ConversaResumo, DetalhesDaConversa, MensagemWhatsApp } from "../..
 import { detalhesDaConversa } from "../../lib/conversas-fns.ts";
 import { responderDepoisDeAbrir } from "../../lib/whatsapp-tela.ts";
 import { nomeDaImagem, pedirEdicaoDaImagem, urlDaMidia } from "../../lib/editar-imagem.ts";
+import { baixarMidia } from "../../lib/baixar-midia.ts";
 import { guardarFigurinha } from "../../lib/figurinhas-fns.ts";
 import { abrirConversaNova } from "../../lib/whatsapp-aparelho-fns.ts";
 import {
@@ -193,7 +194,8 @@ export function MenuDaMensagem({ m, children }: { m: MensagemWhatsApp; children:
     responde && !m.apagada ? { rotulo: "Reagir", icone: SmilePlus, fazer: () => setEmojis(true) } : null,
     !m.apagada ? { rotulo: "Encaminhar", icone: Forward, fazer: () => a.encaminhar([m]) } : null,
     m.texto && !m.apagada ? { rotulo: "Copiar", icone: Copy, fazer: () => void navigator.clipboard.writeText(m.texto!).then(() => a.aviso("Copiada.")) } : null,
-    temMidia ? { rotulo: "Baixar", icone: Download, fazer: () => window.open(`${m.midia ?? `/api/whatsapp/midia/${m.id}`}?baixar=1`, "_blank", "noopener") } : null,
+    // Baixa sem sair do Omni; a falha aparece no balão vermelho embaixo da mensagem.
+    temMidia ? { rotulo: "Baixar", icone: Download, fazer: () => void baixarMidia(urlDaMidia(m), m.id, m.tipo === "imagem" || m.tipo === "figurinha" ? nomeDaImagem(m) : m.arquivo) } : null,
     responde && !m.apagada
       ? { rotulo: fixada ? "Desafixar" : "Fixar", icone: fixada ? PinOff : Pin, fazer: () => acao.mutate(() => fixarMensagem({ data: { chatId: c.id, waId, fixar: !fixada, deMim: m.deMim, autorId: m.autorId ?? null } })) }
       : null,

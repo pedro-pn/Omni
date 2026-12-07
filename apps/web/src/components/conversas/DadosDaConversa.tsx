@@ -1,6 +1,6 @@
 import { formatarTelefone } from "@omni/core";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, Camera, Send, Share2, Check, ChevronRight, Copy, FileText, Heart, HeartOff, Link2, LogOut, MoreVertical, Pencil, Play, Search, Settings2, Star, Store, UserPlus, Users, X } from "lucide-react";
+import { ArrowLeft, Camera, Send, Share2, Check, ChevronRight, Copy, FileText, Heart, HeartOff, Link2, LoaderCircle, LogOut, MoreVertical, Pencil, Play, Search, Settings2, Star, Store, UserPlus, Users, X } from "lucide-react";
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 
 import type { ConversaResumo } from "../../lib/conversas-fns.ts";
@@ -21,12 +21,15 @@ import {
   participantesDoGrupo,
   sairDoGrupo,
   type DadosDaConversa as Dados,
+  type ItemDaConversa,
   type Participante,
 } from "../../lib/whatsapp-grupos-fns.ts";
 import { Carregando } from "../comum/Carregando.tsx";
 import { ControleNosDados } from "./ControleDaConversa.tsx";
 import { Catalogo, EtiquetasNosDados } from "./Comercial.tsx";
 import { ImagemComPrevia } from "../comum/ImagemComPrevia.tsx";
+import { FalhaAoBaixar } from "./FalhaAoBaixar.tsx";
+import { baixarMidia, useEstadoDoDownload } from "../../lib/baixar-midia.ts";
 import { linksDoTexto } from "../../lib/links.ts";
 import { Avatar, fotoDoContato } from "./Avatar.tsx";
 import { EscolherConversas } from "./EscolherConversas.tsx";
@@ -645,6 +648,40 @@ function AcoesDoGrupo({ conversa, dados, onSaiu }: { conversa: ConversaResumo; d
 // ---------------------------------------------------------------- mídia, links e docs
 
 
+/**
+ * Documento em "Mídia, links e docs": baixa sem sair do Omni; o arquivo que o WhatsApp não tem mais
+ * vira o balão vermelho embaixo dele, não uma página de erro.
+ */
+function DocumentoDaLista({ m }: { m: ItemDaConversa }) {
+  const url = `/api/whatsapp/midia/${m.id}`;
+  const baixando = useEstadoDoDownload(m.id)?.baixando === true;
+  return (
+    <li>
+      <a
+        href={url}
+        download={m.arquivo ?? true}
+        onClick={(e) => {
+          e.preventDefault();
+          void baixarMidia(url, m.id, m.arquivo);
+        }}
+        aria-busy={baixando}
+        className="flex items-center gap-3 rounded-md px-2 py-2 hover:bg-superficie-2"
+      >
+        <FileText size={22} className="shrink-0 text-azul" aria-hidden />
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-sm">{m.arquivo ?? "Documento"}</span>
+          <span className="block text-xs text-muted">
+            {quandoCurto(m.em)}
+            {m.autor && !m.deMim ? ` · ${m.autor}` : m.deMim ? " · Você" : ""}
+          </span>
+        </span>
+        {baixando && <LoaderCircle size={16} className="shrink-0 animate-spin text-muted" aria-label="Baixando" />}
+      </a>
+      <FalhaAoBaixar chave={m.id} className="mx-2 mb-1" />
+    </li>
+  );
+}
+
 function MidiaLinksDocs({ conversa, voltar }: { conversa: ConversaResumo; voltar: () => void }) {
   const [aba, setAba] = useState<"midia" | "docs" | "links">("midia");
   const q = useQuery({ queryKey: ["whatsapp", "midia-conversa", conversa.id, aba], queryFn: () => midiaDaConversa({ data: { chatId: conversa.id, tipo: aba } }) });
@@ -700,18 +737,7 @@ function MidiaLinksDocs({ conversa, voltar }: { conversa: ConversaResumo; voltar
         ) : aba === "docs" ? (
           <ul className="space-y-1">
             {q.data.map((m) => (
-              <li key={m.id}>
-                <a href={`/api/whatsapp/midia/${m.id}?baixar=1`} className="flex items-center gap-3 rounded-md px-2 py-2 hover:bg-superficie-2">
-                  <FileText size={22} className="shrink-0 text-azul" aria-hidden />
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-sm">{m.arquivo ?? "Documento"}</span>
-                    <span className="block text-xs text-muted">
-                      {quandoCurto(m.em)}
-                      {m.autor && !m.deMim ? ` · ${m.autor}` : m.deMim ? " · Você" : ""}
-                    </span>
-                  </span>
-                </a>
-              </li>
+              <DocumentoDaLista key={m.id} m={m} />
             ))}
           </ul>
         ) : (

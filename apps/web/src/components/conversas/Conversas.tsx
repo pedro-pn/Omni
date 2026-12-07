@@ -41,6 +41,7 @@ import {
   Video,
   X,
   User,
+  LoaderCircle,
 } from "lucide-react";
 import {
   memo,
@@ -77,6 +78,8 @@ import { AvisoDeBloqueio, DialogoSilenciar, silenciadaAgora } from "./ControleDa
 import { DialogoEtiquetas, EtiquetasNaLinha, useContaComercial } from "./Comercial.tsx";
 import { AnelDeStatus, useStatusDaConversa } from "./Status.tsx";
 import { FiguraLottie } from "./FiguraLottie.tsx";
+import { FalhaAoBaixar } from "./FalhaAoBaixar.tsx";
+import { baixarMidia, useEstadoDoDownload } from "../../lib/baixar-midia.ts";
 import { corDaEtiqueta } from "../../lib/comercial.ts";
 import { CaixaDeEscrever, useSoltarNaConversa, type AnexarNaCaixa } from "./CaixaDeEscrever.tsx";
 import { CLASSE_DO_FUNDO, EscolherFundo, estiloDoFundo, useFundoDaConversa } from "./FundoConversa.tsx";
@@ -1078,18 +1081,32 @@ function Midia({ m }: { m: MensagemWhatsApp }) {
         className="mb-1 max-h-72 max-w-full rounded-md"
       />
     );
-  if (m.tipo === "documento") {
-    return (
-      <a
-        href={url}
-        className="mb-1 flex items-center gap-2 rounded-md border border-current/20 px-2 py-1.5 underline-offset-2 hover:underline"
-      >
-        <FileText size={16} aria-hidden /> {m.arquivo ?? "Arquivo"}{" "}
-        <Download size={14} aria-hidden />
-      </a>
-    );
-  }
+  if (m.tipo === "documento") return <Documento m={m} url={url} />;
   return null;
+}
+
+/**
+ * Documento no balão: baixa sem sair do Omni. Se o WhatsApp não tem mais o arquivo, o motivo aparece
+ * no balão vermelho embaixo da mensagem (`FalhaAoBaixar`), não numa página de erro.
+ */
+function Documento({ m, url }: { m: MensagemWhatsApp; url: string }) {
+  const estado = useEstadoDoDownload(m.id);
+  const baixando = estado?.baixando === true;
+  return (
+    <a
+      href={url}
+      download={m.arquivo ?? true}
+      onClick={(e) => {
+        e.preventDefault();
+        void baixarMidia(url, m.id, m.arquivo);
+      }}
+      aria-busy={baixando}
+      className="mb-1 flex items-center gap-2 rounded-md border border-current/20 px-2 py-1.5 underline-offset-2 hover:underline"
+    >
+      <FileText size={16} aria-hidden /> {m.arquivo ?? "Arquivo"}{" "}
+      {baixando ? <LoaderCircle size={14} className="animate-spin" aria-label="Baixando" /> : <Download size={14} aria-hidden />}
+    </a>
+  );
 }
 
 /** Ligação com o contato, na linha do tempo da conversa (com a gravação, se houver). */
@@ -1275,6 +1292,7 @@ function Balao({
         </p>
       </div>
       </MenuDaMensagem>
+      {!m.apagada && <FalhaAoBaixar chave={m.id} className="mt-1" />}
       <ReacoesDoBalao m={m} />
       </div>
     </div>
