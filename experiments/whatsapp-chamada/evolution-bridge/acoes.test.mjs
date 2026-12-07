@@ -507,6 +507,28 @@ test('status: posta em lotes de 10 com o mesmo id (a mídia sobe uma vez), com o
   assert.deepEqual(s.chamadas.at(-1), ['ler', [{ remoteJid: 'status@broadcast', id: 'STA1', fromMe: false, participant: '5547900000077@s.whatsapp.net' }]]);
 });
 
+test('apagar status: a revogação vai aos mesmos lotes do status, com o meu número no primeiro', async () => {
+  const p = new PonteDeAcoes({ token: TOKEN, escutar: false });
+  const s = sessao('5547900000001');
+  const relays = [];
+  s.sock.relayMessage = async (jid, message, o) => relays.push({ jid, message, o });
+  const revogacao = { protocolMessage: { type: 0 } };
+  s.sock.sendMessage = async (jid, m, o) => (s.chamadas.push(['send', jid, m, o]), { key: { id: 'REV1', remoteJid: jid }, message: revogacao });
+  p.attach(s.sock);
+  const t = '5547900000001';
+  const eu = `${t}@s.whatsapp.net`;
+  const contatos = Array.from({ length: 12 }, (_, i) => `55479100${String(i).padStart(5, '0')}@s.whatsapp.net`);
+  assert.deepEqual(await p.executar({ telefone: t, acao: 'apagar-status', id: '3EB0ABCDEF', contatos: [...contatos, eu] }), { ok: true });
+  const [envio] = s.chamadas.filter((c) => c[0] === 'send');
+  assert.deepEqual(envio, ['send', 'status@broadcast', { delete: { remoteJid: 'status@broadcast', fromMe: true, id: '3EB0ABCDEF' } }, { statusJidList: [eu, ...contatos.slice(0, 10)] }]);
+  assert.deepEqual(relays, [{ jid: 'status@broadcast', message: revogacao, o: { messageId: 'REV1', statusJidList: contatos.slice(10), additionalAttributes: { edit: '7' } } }]);
+  // Sem a agenda, a revogação vai pelo menos aos meus aparelhos.
+  s.chamadas.length = 0;
+  await p.executar({ telefone: t, acao: 'apagar-status', id: '3EB0ABCDEF', contatos: [] });
+  assert.deepEqual(s.chamadas.filter((c) => c[0] === 'send')[0][3], { statusJidList: [eu] });
+  await assert.rejects(p.executar({ telefone: t, acao: 'apagar-status', id: 'x y', contatos }), /dados_invalidos/);
+});
+
 test('gif: vídeo com gifPlayback (e a expiração na conversa temporária); recusa o que não é', async () => {
   const p = new PonteDeAcoes({ token: TOKEN, escutar: false });
   const s = sessao('5547900000001');

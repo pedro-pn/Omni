@@ -1,7 +1,7 @@
 import { schema, withPerson } from "@omni/db";
 import { WhatsAppError } from "@omni/integrations/whatsapp";
 import { createFileRoute } from "@tanstack/react-router";
-import { eq, sql } from "drizzle-orm";
+import { sql } from "drizzle-orm";
 import { z } from "zod";
 
 import { getPool } from "../../../server/db.ts";
@@ -9,6 +9,7 @@ import { getEnv } from "../../../server/env.ts";
 import { isSameOrigin } from "../../../server/http.ts";
 import { exigirModulo } from "../../../server/modulos.ts";
 import { personIdFromRequest } from "../../../server/session.ts";
+import { contatosDoMeuStatus } from "../../../server/status-contatos.ts";
 import { getPonteDeAcoes } from "../../../server/whatsapp.ts";
 import { meuNumeroConectado } from "../../../server/whatsapp-presenca.ts";
 import { ErroParaTela } from "../../../lib/erros.ts";
@@ -52,14 +53,7 @@ export const Route = createFileRoute("/api/whatsapp/postar-status")({
             midia = { tipo, mimetype, conteudo: Buffer.from(await arquivo.arrayBuffer()) };
           } else if (!texto.data.trim()) throw new ErroParaTela("Escreva o texto ou escolha uma foto ou vídeo.");
           // "Meus contatos": os salvos na agenda do celular deste número (0088).
-          const contatos = await withPerson(getPool(), personId, (db) =>
-            db
-              .select({ jid: schema.whatsappContacts.jid, telefone: schema.whatsappContacts.phone })
-              .from(schema.whatsappContacts)
-              .innerJoin(schema.whatsappNumbers, eq(schema.whatsappNumbers.id, schema.whatsappContacts.numberId))
-              .where(eq(schema.whatsappNumbers.ownerPersonId, personId)),
-          );
-          const jids = [...new Set(contatos.map((c) => (c.telefone && /^\d{8,15}$/.test(c.telefone) ? `${c.telefone}@s.whatsapp.net` : c.jid)))];
+          const jids = await contatosDoMeuStatus(personId);
           if (!jids.length) throw new ErroParaTela("A agenda do celular ainda não chegou ao Omni: o status iria para ninguém. Tente mais tarde.");
           const r = await ponte.postarStatus(n.telefone, { contatos: jids, texto: texto.data.trim() || undefined, fundo: fundo.data ?? undefined, fonte: fonte.data ?? undefined, arquivo: midia });
           await withPerson(getPool(), personId, async (db) => {
