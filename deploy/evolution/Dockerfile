@@ -50,8 +50,18 @@ RUN node /tmp/omni-status/patch-status.mjs \
     && node --check /evolution/dist/main.mjs \
     && node /tmp/omni-status/status.test.mjs \
     && rm -r /tmp/omni-status
+# Fila de pendentes do Baileys: um item com erro não para a fila; Meta AI lida; status vencido só confirmado.
+# Antes da ponte (Dockerfile.chamadas e a prova de chamadas, que parte desta imagem); a ponte confere o SHA-256.
+COPY patch-fila-offline.mjs fila-offline.test.mjs /tmp/omni-fila/
+RUN node /tmp/omni-fila/patch-fila-offline.mjs \
+    && node --check /evolution/node_modules/baileys/lib/Socket/messages-recv.js \
+    && node --check /evolution/node_modules/baileys/lib/Utils/decode-wa-message.js \
+    && node -e 'import("/evolution/node_modules/baileys/lib/index.js").then(() => console.log("BAILEYS_MODULE_LOAD_OK"))' \
+    && node /tmp/omni-fila/fila-offline.test.mjs \
+    && rm -r /tmp/omni-fila
 LABEL com.filtrovali.patch="baileys-partial-credential-presence-1"
-LABEL com.filtrovali.patch-status="evolution-status-no-autoread-1"
+LABEL com.filtrovali.patch-status="evolution-status-no-autoread-2"
+LABEL com.filtrovali.patch-fila="baileys-offline-queue-1"
 LABEL com.filtrovali.patch-contatos="evolution-contact-names-1"
 LABEL com.filtrovali.patch-lid="evolution-lid-mapping-1"
 LABEL com.filtrovali.patch-ligacoes="historico-ligacoes-1"

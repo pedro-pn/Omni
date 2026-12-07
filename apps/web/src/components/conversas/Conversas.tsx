@@ -721,8 +721,8 @@ export function ListaConversas({
                 <span className="min-w-0 flex-1">
                   <b className="block">Seu WhatsApp está desconectado</b>
                   <span className="text-muted">
-                    As mensagens novas não chegam ao Omni. Toque para conectar
-                    de novo.
+                    {meu.data?.numero?.erro ??
+                      "As mensagens novas não chegam ao Omni. Toque para conectar de novo."}
                   </span>
                 </span>
               </button>

@@ -1,5 +1,6 @@
 import { formatarTelefone } from "@omni/core";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { MessageCircle, Mic, MicOff, Pause, Phone, PhoneCall, PhoneIncoming, PhoneMissed, PhoneOff, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
@@ -45,6 +46,7 @@ const botao = "inline-flex items-center gap-1.5 rounded-md border border-linha p
 const botaoVerde = "inline-flex items-center gap-1.5 rounded-md bg-floresta px-3 py-2 text-sm font-medium text-white hover:opacity-90 disabled:opacity-40";
 const botaoVermelho = "inline-flex items-center gap-1.5 rounded-md bg-vermelho px-3 py-2 text-sm font-medium text-white hover:opacity-90 disabled:opacity-40";
 const campo = "rounded-md border border-linha bg-superficie px-3 py-2 text-sm";
+const DESCONECTADO = "Seu WhatsApp está desconectado do Omni. Conecte de novo pelo QR code para ligar e receber ligações.";
 const ESTADO: Record<string, string> = {
   conectado: "Pronto para ligar e receber",
   desconectado: "Desconectado",
@@ -133,6 +135,10 @@ export function Chamadas({
   const ultimaConexao = useRef(0);
 
   const numero = p?.numeros.find((n) => n.id === numberId);
+  // Número desconectado do Omni (o WhatsApp tirou o aparelho, por exemplo): sem linha, ligação ou
+  // reconexão automática, e a tela diz o que fazer em vez do texto técnico da ponte (07/12/2026).
+  const whatsappConectado = numero?.status === "conectado";
+  const linhaPossivel = !!numberId && !!p?.configurado && !!numero?.telefone && whatsappConectado;
   useEffect(() => {
     if (p && !p.numeros.some((n) => n.id === numberId)) setNumberId(p.numeros.find((n) => n.telefone)?.id ?? p.numeros[0]?.id ?? "");
   }, [p, numberId]);
@@ -140,12 +146,13 @@ export function Chamadas({
   const live = useQuery({
     queryKey: ["chamadas", personId, "linha", numberId],
     queryFn: () => acaoChamada({ data: { numberId, action: "status" } }),
-    enabled: !!numberId && !!p?.configurado && !!numero?.telefone,
+    enabled: linhaPossivel,
     // Em chamada, rápido; parado, o tempo real (SSE "chamada") avisa quando tocar.
     refetchInterval: (q) => (q.state.data?.call ? 2000 : 10_000),
     retry: false,
   });
-  const estado = live.data;
+  // Desligada, a consulta guarda o último estado: com o número desconectado, ele não vale mais.
+  const estado = linhaPossivel ? live.data : undefined;
   const chamada = estado?.call ?? null;
   const conectado = estado?.connection.state === "conectado";
   useEffect(() => aoMudarLinha?.(conectado), [conectado, aoMudarLinha]);
@@ -172,7 +179,7 @@ export function Chamadas({
 
   // Renovação da sessão de controle (independente das atualizações do áudio).
   useEffect(() => {
-    if (!numberId || !p?.configurado || !numero?.telefone) return;
+    if (!linhaPossivel) return;
     const t = window.setInterval(() => {
       void acaoChamada({ data: { numberId, action: "status" } })
         .then((s) => qc.setQueryData(["chamadas", personId, "linha", numberId], s))
@@ -182,7 +189,7 @@ export function Chamadas({
         });
     }, 5000);
     return () => window.clearInterval(t);
-  }, [numberId, p?.configurado, numero?.telefone, personId, qc, pararAudio]);
+  }, [numberId, linhaPossivel, personId, qc, pararAudio]);
 
   useEffect(() => () => pararAudio(), [numberId, pararAudio]);
   useEffect(() => {
@@ -305,7 +312,13 @@ export function Chamadas({
   useEffect(() => {
     const aoPedir = (event: Event) => {
       const { numberId: alvo, peer: destino } = (event as CustomEvent<{ numberId: string; peer: string }>).detail;
-      if (!p?.numeros.some((n) => n.id === alvo)) return;
+      const alvoNumero = p?.numeros.find((n) => n.id === alvo);
+      if (!p || !alvoNumero) return;
+      if (alvoNumero.status !== "conectado") {
+        setNumberId(alvo);
+        setErro(DESCONECTADO);
+        return;
+      }
       if (chamada) {
         setErro("Encerre a chamada atual antes de ligar de novo.");
         return;
@@ -330,14 +343,14 @@ export function Chamadas({
   // "Receber ligações no Omni": conecta a linha ao abrir o app e reconecta se cair
   // (o servidor a mantém viva enquanto o Omni estiver aberto, mesmo em segundo plano).
   useEffect(() => {
-    if (!receber || !p?.configurado || !numero?.telefone || !estado) return;
+    if (!receber || !linhaPossivel || !estado) return;
     if (estado.connection.state !== "desconectado" && estado.connection.state !== "erro") return;
     if (Date.now() - ultimaConexao.current < 30_000 || acao.isPending) return;
     ultimaConexao.current = Date.now();
     void acaoChamada({ data: { numberId, action: "connect" } })
       .then((s) => qc.setQueryData(["chamadas", personId, "linha", numberId], s))
       .catch(() => undefined);
-  }, [receber, p?.configurado, numero?.telefone, estado, numberId, personId, qc, acao.isPending]);
+  }, [receber, linhaPossivel, estado, numberId, personId, qc, acao.isPending]);
 
   // Tempo da chamada e fim: guarda o início e solta o microfone quando acaba.
   useEffect(() => {
@@ -645,21 +658,36 @@ export function Chamadas({
                           {numero?.rotulo} · {formatarTelefone(numero?.telefone) ?? "não pareado"}
                         </p>
                       )}
-                      <p className="mt-1 flex items-center gap-1.5 text-sm text-muted">
-                        <span className={`inline-block size-2 rounded-full ${conectado ? "bg-floresta" : "bg-muted"}`} aria-hidden />
-                        {ESTADO[estado?.connection.state ?? "desconectado"]}
-                        {estado?.connection.message && ` · ${estado.connection.message}`}
-                      </p>
+                      {numero?.telefone && !whatsappConectado ? (
+                        <p className="mt-1 flex items-center gap-1.5 text-sm text-muted">
+                          <span className="inline-block size-2 rounded-full bg-vermelho" aria-hidden />
+                          WhatsApp desconectado do Omni
+                        </p>
+                      ) : (
+                        <p className="mt-1 flex items-center gap-1.5 text-sm text-muted">
+                          <span className={`inline-block size-2 rounded-full ${conectado ? "bg-floresta" : "bg-muted"}`} aria-hidden />
+                          {ESTADO[estado?.connection.state ?? "desconectado"]}
+                          {estado?.connection.message && ` · ${estado.connection.message}`}
+                        </p>
+                      )}
                     </div>
                     <label className="flex items-center gap-2 text-sm">
                       <input type="checkbox" checked={receber} disabled={!p.configurado} onChange={(e) => alternarReceber(e.target.checked)} />
                       Receber ligações no Omni
                     </label>
                   </div>
+                  {numero?.telefone && !whatsappConectado && (
+                    <p className="rounded-lg bg-superficie-2 p-3 text-sm" role="status">
+                      {DESCONECTADO}{" "}
+                      <Link to="/conta/whatsapp" className="font-medium text-floresta-texto underline underline-offset-2">
+                        Abrir Meu WhatsApp
+                      </Link>
+                    </p>
+                  )}
                   {estado?.mode === "simulado" && <p className="text-sm text-muted">Simulação: as ligações ficam neste computador e não chamam o WhatsApp.</p>}
                   <CampoDeLigar
                     numberId={numberId}
-                    desabilitado={!p.configurado || !!chamada || acao.isPending}
+                    desabilitado={!p.configurado || !whatsappConectado || !!chamada || acao.isPending}
                     aoLigar={(telefone, nome) => {
                       if (p.podeGravar) setEscolhendo({ peer: telefone, nome });
                       else void ligar(telefone, false);

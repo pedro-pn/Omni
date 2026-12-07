@@ -118,6 +118,21 @@ describe.skipIf(!available)("WhatsApp: permissões e webhook", () => {
     expect(n).toEqual({ status: "conectado", phone: "5547988880000", profile_name: "Operação" });
   });
 
+  it("motivo da desconexão (0116): texto fixo só para 401/403 e só desconectado; conectar de novo limpa", async () => {
+    const erro = async () => (await owner.query("SELECT status, last_error FROM whatsapp_numbers WHERE id = $1", [numero])).rows[0];
+    // Conectado: o motivo atrasado não pinta o número.
+    await webhook("SELECT app.whatsapp_motivo_da_desconexao($1, 401)", [instancia]);
+    expect(await erro()).toEqual({ status: "conectado", last_error: null });
+    await webhook("SELECT app.whatsapp_registrar_conexao($1, 'desconectado', NULL, NULL)", [instancia]);
+    // Código que não é de sessão encerrada (reinício pedido): nada.
+    await webhook("SELECT app.whatsapp_motivo_da_desconexao($1, 515)", [instancia]);
+    expect(await erro()).toEqual({ status: "desconectado", last_error: null });
+    await webhook("SELECT app.whatsapp_motivo_da_desconexao($1, 401)", [instancia]);
+    expect(await erro()).toEqual({ status: "desconectado", last_error: expect.stringContaining("tirou o Omni dos aparelhos conectados") });
+    await webhook("SELECT app.whatsapp_registrar_conexao($1, 'conectado', '5547988880000', 'Operação')", [instancia]);
+    expect(await erro()).toEqual({ status: "conectado", last_error: null });
+  });
+
   it("conversas: só o responsável vê (0054); nem diretoria, nem Administração, nem outros; ninguém grava direto", async () => {
     const conversas = sql`SELECT c.jid, (SELECT count(*)::int FROM whatsapp_messages m WHERE m.chat_id = c.id) AS n FROM whatsapp_chats c WHERE c.number_id = ${numero}::uuid`;
     expect(await como(p.dono!, conversas)).toEqual([{ jid: "5547999990000@s.whatsapp.net", n: 2 }]);
