@@ -221,6 +221,11 @@ export class PonteDeAcoes {
     return r.data;
   }
 
+  /** Apagar o meu status: a revogação vai aos contatos da lista (a agenda) e aos meus outros aparelhos. */
+  async apagarStatus(telefone: string, s: { id: string; contatos: string[] }): Promise<void> {
+    await this.chamar({ telefone, acao: "apagar-status", id: s.id, contatos: s.contatos }, 120_000);
+  }
+
   /** Quem recebeu e quem leu (segundos) as minhas mensagens nos grupos; null = a ponte não sabe. */
   async recibos(telefone: string, ids: string[]): Promise<Record<string, Array<{ quem: string; entregue: number | null; lida: number | null }> | null>> {
     const d = await this.chamar({ telefone, acao: "recibos", ids: ids.slice(0, 50) }, 15_000);

@@ -9,6 +9,7 @@ import { getPool } from "../server/db.ts";
 import { getEnv } from "../server/env.ts";
 import { exigirModulo } from "../server/modulos.ts";
 import { personIdFromRequest } from "../server/session.ts";
+import { contatosDoMeuStatus } from "../server/status-contatos.ts";
 import { getPonteDeAcoes } from "../server/whatsapp.ts";
 import { meuNumeroConectado } from "../server/whatsapp-presenca.ts";
 import { ErroParaTela } from "./erros.ts";
@@ -18,7 +19,8 @@ import { agruparStatus, type StatusDeAlguem } from "./status.ts";
 /**
  * Status do WhatsApp no Omni (30/11/2026), como no WhatsApp Web: os dos contatos (das últimas 24 h,
  * agrupados por pessoa, os não vistos primeiro) e os meus. Só o dono do número (0101). Ver marca
- * como visto no Omni e, com o envio real, avisa quem postou (a privacidade da conta vale).
+ * como visto no Omni e, com o envio real, avisa quem postou (a privacidade da conta vale). O meu
+ * status pode ser apagado (07/12/2026, 0118): some para os contatos e nos meus outros aparelhos.
  */
 
 async function pessoa(): Promise<string> {
@@ -73,5 +75,40 @@ export const marcarStatusVisto = createServerFn({ method: "POST" })
         });
       }
     }
+    return { ok: true };
+  });
+
+/**
+ * Apagar o meu status, como no WhatsApp Web: a revogação vai pela ponte aos mesmos contatos (a agenda)
+ * e aos meus outros aparelhos; só depois sai do Omni. Só com o envio real e pelo número que postou.
+ */
+export const apagarMeuStatus = createServerFn({ method: "POST" })
+  .validator(z.object({ id: z.uuid() }))
+  .handler(async ({ data }) => {
+    const personId = await pessoa();
+    if (getEnv().WHATSAPP_ENVIO !== "real") throw new ErroParaTela("Neste ambiente o status não vai ao WhatsApp (modo de ensaio).");
+    const st = schema.whatsappStatuses;
+    const [s] = await withPerson(getPool(), personId, (db) =>
+      db
+        .select({ waId: st.waId, instancia: schema.whatsappNumbers.instanceName })
+        .from(st)
+        .innerJoin(schema.whatsappNumbers, eq(schema.whatsappNumbers.id, st.numberId))
+        .where(and(eq(st.id, data.id), eq(st.fromMe, true)))
+        .limit(1),
+    );
+    if (!s) throw new ErroParaTela("Este status não está mais aqui.");
+    const ponte = getPonteDeAcoes();
+    const n = ponte ? await meuNumeroConectado(personId) : null;
+    if (!ponte || !n || n.instancia !== s.instancia) throw new ErroParaTela("Conecte o seu WhatsApp para apagar o status.");
+    try {
+      await ponte.apagarStatus(n.telefone, { id: s.waId, contatos: await contatosDoMeuStatus(personId) });
+    } catch (error) {
+      if (error instanceof WhatsAppError) throw new ErroParaTela("O WhatsApp não aceitou agora. Tente de novo.");
+      throw error;
+    }
+    await withPerson(getPool(), personId, async (db) => {
+      await db.delete(st).where(and(eq(st.id, data.id), eq(st.fromMe, true)));
+      await db.insert(schema.auditLog).values({ actorPersonId: personId, action: "whatsapp.status_apagado", entityType: "whatsapp_number" });
+    });
     return { ok: true };
   });

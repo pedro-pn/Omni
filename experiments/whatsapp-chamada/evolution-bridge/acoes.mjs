@@ -48,6 +48,22 @@ const ESTADO_NA_CONVERSA = { digitando: 'composing', gravando: 'recording', paus
 const MAX_RECIBOS = 20_000;
 const semAparelho = (j) => String(j ?? '').replace(/:\d+@/, '@');
 
+// Os destinatários de um status (o meu e a revogação dele): os contatos da lista, de 10 em 10, como a
+// Evolution, e o meu número no primeiro lote, como faz o celular — o Baileys manda a chave do status
+// aos aparelhos de quem está na lista (menos este); sem o meu número, o celular e o WhatsApp Web do
+// dono recebiam o status sem a chave, pediam reenvio e não o mostravam (07/12/2026).
+function lotesDoStatus(lista, euComAparelho) {
+  const eu = semAparelho(euComAparelho);
+  const contatos = Array.isArray(lista) ? [...new Set(lista.filter((j) => typeof j === 'string' && PESSOA.test(j) && j !== eu))].slice(0, 5000) : [];
+  const lotes = [];
+  for (let i = 0; i < contatos.length; i += 10) lotes.push(contatos.slice(i, i + 10));
+  if (PESSOA.test(eu)) {
+    if (lotes.length) lotes[0] = [eu, ...lotes[0]];
+    else lotes.push([eu]);
+  }
+  return { contatos, lotes };
+}
+
 /**
  * Voto cifrado de enquete, o mesmo caminho do decryptPollVote do Baileys ao contrário: a chave sai
  * do segredo da enquete e de quem criou/vota; as opções vão como SHA-256 do nome.
@@ -709,7 +725,7 @@ export class PonteDeAcoes {
       case 'status': {
         // Postar no meu status, só para os contatos da lista (a agenda: "Meus contatos"), em lotes
         // de 10 com o mesmo id, como a Evolution; a mídia sobe uma vez (os outros lotes reusam).
-        const contatos = Array.isArray(corpo.contatos) ? [...new Set(corpo.contatos.filter((j) => typeof j === 'string' && PESSOA.test(j)))].slice(0, 5000) : [];
+        const { contatos, lotes } = lotesDoStatus(corpo.contatos, l.sock.authState?.creds?.me?.id ?? '');
         if (!contatos.length) throw Object.assign(new Error('sem_contatos'), { status: 400 });
         const texto = typeof corpo.texto === 'string' ? corpo.texto.trim().slice(0, 700) : '';
         const a = corpo.arquivo;
@@ -725,21 +741,27 @@ export class PonteDeAcoes {
           if (/^#[0-9a-f]{6}$/i.test(String(corpo.fundo ?? ''))) opcoes.backgroundColor = corpo.fundo;
           if (Number.isInteger(corpo.fonte) && corpo.fonte >= 0 && corpo.fonte <= 9) opcoes.font = corpo.fonte;
         } else throw Object.assign(new Error('dados_invalidos'), { status: 400 });
-        // O meu número vai junto no primeiro lote, como faz o celular: o Baileys manda a chave do status
-        // aos aparelhos de quem está na lista (menos este). Sem ele, o WhatsApp entregava o status aos
-        // meus outros aparelhos (o celular, o WhatsApp Web) sem a chave, eles pediam reenvio e o status
-        // postado pelo Omni não aparecia em "Meu status" no celular (07/12/2026).
-        const eu = semAparelho(l.sock.authState?.creds?.me?.id ?? '');
-        const outros = contatos.filter((j) => j !== eu);
-        if (!outros.length) throw Object.assign(new Error('sem_contatos'), { status: 400 });
-        const lotes = [];
-        for (let i = 0; i < outros.length; i += 10) lotes.push(outros.slice(i, i + 10));
-        if (PESSOA.test(eu)) lotes[0] = [eu, ...lotes[0]];
         const primeira = await l.sock.sendMessage('status@broadcast', conteudo, { ...opcoes, statusJidList: lotes[0] });
         const id = primeira?.key?.id;
         if (!id) throw Object.assign(new Error('falhou'), { status: 502 });
         await Promise.allSettled(lotes.slice(1).map((lote) => l.sock.relayMessage('status@broadcast', primeira.message, { messageId: id, statusJidList: lote })));
-        return { id, contatos: outros.length };
+        return { id, contatos: contatos.length };
+      }
+      case 'apagar-status': {
+        // Apagar o meu status (07/12/2026), como no celular: a revogação vai aos mesmos destinatários do
+        // status (a agenda e os meus outros aparelhos), nos mesmos lotes; os outros lotes reusam a
+        // revogação do primeiro, com o edit="7" que o Baileys põe no sendMessage.
+        const id = String(corpo.id ?? '');
+        if (!ID.test(id)) throw Object.assign(new Error('dados_invalidos'), { status: 400 });
+        const { lotes } = lotesDoStatus(corpo.contatos, l.sock.authState?.creds?.me?.id ?? '');
+        if (!lotes.length) throw Object.assign(new Error('sem_contatos'), { status: 400 });
+        const revogacao = await l.sock.sendMessage('status@broadcast', { delete: { remoteJid: 'status@broadcast', fromMe: true, id } }, { statusJidList: lotes[0] });
+        const rid = revogacao?.key?.id;
+        if (!rid) throw Object.assign(new Error('falhou'), { status: 502 });
+        await Promise.allSettled(
+          lotes.slice(1).map((lote) => l.sock.relayMessage('status@broadcast', revogacao.message, { messageId: rid, statusJidList: lote, additionalAttributes: { edit: '7' } })),
+        );
+        return { ok: true };
       }
       case 'recibos': {
         // Quem recebeu e quem leu (segundos desde 1970) cada uma das minhas mensagens pedidas.

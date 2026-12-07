@@ -569,6 +569,20 @@ describe.skipIf(!available)("RLS e sessões", () => {
     });
   });
 
+  describe("apagar o meu status (0118)", () => {
+    it("o dono apaga só os status dele, não os dos contatos; ninguém mais apaga", async () => {
+      const instancia = `omni-${randomUUID().replaceAll("-", "").slice(0, 10)}`;
+      const numero = (await owner.query<{ id: string }>("insert into whatsapp_numbers(instance_name,label,purpose,owner_person_id,status) values($1,'Linha status','outro',$2,'conectado') returning id", [instancia, commonId])).rows[0]!.id;
+      const agora = new Date().toISOString();
+      await app.query("select app.whatsapp_registrar_status_contato($1,'MEU1',true,null,null,'texto','Obra concluída','#30503a',$2::timestamptz)", [instancia, agora]);
+      await app.query("select app.whatsapp_registrar_status_contato($1,'DELE1',false,'5547900000011@s.whatsapp.net','Ana','texto','Oi',null,$2::timestamptz)", [instancia, agora]);
+      const apagar = (pessoa: string) => withPerson(app, pessoa, (db) => db.delete(whatsappStatuses).where(eq(whatsappStatuses.numberId, numero)).returning({ wa: whatsappStatuses.waId }));
+      expect(await apagar(adminId)).toHaveLength(0);
+      expect(await apagar(commonId)).toEqual([{ wa: "MEU1" }]);
+      expect((await owner.query<{ wa_id: string }>("select wa_id from whatsapp_statuses where number_id = $1", [numero])).rows).toEqual([{ wa_id: "DELE1" }]);
+    });
+  });
+
   describe("excluir e-mail (0104)", () => {
     it("só o dono apaga o cabeçalho do e-mail dele; o resumo do Tudo acompanha", async () => {
       const eu = (await owner.query<{ email: string }>("select email from people where id = $1", [commonId])).rows[0]!.email;

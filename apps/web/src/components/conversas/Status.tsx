@@ -1,12 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronLeft, ChevronRight, Image as ImagemIcone, Plus, Type, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, Image as ImagemIcone, Plus, Trash2, Type, X } from "lucide-react";
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 
 import { listarConversas } from "../../lib/conversas-fns.ts";
 import { quandoCurto } from "../../lib/datas-sp.ts";
-import { marcarStatusVisto, statusDoWhatsApp, type StatusDeAlguem } from "../../lib/status-fns.ts";
+import { apagarMeuStatus, marcarStatusVisto, statusDoWhatsApp, type StatusDeAlguem } from "../../lib/status-fns.ts";
 import { Carregando } from "../comum/Carregando.tsx";
+import { avisar, confirmar } from "../comum/Confirmacao.tsx";
 import { fotoEmPe } from "../../lib/foto-em-pe.ts";
 import { Avatar } from "./Avatar.tsx";
 
@@ -17,7 +18,8 @@ import { Avatar } from "./Avatar.tsx";
  *
  * 07/12/2026: no trilho, como no WhatsApp Web (vista "status" do AppShell, com o ponto verde quando
  * há status não visto), e a foto de quem tem status ganha o anel verde nas listas e na conversa
- * (`StatusDasConversas`, lido por `FotoConversa`).
+ * (`StatusDasConversas`, lido por `FotoConversa`). O meu status pode ser apagado no visualizador
+ * (lixeira, com confirmação; só com o envio real), como no WhatsApp Web.
  */
 
 export const CHAVE_STATUS = ["whatsapp", "status"];
@@ -143,7 +145,7 @@ export function ListaDeStatus() {
           </>
         )}
       </ul>
-      {vendo && <VisualizadorDeStatus g={vendo} fechar={() => setVendo(null)} />}
+      {vendo && <VisualizadorDeStatus g={vendo} real={Boolean(q.data?.real)} fechar={() => setVendo(null)} />}
       {postar && <DialogoPostarStatus real={Boolean(q.data?.real)} fechar={() => setPostar(false)} />}
     </>
   );
@@ -151,18 +153,44 @@ export function ListaDeStatus() {
 
 const DURACAO_MS = 5000;
 
-function VisualizadorDeStatus({ g, fechar }: { g: StatusDeAlguem; fechar: () => void }) {
+function VisualizadorDeStatus({ g, real, fechar }: { g: StatusDeAlguem; real: boolean; fechar: () => void }) {
   const qc = useQueryClient();
-  const primeiroNaoVisto = Math.max(0, g.status.findIndex((s) => !s.visto));
-  const [i, setI] = useState(primeiroNaoVisto);
+  // Os meus podem ser apagados aqui: o apagado sai da fila na hora, sem esperar a consulta.
+  const [lista, setLista] = useState(g.status);
+  const [i, setI] = useState(() => Math.max(0, g.status.findIndex((s) => !s.visto)));
   const [progresso, setProgresso] = useState(0);
+  const progressoAtual = useRef(0);
+  // Parado enquanto a pergunta de apagar está aberta (nem avança, nem fecha pelo teclado).
+  const [pausado, setPausado] = useState(false);
   // A mídia é lida da Evolution: a que o Omni postou (pela ponte) e a que já saiu de lá não abrem.
   const [semMidia, setSemMidia] = useState<string | null>(null);
   const vistos = useRef(new Set<string>());
-  const s = g.status[i]!;
+  const s = lista[Math.min(i, lista.length - 1)]!;
   const visto = useMutation({ mutationFn: (ids: string[]) => marcarStatusVisto({ data: { ids } }), onSettled: () => void qc.invalidateQueries({ queryKey: CHAVE_STATUS }) });
-  const avancar = () => (i < g.status.length - 1 ? setI(i + 1) : fechar());
+  const avancar = () => {
+    if (pausado) return;
+    if (i < lista.length - 1) setI(i + 1);
+    else fechar();
+  };
   const voltar = () => setI(Math.max(0, i - 1));
+  const apagar = useMutation({
+    mutationFn: (id: string) => apagarMeuStatus({ data: { id } }),
+    onSuccess: (_r, id) => {
+      void qc.invalidateQueries({ queryKey: CHAVE_STATUS });
+      const resto = lista.filter((x) => x.id !== id);
+      if (!resto.length) return fechar();
+      setLista(resto);
+      setI((atual) => Math.min(atual, resto.length - 1));
+    },
+    onError: (e) => void avisar(erroDe(e, "Não foi possível apagar o status.")),
+    onSettled: () => setPausado(false),
+  });
+  const pedirApagar = async () => {
+    setPausado(true);
+    const sim = await confirmar("Apagar este status?", { detalhe: "Ele some para os seus contatos e nos seus aparelhos.", confirmar: "Apagar", perigo: true });
+    if (sim) apagar.mutate(s.id);
+    else setPausado(false);
+  };
   // Marca como visto o que aparece (uma vez cada).
   useEffect(() => {
     if (g.meu || s.visto || vistos.current.has(s.id)) return;
@@ -170,24 +198,32 @@ function VisualizadorDeStatus({ g, fechar }: { g: StatusDeAlguem; fechar: () => 
     visto.mutate([s.id]);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [s.id]);
-  // Texto e foto avançam sozinhos; vídeo e voz, quando acabam (os que não abrem, como a foto).
+  // Texto e foto avançam sozinhos; vídeo e voz, quando acabam (os que não abrem, como a foto). A pausa
+  // (pergunta de apagar) segura o tempo e, se a pessoa desistir, continua de onde parou.
   const esperaAcabar = (s.tipo === "video" || s.tipo === "audio") && semMidia !== s.id;
   useEffect(() => {
+    progressoAtual.current = 0;
     setProgresso(0);
-    if (esperaAcabar) return;
-    const inicio = Date.now();
+  }, [s.id]);
+  useEffect(() => {
+    if (esperaAcabar || pausado) return;
+    const inicio = Date.now() - progressoAtual.current * DURACAO_MS;
     const t = setInterval(() => {
       const p = (Date.now() - inicio) / DURACAO_MS;
       if (p >= 1) {
         clearInterval(t);
         avancar();
-      } else setProgresso(p);
+      } else {
+        progressoAtual.current = p;
+        setProgresso(p);
+      }
     }, 100);
     return () => clearInterval(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [i, esperaAcabar]);
+  }, [s.id, esperaAcabar, pausado]);
   useEffect(() => {
     const tecla = (e: KeyboardEvent) => {
+      if (pausado) return;
       if (e.key === "Escape") fechar();
       if (e.key === "ArrowRight") avancar();
       if (e.key === "ArrowLeft") voltar();
@@ -199,7 +235,7 @@ function VisualizadorDeStatus({ g, fechar }: { g: StatusDeAlguem; fechar: () => 
   return createPortal(
     <div role="dialog" aria-modal="true" aria-label={`Status de ${g.nome}`} className="fixed inset-0 z-50 flex flex-col bg-black text-white">
       <div className="flex gap-1 px-3 pt-[max(0.75rem,env(safe-area-inset-top))]">
-        {g.status.map((x, j) => (
+        {lista.map((x, j) => (
           <div key={x.id} className="h-1 flex-1 overflow-hidden rounded-full bg-white/30">
             <div className="h-full bg-white" style={{ width: `${j < i ? 100 : j === i ? progresso * 100 : 0}%` }} />
           </div>
@@ -208,9 +244,23 @@ function VisualizadorDeStatus({ g, fechar }: { g: StatusDeAlguem; fechar: () => 
       <div className="flex items-center gap-3 px-4 py-3">
         <span className="font-medium">{g.nome}</span>
         <span className="text-sm text-white/70">{quandoCurto(s.em)}</span>
-        <button type="button" onClick={fechar} aria-label="Fechar" className="ml-auto rounded-full p-1.5 hover:bg-white/10">
-          <X size={22} />
-        </button>
+        <div className="ml-auto flex items-center gap-1">
+          {g.meu && real && (
+            <button
+              type="button"
+              onClick={() => void pedirApagar()}
+              disabled={apagar.isPending}
+              aria-label="Apagar status"
+              title="Apagar status"
+              className="rounded-full p-1.5 hover:bg-white/10 disabled:opacity-60"
+            >
+              <Trash2 size={20} />
+            </button>
+          )}
+          <button type="button" onClick={fechar} aria-label="Fechar" className="rounded-full p-1.5 hover:bg-white/10">
+            <X size={22} />
+          </button>
+        </div>
       </div>
       <div className="relative flex min-h-0 flex-1 items-center justify-center">
         {s.tipo === "texto" ? (
