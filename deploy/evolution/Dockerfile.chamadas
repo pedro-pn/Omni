@@ -52,7 +52,7 @@ RUN node /tmp/omni-status/patch-status.mjs \
     && node --check /evolution/dist/main.js && node --check /evolution/dist/main.mjs \
     && node /tmp/omni-status/status.test.mjs \
     && rm -r /tmp/omni-status
-# Fila de pendentes do Baileys: pede os lotes de pendentes até o fim; status que vem como <status> tratado e confirmado; um item com erro não para a fila; Meta AI lida; status vencido só confirmado.
+# Fila de pendentes do Baileys: pede os lotes de pendentes até o fim; status que vem como <status> tratado e confirmado; um item com erro não para a fila; Meta AI lida; status vencido só confirmado; o meu status postado pelo meu @lid é meu.
 # Antes da ponte, que aceita o messages-recv.js original ou com esta correção (SHA-256 de cada um).
 COPY patch-fila-offline.mjs fila-offline.test.mjs /tmp/omni-fila/
 RUN node /tmp/omni-fila/patch-fila-offline.mjs \
@@ -79,7 +79,7 @@ LABEL com.filtrovali.patch-chaves="app-state-keys-1"
 LABEL com.filtrovali.patch-ligacoes="historico-ligacoes-1"
 LABEL com.filtrovali.patch-reenvio-midia="baileys-media-retry-timeout-1"
 LABEL com.filtrovali.patch-status="evolution-status-no-autoread-3"
-LABEL com.filtrovali.patch-fila="baileys-offline-queue-3"
+LABEL com.filtrovali.patch-fila="baileys-offline-queue-4"
 LABEL com.filtrovali.app="omni"
 # Travas do Omni: chave geral forte e senha do banco; com a ponte ligada, token forte.
 ENTRYPOINT ["/bin/bash", "-c", "if [ ${#AUTHENTICATION_API_KEY} -lt 32 ]; then echo 'AUTHENTICATION_API_KEY ausente ou curta (mínimo 32)'; exit 1; fi; case \"$DATABASE_CONNECTION_URI\" in *evolution:@*) echo 'senha do banco da Evolution ausente'; exit 1;; esac; if [ -n \"$OMNI_CHAMADA_PONTE\" ] && [ ${#OMNI_CHAMADA_TOKEN} -lt 32 ]; then echo 'OMNI_CHAMADA_TOKEN ausente ou curto (mínimo 32)'; exit 1; fi; if [ -n \"$OMNI_ACOES_TOKEN\" ] && [ ${#OMNI_ACOES_TOKEN} -lt 32 ]; then echo 'OMNI_ACOES_TOKEN curto (mínimo 32)'; exit 1; fi; . ./Docker/scripts/deploy_database.sh && npm run start:prod"]

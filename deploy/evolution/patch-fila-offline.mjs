@@ -29,6 +29,11 @@ import { join } from 'node:path';
 //     ~22 h atrasado não saía do atraso). Agora, como o WhatsApp Web (WAWebOfflineHandler), pede o
 //     próximo lote 100 ms depois que o anterior para de chegar e, por garantia, a cada 10 s sem nada,
 //     até o <ib><offline> que marca o fim (Baileys issue #2954, PRs #2926 e #3014, ainda abertos).
+//  6. O meu status postado no celular chegava como de um contato (eu mesmo): no status@broadcast o
+//     Baileys só compara quem postou com o meu número (isMe), e o celular posta pelo meu @lid — então
+//     fromMe ficava false e o Omni o punha na lista dos contatos, com o meu nome, em vez de Meu status.
+//     Agora vale também o meu @lid (isMeLid), como nos grupos e no whatsmeow (Utils/decode-wa-message.js;
+//     o Baileys atual ainda só usa isMe). Com isso o recibo também sai como o de um aparelho meu.
 // Sem conferir o SHA-256 dos arquivos (o patch da CVE muda o decode-wa-message.js antes): cada trecho é
 // conferido por inteiro e precisa aparecer uma vez só. Roda antes da ponte das chamadas, que confere o
 // SHA-256 do messages-recv.js já com esta correção (evolution-bridge/patch.mjs): mudou o texto daqui,
@@ -111,6 +116,14 @@ const decode = trocar(
   "    // Omni (Baileys atual): Meta AI replies come from the bot's own `@bot` JID.\n" +
     '    if (isPnUser(from) || isLidUser(from) || isHostedLidUser(from) || isHostedPnUser(from) || isJidMetaAI(from)) {\n',
   'mensagem da Meta AI',
+);
+// 6. O meu status (status@broadcast) postado pelo meu @lid é meu.
+const decodeComStatusMeu = trocar(
+  decode,
+  '        const isParticipantMe = isMe(participant);\n',
+  '        // Omni: o celular posta o status pelo meu @lid; sem isMeLid, o meu status virava de um contato.\n' +
+    '        const isParticipantMe = isMe(participant) || isMeLid(participant);\n',
+  'status postado por mim',
 );
 
 // 5. Socket/socket.js: pedir os lotes de pendentes até o fim. O estado fica num `var` (içado) porque o
@@ -214,6 +227,6 @@ socket = trocar(
 );
 
 writeFileSync(recvFile, recv);
-writeFileSync(decodeFile, decode);
+writeFileSync(decodeFile, decodeComStatusMeu);
 writeFileSync(socketFile, socket);
 console.log('BAILEYS_OFFLINE_QUEUE_FIXED');
