@@ -120,6 +120,19 @@ describe("Omni de ponta a ponta", () => {
     await page.getByRole("button", { name: "Conectar meu WhatsApp" }).waitFor();
     const numeros = await owner.query("SELECT count(*)::int AS n FROM whatsapp_numbers n JOIN people p ON p.id = n.owner_person_id WHERE p.email = $1", [email]);
     expect(numeros.rows[0].n).toBe(0);
+    // As páginas do menu do perfil mantêm o trilho (07/12/2026); tocar nele volta à tela única.
+    for (const [caminho, titulo] of [
+      ["/conta/whatsapp", "Meu WhatsApp"],
+      ["/conta/api", "API e automações"],
+      ["/termos", "Termo de uso e privacidade do Omni"],
+    ] as const) {
+      await page.goto(caminho);
+      await page.getByRole("heading", { name: titulo }).first().waitFor();
+      await trilho.getByRole("button", { name: "Caixa" }).waitFor();
+    }
+    await trilho.getByRole("button", { name: "Caixa" }).click();
+    await page.getByRole("tablist", { name: "Filtrar a caixa" }).waitFor();
+    expect(erros).toEqual([]);
     await owner.query("UPDATE people SET active = false WHERE email = $1", [email]);
   });
 

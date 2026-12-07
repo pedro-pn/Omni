@@ -5,6 +5,7 @@ import { CheckCircle2 } from "lucide-react";
 import { useState } from "react";
 import { z } from "zod";
 
+import { PaginaComTrilho } from "../components/shell/PaginaComTrilho.tsx";
 import { getMe } from "../lib/session-fns.ts";
 import { aceitarTermos, termoAtual } from "../lib/termos-fns.ts";
 import { apagarHistoricoDoAparelho } from "../lib/whatsapp-aparelho.ts";
@@ -37,11 +38,14 @@ function Termos() {
   });
   const pendente = !termo.aceitoEm;
   const [ano, mes, dia] = TERMOS.versao.slice(0, 10).split("-");
+  // Com o termo aceito, a página é do app aberto e mostra o trilho (07/12/2026). Antes do aceite, nada
+  // além do termo abre (o trilho pediria dados que o servidor recusa): fica a página verde com a marca.
+  const comTrilho = !me.termosPendentes;
 
-  return (
-    <main className="min-h-full bg-floresta px-4 py-8">
+  const pagina = (
+    <main className={`min-h-full px-4 py-8 ${comTrilho ? "bg-fundo" : "bg-floresta"}`}>
       <div className="mx-auto w-full max-w-2xl">
-        <img src="/marca/filtrovali-logo-horizontal-white.png" alt="Filtrovali" className="mx-auto mb-6 h-10 w-auto" />
+        {!comTrilho && <img src="/marca/filtrovali-logo-horizontal-white.png" alt="Filtrovali" className="mx-auto mb-6 h-10 w-auto" />}
         <article className="rounded-lg bg-superficie p-6 shadow-sm sm:p-8" aria-labelledby="titulo-termos">
           <h1 id="titulo-termos" className="text-xl font-semibold">
             {TERMOS.titulo}
@@ -124,4 +128,5 @@ function Termos() {
       </div>
     </main>
   );
+  return comTrilho ? <PaginaComTrilho me={me}>{pagina}</PaginaComTrilho> : pagina;
 }

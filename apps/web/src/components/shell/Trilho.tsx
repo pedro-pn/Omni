@@ -14,8 +14,9 @@ import { PrismaConexao } from "./PrismaConexao.tsx";
 
 /**
  * Trilho (protótipo: a coluna verde de 64px; no celular, a barra de baixo): as vistas da tela única,
- * o sino, a Administração, o tema e o menu do perfil. Na tela única e também na Administração
- * (07/12/2026), que antes abria sem ele — lá, tocar numa vista volta à tela única por `/?ver=`.
+ * o sino, a Administração, o tema e o menu do perfil. Na tela única e em todas as páginas do app aberto
+ * (07/12/2026, `PaginaComTrilho`), que antes abriam sem ele — lá, tocar numa vista volta à tela única
+ * por `/?ver=`.
  */
 
 export type View = "tudo" | "status" | "conversas" | "emails" | "missoes" | "tarefas" | "revisao" | "chamadas";
@@ -152,8 +153,8 @@ export function Trilho({
   onNotificacoes,
 }: {
   me: Me;
-  /** A vista aberta; "admin" acende a engrenagem (página da Administração). */
-  ativa: View | "admin";
+  /** A vista aberta; "admin" acende a engrenagem (página da Administração); null, nenhuma (outras páginas). */
+  ativa: View | "admin" | null;
   onVista: (v: View) => void;
   /** Avisos do sino que abrem uma tarefa ou o Interno de uma missão. */
   onAbrirTarefa: (id: string) => void;
@@ -170,7 +171,7 @@ export function Trilho({
   const perdidas = useChamadasPerdidas(me.id);
   const status = useStatusDoWhatsApp(!semAcesso && me.modulos.includes("whatsapp"));
   const statusNovo = (status.data?.contatos ?? []).some((g) => g.naoVistos > 0);
-  const naCaixa = ativa !== "admin" && NA_CAIXA.includes(ativa);
+  const naCaixa = ativa !== null && ativa !== "admin" && NA_CAIXA.includes(ativa);
   return (
     <nav
       aria-label="Navegação principal"
