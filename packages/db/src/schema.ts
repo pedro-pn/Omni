@@ -885,8 +885,23 @@ export const mailLinkExclusions = pgTable(
 export const emailSignatures = pgTable("email_signatures", {
   personId: uuid("person_id").primaryKey().references(() => people.id),
   signature: text("signature").notNull(),
+  /** Assinatura do Outlook em HTML, já limpa, com as imagens como "cid:" (0117). */
+  signatureHtml: text("signature_html"),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
+
+/** Imagens da assinatura em HTML (0117): vão embutidas (cid:) em cada e-mail. RLS: só a própria pessoa. */
+export const emailSignatureImages = pgTable(
+  "email_signature_images",
+  {
+    personId: uuid("person_id").notNull().references(() => people.id, { onDelete: "cascade" }),
+    contentId: text("content_id").notNull(),
+    contentType: text("content_type", { enum: ["image/png", "image/jpeg", "image/gif"] }).notNull(),
+    data: bytea("data").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.personId, t.contentId] })],
+);
 
 export const mailOutbox = pgTable("mail_outbox", {
   id: uuid("id").primaryKey().default(sql`gen_random_uuid()`),

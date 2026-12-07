@@ -1,6 +1,7 @@
 import { createFileRoute, redirect } from "@tanstack/react-router";
 
 import { ChavesApi } from "../../components/conta/ChavesApi.tsx";
+import { PaginaComTrilho } from "../../components/shell/PaginaComTrilho.tsx";
 import { getMe } from "../../lib/session-fns.ts";
 
 export const Route = createFileRoute("/conta/api")({
@@ -11,5 +12,14 @@ export const Route = createFileRoute("/conta/api")({
     return { me };
   },
   head: () => ({ meta: [{ title: "API e automações · Omni" }] }),
-  component: () => <ChavesApi />,
+  component: ApiEAutomacoes,
 });
+
+function ApiEAutomacoes() {
+  const { me } = Route.useRouteContext();
+  return (
+    <PaginaComTrilho me={me}>
+      <ChavesApi />
+    </PaginaComTrilho>
+  );
+}

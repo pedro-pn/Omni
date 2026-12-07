@@ -11,12 +11,12 @@ import {
   desvincularEmail,
   enviarEmailDaMissao,
   listarEmailsDaMissao,
-  salvarAssinatura,
   type ConversaEmail,
   type EmailAberto,
   type EmailResumo,
 } from "../../lib/emails-fns.ts";
 import { Carregando } from "../comum/Carregando.tsx";
+import { AssinaturaDoEmail } from "../emails/AssinaturaDoEmail.tsx";
 
 /**
  * Aba E-mails da missão (Fase 4; INSTRUCOES §6.9): e-mails das caixas
@@ -85,7 +85,7 @@ function Comentar({ missionId, email }: { missionId: string; email: EmailAberto 
 
 export type Rascunho = { para: string; cc: string; cco: string; assunto: string; texto: string; responderA?: string };
 type AnexoEnviado = { nome: string; tipo: string; base64: string };
-/** Limite do Graph por pedido (4 MB): até 3 MB de anexos no total. */
+/** Limite do Graph por pedido (4 MB): até 3 MB de anexos no total, contando as imagens da assinatura. */
 const MAX_ANEXOS = 3 * 1024 * 1024;
 const kb = (b: number) => (b < 1024 ** 2 ? `${Math.max(1, Math.round(b / 1024))} KB` : `${(b / 1024 ** 2).toLocaleString("pt-BR", { maximumFractionDigits: 1 })} MB`);
 const emBase64 = (f: File) =>
@@ -121,15 +121,13 @@ export function Escrever({
   sugestoes: string[];
   onFechar: () => void;
   /** Sem missão (aba E-mails): quem envia. */
-  enviar?: (d: { para: string[]; cc: string[]; cco: string[]; assunto: string; texto: string; responderA?: string; anexos: AnexoEnviado[] }) => Promise<{ modo: "ensaio" | "real" }>;
+  enviar?: (d: { para: string[]; cc: string[]; cco: string[]; assunto: string; texto: string; responderA?: string; anexos: AnexoEnviado[]; semAssinatura: boolean }) => Promise<{ modo: "ensaio" | "real" }>;
 }) {
   const idLista = `sugestoes-${missionId ?? "caixa"}`;
   const ctx = useContextoEnvio();
-  const queryClient = useQueryClient();
   const [r, setR] = useState(inicial);
   const [mostrarCc, setMostrarCc] = useState(Boolean(inicial.cc || inicial.cco));
-  const [editarAssinatura, setEditarAssinatura] = useState(false);
-  const [assinatura, setAssinatura] = useState<string | null>(null);
+  const [incluirAssinatura, setIncluirAssinatura] = useState(true);
   const [anexos, setAnexos] = useState<File[]>([]);
   const seletor = useRef<HTMLInputElement>(null);
   const mensagem = useRef<HTMLTextAreaElement>(null);
@@ -137,21 +135,25 @@ export function Escrever({
   const [mencao, setMencao] = useState<{ termo: string; inicio: number } | null>(null);
   const [destaque, setDestaque] = useState(0);
   const totalAnexos = anexos.reduce((t, a) => t + a.size, 0);
+  // As imagens da assinatura vão no mesmo pedido: o que sobra dos 3 MB é dos anexos.
+  const limiteAnexos = MAX_ANEXOS - (incluirAssinatura ? (ctx.data?.assinaturaBytes ?? 0) : 0);
   const juntarAnexos = (novos: File[]) => setAnexos((atuais) => [...atuais, ...novos].slice(0, 10));
   const enviar = useMutation({
     mutationFn: async () => {
-      if (totalAnexos > MAX_ANEXOS) throw new Error("Anexos grandes demais: até 3 MB no total por e-mail.");
+      if (totalAnexos > limiteAnexos) throw new Error("Anexos grandes demais: até 3 MB no total por e-mail, contando as imagens da assinatura.");
       const anexosEnviados = await Promise.all(anexos.map(async (a) => ({ nome: a.name, tipo: a.type || "application/octet-stream", base64: await emBase64(a) })));
-      const d = { para: lista(r.para), cc: lista(r.cc), cco: lista(r.cco), assunto: r.assunto, texto: r.texto, anexos: anexosEnviados, ...(r.responderA ? { responderA: r.responderA } : {}) };
+      const d = {
+        para: lista(r.para),
+        cc: lista(r.cc),
+        cco: lista(r.cco),
+        assunto: r.assunto,
+        texto: r.texto,
+        anexos: anexosEnviados,
+        semAssinatura: !incluirAssinatura,
+        ...(r.responderA ? { responderA: r.responderA } : {}),
+      };
       if (enviarFn) return enviarFn(d);
       return enviarEmailDaMissao({ data: { missionId: missionId!, ...d } });
-    },
-  });
-  const salvar = useMutation({
-    mutationFn: (a: string) => salvarAssinatura({ data: { assinatura: a } }),
-    onSuccess: () => {
-      setEditarAssinatura(false);
-      void queryClient.invalidateQueries({ queryKey: ["emails", "contexto-envio"] });
     },
   });
   if (ctx.isPending) return <Carregando />;
@@ -179,7 +181,6 @@ export function Escrever({
     );
   }
   const campo = "w-full rounded-md border border-linha bg-superficie px-2 py-1.5 text-sm";
-  const assinaturaAtual = assinatura ?? ctx.data.assinatura;
   const sugeridas = mencao
     ? ctx.data.pessoas
         .filter((p) => {
@@ -334,31 +335,15 @@ export function Escrever({
           <button type="button" onClick={() => seletor.current?.click()} className="flex items-center gap-1 text-xs text-floresta-texto hover:underline">
             <Paperclip size={13} aria-hidden /> Anexar arquivo
           </button>
-          <span className={`text-xs ${totalAnexos > MAX_ANEXOS ? "text-vermelho" : "text-muted"}`}>
-            {anexos.length ? `${kb(totalAnexos)} de 3 MB` : "até 3 MB no total (arraste ou cole na mensagem)"}
+          <span className={`text-xs ${totalAnexos > limiteAnexos ? "text-vermelho" : "text-muted"}`}>
+            {anexos.length ? `${kb(totalAnexos)} de ${kb(limiteAnexos)}` : `até ${kb(limiteAnexos)} no total (arraste ou cole na mensagem)`}
           </span>
         </div>
       </div>
-      <div className="text-xs text-muted">
-        {editarAssinatura ? (
-          <div className="space-y-1">
-            <textarea value={assinaturaAtual} onChange={(e) => setAssinatura(e.target.value)} rows={4} maxLength={2000} className={campo} aria-label="Sua assinatura" />
-            <button type="button" disabled={salvar.isPending} onClick={() => salvar.mutate(assinaturaAtual)} className="rounded-md bg-floresta px-2 py-1 font-medium text-white">
-              Salvar assinatura
-            </button>
-          </div>
-        ) : (
-          <div className="flex items-start gap-2">
-            <span className="whitespace-pre-wrap">{assinaturaAtual ? `-- \n${assinaturaAtual}` : "Sem assinatura."}</span>
-            <button type="button" onClick={() => setEditarAssinatura(true)} className="flex shrink-0 items-center gap-1 text-floresta-texto hover:underline">
-              <PenLine size={12} aria-hidden /> {assinaturaAtual ? "Editar" : "Criar"} assinatura
-            </button>
-          </div>
-        )}
-      </div>
+      <AssinaturaDoEmail ctx={ctx.data} incluir={incluirAssinatura} onIncluir={setIncluirAssinatura} />
       {enviar.isError && <p className="text-sm text-vermelho">{mensagemDeErro(enviar.error)}</p>}
       <div className="flex gap-2">
-        <button type="submit" disabled={enviar.isPending || ctx.data.modo === "desligado" || totalAnexos > MAX_ANEXOS} className="flex items-center gap-1.5 rounded-md bg-floresta px-3 py-1.5 text-sm font-medium text-white disabled:opacity-50">
+        <button type="submit" disabled={enviar.isPending || ctx.data.modo === "desligado" || totalAnexos > limiteAnexos} className="flex items-center gap-1.5 rounded-md bg-floresta px-3 py-1.5 text-sm font-medium text-white disabled:opacity-50">
           <Send size={14} aria-hidden /> {ctx.data.modo === "real" ? "Enviar" : "Enviar (ensaio)"}
         </button>
         <button type="button" onClick={onFechar} className="rounded-md px-3 py-1.5 text-sm text-muted hover:bg-superficie-2">

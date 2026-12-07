@@ -17,6 +17,7 @@ import type { EmailAberto } from "./emails-fns.ts";
 import { ErroParaTela } from "./erros.ts";
 import { enderecoDoProxy } from "../server/email-imagem.ts";
 import { anexosSchema, lerAnexos } from "../server/email-anexos.ts";
+import { bytesDasImagens, lerAssinatura, montarCorpo } from "../server/assinatura-email.ts";
 import { exigirModulo } from "../server/modulos.ts";
 
 /**
@@ -278,11 +279,12 @@ export const enviarDaMinhaCaixa = createServerFn({ method: "POST" })
       texto: z.string().trim().min(1, "Escreva a mensagem.").max(20000),
       responderA: ID_GRAPH.optional(),
       anexos: anexosSchema,
+      /** Sem a assinatura só neste e-mail. */
+      semAssinatura: z.boolean().default(false),
     }),
   )
   .handler(async ({ data }): Promise<{ modo: "ensaio" | "real" }> => {
     const personId = await pessoa();
-    const { anexos, registro } = lerAnexos(data.anexos);
     const modo = getEnv().EMAIL_ENVIO;
     if (modo === "desligado") throw new ErroParaTela("O envio de e-mail pelo Omni está desligado.");
     const graph = getGraph();
@@ -291,13 +293,15 @@ export const enviarDaMinhaCaixa = createServerFn({ method: "POST" })
     const preparo = await withPerson(getPool(), personId, async (db) => {
       const [c] = (await db.execute<{ caixa: string | null }>(sql`SELECT app.minha_caixa_email() AS caixa`)).rows;
       if (!c?.caixa) return null;
-      const [a] = await db.select({ s: schema.emailSignatures.signature }).from(schema.emailSignatures).where(eq(schema.emailSignatures.personId, personId));
-      const corpo = a?.s ? `${data.texto}\n\n-- \n${a.s}` : data.texto;
+      // O texto e a assinatura (HTML com as imagens embutidas, como o Outlook), 0117.
+      const assinatura = data.semAssinatura ? null : await lerAssinatura(db, personId);
+      const { anexos, registro } = lerAnexos(data.anexos, bytesDasImagens(assinatura));
+      const corpo = montarCorpo(data.texto, assinatura);
       const [linha] = await db
         .insert(schema.mailOutbox)
-        .values({ personId, missionId: null, fromAddress: c.caixa, toRecipients: data.para, ccRecipients: data.cc, bccRecipients: data.cco, subject: data.assunto, body: corpo, attachments: registro, mode: modo })
+        .values({ personId, missionId: null, fromAddress: c.caixa, toRecipients: data.para, ccRecipients: data.cc, bccRecipients: data.cco, subject: data.assunto, body: corpo.texto, attachments: registro, mode: modo })
         .returning({ id: schema.mailOutbox.id });
-      return { id: linha!.id, de: c.caixa, corpo };
+      return { id: linha!.id, de: c.caixa, corpo, anexos: [...anexos, ...corpo.embutidas] };
     });
     if (!preparo) throw new ErroParaTela("Sua caixa de e-mail ainda não está conectada ao Omni.");
     const concluir = (status: "ensaio" | "enviado" | "falhou", erro: string | null = null) =>
@@ -307,9 +311,9 @@ export const enviarDaMinhaCaixa = createServerFn({ method: "POST" })
       return { modo };
     }
     try {
-      const e = { para: data.para, cc: data.cc, cco: data.cco, texto: preparo.corpo, anexos };
-      if (data.responderA) await graph!.responderEmail(preparo.de, data.responderA, e);
-      else await graph!.enviarEmail(preparo.de, { ...e, assunto: data.assunto });
+      const e = { para: data.para, cc: data.cc, cco: data.cco, texto: preparo.corpo.texto, anexos: preparo.anexos };
+      if (data.responderA) await graph!.responderEmail(preparo.de, data.responderA, { ...e, html: preparo.corpo.html });
+      else await graph!.enviarEmail(preparo.de, { ...e, html: preparo.corpo.documento, assunto: data.assunto });
       await concluir("enviado");
       return { modo };
     } catch (error) {

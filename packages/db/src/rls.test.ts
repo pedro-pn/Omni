@@ -9,6 +9,8 @@ import { createPool, withPerson } from "./client.ts";
 import { migrate } from "./migrate.ts";
 import {
   auditLog,
+  emailSignatureImages,
+  emailSignatures,
   functionAssignments,
   missionResponsibles,
   missions,
@@ -607,6 +609,35 @@ describe.skipIf(!available)("RLS e sessões", () => {
       expect(apagadasPorOutro).toHaveLength(0);
       expect(await withPerson(app, commonId, (db) => db.select({ id: whatsappFigurinhas.id }).from(whatsappFigurinhas).where(eq(whatsappFigurinhas.id, minha!.id)))).toHaveLength(1);
       await withPerson(app, commonId, (db) => db.delete(whatsappFigurinhas).where(eq(whatsappFigurinhas.id, minha!.id)));
+    });
+  });
+
+  describe("assinatura de e-mail em HTML com imagens (0117)", () => {
+    it("só a própria pessoa vê, grava e apaga; ao desativar a pessoa, o HTML e as imagens saem", async () => {
+      const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]);
+      const pessoa = (await owner.query<{ id: string }>("INSERT INTO people (email, display_name) VALUES ($1, 'Assinatura') RETURNING id", [`assinatura-${randomUUID().slice(0, 8)}@omni.invalid`])).rows[0]!.id;
+      await withPerson(app, pessoa, (db) => db.insert(emailSignatures).values({ personId: pessoa, signature: "Fulano", signatureHtml: '<p>Fulano <img src="cid:assinatura-1.png"></p>' }));
+      await withPerson(app, pessoa, (db) => db.insert(emailSignatureImages).values({ personId: pessoa, contentId: "assinatura-1.png", contentType: "image/png", data: png }));
+      // Outra pessoa não vê, não grava em nome dela e não apaga.
+      expect(await withPerson(app, adminId, (db) => db.select().from(emailSignatureImages).where(eq(emailSignatureImages.personId, pessoa)))).toHaveLength(0);
+      expect(await withPerson(app, adminId, (db) => db.select().from(emailSignatures).where(eq(emailSignatures.personId, pessoa)))).toHaveLength(0);
+      await expectDbError(
+        withPerson(app, adminId, (db) => db.insert(emailSignatureImages).values({ personId: pessoa, contentId: "assinatura-2.png", contentType: "image/png", data: png })),
+        /row-level security/,
+      );
+      expect(await withPerson(app, adminId, (db) => db.delete(emailSignatureImages).where(eq(emailSignatureImages.personId, pessoa)).returning())).toHaveLength(0);
+      // Nome do anexo embutido só no formato do Omni; tipo só de imagem.
+      await expectDbError(
+        withPerson(app, pessoa, (db) => db.insert(emailSignatureImages).values({ personId: pessoa, contentId: "../x.png", contentType: "image/png", data: png })),
+        /email_signature_images_content_id_check/,
+      );
+      expect(await withPerson(app, pessoa, (db) => db.select().from(emailSignatureImages))).toHaveLength(1);
+      // Desativada: o HTML e as imagens saem; o texto fica com a conta.
+      await owner.query("UPDATE people SET active = false WHERE id = $1", [pessoa]);
+      expect((await owner.query("SELECT 1 FROM email_signature_images WHERE person_id = $1", [pessoa])).rowCount).toBe(0);
+      const [linha] = (await owner.query<{ signature: string; signature_html: string | null }>("SELECT signature, signature_html FROM email_signatures WHERE person_id = $1", [pessoa])).rows;
+      expect(linha).toEqual({ signature: "Fulano", signature_html: null });
+      await owner.query("DELETE FROM email_signatures WHERE person_id = $1", [pessoa]);
     });
   });
 

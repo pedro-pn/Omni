@@ -146,12 +146,32 @@ const eventoSchema = z.object({
 });
 export type EventoAgenda = z.infer<typeof eventoSchema>;
 
-/** `html`, quando vem, é o corpo enviado (avisos do sistema); senão, texto puro. */
-/** Anexo de e-mail enviado (vai no próprio pedido: até ~3 MB no total, o limite do Graph é 4 MB por pedido). */
-export type AnexoParaEnviar = { nome: string; tipo: string; conteudo: Buffer };
+/**
+ * Anexo de e-mail enviado (vai no próprio pedido: até ~3 MB no total, o limite do Graph é 4 MB por pedido).
+ * Com `contentId`, é uma imagem embutida no corpo (`<img src="cid:…">`), como as da assinatura.
+ */
+export type AnexoParaEnviar = { nome: string; tipo: string; conteudo: Buffer; contentId?: string };
+/**
+ * `html`, quando vem, é o corpo enviado: no e-mail novo, o documento inteiro; na resposta, o trecho
+ * que vai acima do e-mail citado. Sem ele, texto puro.
+ */
 export type EmailParaEnviar = { assunto: string; texto: string; html?: string; para: string[]; cc: string[]; cco: string[]; anexos?: AnexoParaEnviar[] };
-const anexosDoGraph = (anexos: AnexoParaEnviar[] | undefined) =>
-  (anexos ?? []).map((a) => ({ "@odata.type": "#microsoft.graph.fileAttachment", name: a.nome, contentType: a.tipo, contentBytes: a.conteudo.toString("base64") }));
+const anexoDoGraph = (a: AnexoParaEnviar) => ({
+  "@odata.type": "#microsoft.graph.fileAttachment",
+  name: a.nome,
+  contentType: a.tipo,
+  contentBytes: a.conteudo.toString("base64"),
+  ...(a.contentId ? { isInline: true, contentId: a.contentId } : {}),
+});
+const anexosDoGraph = (anexos: AnexoParaEnviar[] | undefined) => (anexos ?? []).map(anexoDoGraph);
+
+/** Põe o trecho logo depois do <body> do rascunho da resposta (acima do e-mail citado). */
+export function juntarAcimaDoCitado(rascunho: string, trecho: string): string {
+  const abre = /<body\b[^>]*>/i.exec(rascunho);
+  if (!abre) return `${trecho}${rascunho}`;
+  const fim = abre.index + abre[0].length;
+  return `${rascunho.slice(0, fim)}${trecho}${rascunho.slice(fim)}`;
+}
 const destinatario = (endereco: string) => {
   if (!EMAIL.test(endereco)) throw new GraphError("Destinatário inválido", 400, "invalidRecipient");
   return { emailAddress: { address: endereco } };
@@ -483,7 +503,7 @@ export class GraphClient {
     }
   }
 
-  /** Envia um e-mail novo da caixa `de` (texto puro), guardando nos Enviados. */
+  /** Envia um e-mail novo da caixa `de` (HTML se vier, senão texto puro), guardando nos Enviados. */
   async enviarEmail(de: string, e: EmailParaEnviar): Promise<void> {
     await this.post(`${this.caixa(de)}/sendMail`, {
       message: {
@@ -498,18 +518,50 @@ export class GraphClient {
     });
   }
 
-  /** Responde no mesmo fio a um e-mail que está na caixa `de` (os destinatários são os escolhidos). */
+  /**
+   * Responde no mesmo fio a um e-mail que está na caixa `de` (os destinatários são os escolhidos).
+   *
+   * Com `html` (o texto e a assinatura com imagens, 0117), como o Outlook: cria o rascunho da
+   * resposta (que já traz o e-mail citado), põe o trecho acima do citado, junta os anexos e envia.
+   * O "comment" do /reply não tem formato documentado (texto ou HTML), por isso o rascunho. O
+   * rascunho precisa de Mail.ReadWrite (a mesma do lido/excluir); sem ela (403), vai pelo /reply
+   * com o HTML no comment. Se algo falha no meio, o rascunho é apagado.
+   */
   async responderEmail(de: string, mensagemId: string, e: Omit<EmailParaEnviar, "assunto">): Promise<void> {
     if (!ID_MENSAGEM.test(mensagemId)) throw new GraphError("Identificador do e-mail inválido", 400, "invalidId");
-    await this.post(`${this.caixa(de)}/messages/${encodeURIComponent(mensagemId)}/reply`, {
-      message: {
-        toRecipients: e.para.map(destinatario),
-        ccRecipients: e.cc.map(destinatario),
-        bccRecipients: e.cco.map(destinatario),
-        ...(e.anexos?.length ? { attachments: anexosDoGraph(e.anexos) } : {}),
-      },
-      comment: e.texto,
-    });
+    const base = `${this.caixa(de)}/messages`;
+    const destinatarios = { toRecipients: e.para.map(destinatario), ccRecipients: e.cc.map(destinatario), bccRecipients: e.cco.map(destinatario) };
+    const pelaResposta = (comment: string) =>
+      this.post(`${base}/${encodeURIComponent(mensagemId)}/reply`, {
+        message: { ...destinatarios, ...(e.anexos?.length ? { attachments: anexosDoGraph(e.anexos) } : {}) },
+        comment,
+      });
+    if (!e.html) {
+      await pelaResposta(e.texto);
+      return;
+    }
+    let rascunho: { id: string; body?: { contentType?: string; content?: string | null } | null };
+    try {
+      rascunho = z
+        .object({ id: z.string().regex(ID_MENSAGEM), body: z.object({ contentType: z.string().optional(), content: z.string().nullable().optional() }).nullable().optional() })
+        .parse(await (await this.post(`${base}/${encodeURIComponent(mensagemId)}/createReply`, { message: destinatarios })).json());
+    } catch (error) {
+      if (error instanceof GraphError && error.status === 403) {
+        await pelaResposta(e.html);
+        return;
+      }
+      throw error;
+    }
+    const id = encodeURIComponent(rascunho.id);
+    try {
+      const citado = rascunho.body?.contentType?.toLowerCase() === "html" ? (rascunho.body.content ?? "") : "";
+      await this.escrever("PATCH", `${base}/${id}`, { body: { contentType: "HTML", content: juntarAcimaDoCitado(citado || "<html><body></body></html>", e.html) } });
+      for (const a of e.anexos ?? []) await this.post(`${base}/${id}/attachments`, anexoDoGraph(a));
+      await this.post(`${base}/${id}/send`, undefined);
+    } catch (error) {
+      await this.escrever("DELETE", `${base}/${id}`, undefined).catch(() => undefined);
+      throw error;
+    }
   }
 
   /**

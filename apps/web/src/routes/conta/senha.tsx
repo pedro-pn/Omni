@@ -7,6 +7,7 @@ import { z } from "zod";
 import { minhaContaInterna, pedirConfirmacaoDeEmail, tirarEmailDeRecuperacao, trocarMinhaSenha } from "../../lib/senha-fns.ts";
 import { getMe } from "../../lib/session-fns.ts";
 import { confirmar } from "../../components/comum/Confirmacao.tsx";
+import { PaginaComTrilho } from "../../components/shell/PaginaComTrilho.tsx";
 
 /** Senha e e-mail pessoal de recuperação do login interno (0078). */
 export const Route = createFileRoute("/conta/senha")({
@@ -26,29 +27,32 @@ const campo = "mt-1 w-full rounded-md border border-linha bg-superficie-2 px-3 p
 const erroDe = (e: unknown) => (e instanceof Error && e.message ? e.message : "Não foi possível concluir. Tente de novo.");
 
 function MinhaSenha() {
+  const { me } = Route.useRouteContext();
   const { volta } = Route.useSearch();
   // Antes de a página carregar, os botões não fazem nada (o envio é pelo JavaScript).
   const [pronta, setPronta] = useState(false);
   useEffect(() => setPronta(true), []);
   const conta = useQuery({ queryKey: ["conta-interna"], queryFn: () => minhaContaInterna() });
   return (
-    <main className="min-h-full bg-fundo px-4 py-8">
-      <div className="mx-auto max-w-lg space-y-6">
-        <a href={caminhoDeVolta(volta)} className="text-sm font-medium text-floresta-texto hover:underline">
-          ← Voltar ao Omni
-        </a>
-        <h1 className="text-xl font-semibold">Senha e recuperação</h1>
-        {conta.data && (
-          <p className="text-muted">
-            Seu usuário: <strong className="font-mono text-ink">{conta.data.login}</strong>
-          </p>
-        )}
-        <fieldset disabled={!pronta} className="space-y-6">
-          <TrocarSenha />
-          <EmailDeRecuperacao email={conta.data?.emailRecuperacao ?? null} carregando={conta.isPending} />
-        </fieldset>
-      </div>
-    </main>
+    <PaginaComTrilho me={me}>
+      <main className="min-h-full bg-fundo px-4 py-8">
+        <div className="mx-auto max-w-lg space-y-6">
+          <a href={caminhoDeVolta(volta)} className="text-sm font-medium text-floresta-texto hover:underline">
+            ← Voltar ao Omni
+          </a>
+          <h1 className="text-xl font-semibold">Senha e recuperação</h1>
+          {conta.data && (
+            <p className="text-muted">
+              Seu usuário: <strong className="font-mono text-ink">{conta.data.login}</strong>
+            </p>
+          )}
+          <fieldset disabled={!pronta} className="space-y-6">
+            <TrocarSenha />
+            <EmailDeRecuperacao email={conta.data?.emailRecuperacao ?? null} carregando={conta.isPending} />
+          </fieldset>
+        </div>
+      </main>
+    </PaginaComTrilho>
   );
 }
 

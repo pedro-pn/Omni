@@ -3,6 +3,7 @@ import { createFileRoute, Link, redirect } from "@tanstack/react-router";
 import { CheckCircle2, XCircle } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
+import { PaginaComTrilho } from "../../../components/shell/PaginaComTrilho.tsx";
 import { verificarPrisma } from "../../../lib/prisma-fns.ts";
 import { getMe } from "../../../lib/session-fns.ts";
 
@@ -15,6 +16,7 @@ export const Route = createFileRoute("/integracoes/prisma/retorno")({
     const me = await getMe();
     if (!me) throw redirect({ to: "/entrar" });
     if (me.termosPendentes) throw redirect({ to: "/termos" });
+    return { me };
   },
   head: () => ({ meta: [{ title: "Conectando ao Prisma · Omni" }] }),
   component: Retorno,
@@ -41,6 +43,7 @@ const ESCOPOS: Record<string, string> = {
 };
 
 function Retorno() {
+  const { me } = Route.useRouteContext();
   const [estado, setEstado] = useState<Estado>({ fase: "trocando" });
   const iniciado = useRef(false);
 
@@ -82,47 +85,49 @@ function Retorno() {
   }, []);
 
   return (
-    <main className="flex min-h-full items-center justify-center bg-fundo px-4">
-      <div className="w-full max-w-md rounded-lg border border-linha bg-superficie p-6">
-        <h1 className="text-lg font-semibold">Prisma CRM</h1>
-        {estado.fase === "trocando" && <p className="mt-2 text-muted">Concluindo a conexão…</p>}
-        {estado.fase === "erro" && (
-          <p role="alert" className="mt-3 flex gap-2 text-vermelho">
-            <XCircle size={20} className="shrink-0" aria-hidden /> {estado.mensagem}
-          </p>
-        )}
-        {estado.fase === "ok" && (
-          <div className="mt-3 space-y-2">
-            <p className="flex gap-2 text-floresta-texto">
-              <CheckCircle2 size={20} className="shrink-0" aria-hidden /> Omni conectado ao Prisma
-              {estado.ambiente === "sandbox" ? " (ambiente de testes)" : ""}.
+    <PaginaComTrilho me={me}>
+      <main className="flex min-h-full items-center justify-center bg-fundo px-4">
+        <div className="w-full max-w-md rounded-lg border border-linha bg-superficie p-6">
+          <h1 className="text-lg font-semibold">Prisma CRM</h1>
+          {estado.fase === "trocando" && <p className="mt-2 text-muted">Concluindo a conexão…</p>}
+          {estado.fase === "erro" && (
+            <p role="alert" className="mt-3 flex gap-2 text-vermelho">
+              <XCircle size={20} className="shrink-0" aria-hidden /> {estado.mensagem}
             </p>
-            <p className="text-sm text-muted">
-              Você autorizou registrar {estado.escopos.map((e) => ESCOPOS[e] ?? e).join(", ")} em seu nome. A conexão vale
-              até {descreverVencimento(estado.expiraEm).texto}; o Omni avisa quando estiver perto de vencer.
-            </p>
-            <p className="text-sm text-muted">
-              {estado.confirmado === null
-                ? "Confirmando com o Prisma…"
-                : estado.confirmado
-                  ? "O Prisma confirmou a credencial."
-                  : "O Prisma não confirmou a credencial agora. Tente reconectar."}
-            </p>
-          </div>
-        )}
-        {estado.fase !== "trocando" && (
-          <div className="mt-5 flex gap-2">
-            <Link to="/" className="rounded-md bg-floresta px-4 py-2 font-medium text-white hover:bg-floresta-escura">
-              Voltar ao Omni
-            </Link>
-            {estado.fase === "erro" && (
-              <a href="/integracoes/prisma/conectar" className="rounded-md border border-linha px-4 py-2 font-medium hover:bg-superficie-2">
-                Tentar de novo
-              </a>
-            )}
-          </div>
-        )}
-      </div>
-    </main>
+          )}
+          {estado.fase === "ok" && (
+            <div className="mt-3 space-y-2">
+              <p className="flex gap-2 text-floresta-texto">
+                <CheckCircle2 size={20} className="shrink-0" aria-hidden /> Omni conectado ao Prisma
+                {estado.ambiente === "sandbox" ? " (ambiente de testes)" : ""}.
+              </p>
+              <p className="text-sm text-muted">
+                Você autorizou registrar {estado.escopos.map((e) => ESCOPOS[e] ?? e).join(", ")} em seu nome. A conexão vale
+                até {descreverVencimento(estado.expiraEm).texto}; o Omni avisa quando estiver perto de vencer.
+              </p>
+              <p className="text-sm text-muted">
+                {estado.confirmado === null
+                  ? "Confirmando com o Prisma…"
+                  : estado.confirmado
+                    ? "O Prisma confirmou a credencial."
+                    : "O Prisma não confirmou a credencial agora. Tente reconectar."}
+              </p>
+            </div>
+          )}
+          {estado.fase !== "trocando" && (
+            <div className="mt-5 flex gap-2">
+              <Link to="/" className="rounded-md bg-floresta px-4 py-2 font-medium text-white hover:bg-floresta-escura">
+                Voltar ao Omni
+              </Link>
+              {estado.fase === "erro" && (
+                <a href="/integracoes/prisma/conectar" className="rounded-md border border-linha px-4 py-2 font-medium hover:bg-superficie-2">
+                  Tentar de novo
+                </a>
+              )}
+            </div>
+          )}
+        </div>
+      </main>
+    </PaginaComTrilho>
   );
 }
