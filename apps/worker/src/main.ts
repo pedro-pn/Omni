@@ -23,6 +23,7 @@ import { resumirReunioes, syncReunioes } from "./sync/teams-reunioes.ts";
 import { conferirAlertas, publicarDisparos } from "./ia/alertas.ts";
 import { enviadorWebPush } from "./push/enviar.ts";
 import { ouvirEventosDePush } from "./push/eventos.ts";
+import { conferirAtraso } from "./whatsapp/atraso.ts";
 import { conferirNumeros } from "./whatsapp/estado.ts";
 import { sincronizarPessoasDoEntra } from "./entra/pessoas.ts";
 import { completarContextoAntigo, recuperarRecentes } from "./whatsapp/historico.ts";
@@ -72,6 +73,7 @@ import { ehFalhaPassageira, FALHAS_PASSAGEIRAS_PARA_AVISAR } from "@omni/core";
  *   entra-pessoas       1 h     quem está atribuído ao app "Omni" no Entra → Pessoas; quem sai é desativado
  *   teams-reunioes     15 min  agenda das caixas: reuniões ligadas a missões; transcrição → resumo (IA_RESUMO_REUNIAO) no Gerencial
  *   whatsapp-estado     5 min  confere na Evolution do Omni o estado dos números (o webhook avisa na hora)
+ *   whatsapp-atraso    15 min  número conectado que segue recebendo mensagens com mais de 1 h de atraso → erro do sistema
  *   retencao           03:40   retenção por tipo de dado (RETENCAO: ensaio só conta, real apaga e apaga de vez no SharePoint os arquivos vencidos)
  *   riscos             10 min  alertas de risco: download em massa e arquivos enviados para fora (Administração e diretoria)
  *   alertas-erros       5 min  erros do sistema novos (ou que voltaram depois de 6 h) → aviso no sino e no celular de quem é admin
@@ -303,6 +305,8 @@ if (env.WHATSAPP_EVOLUTION_URL && env.WHATSAPP_EVOLUTION_KEY) {
   const configuracaoConferida = new Set<string>();
   await tarefa("whatsapp-estado", "*/5 * * * *", () => conferirNumeros(db, evolution, configuracaoConferida));
   await tarefa("whatsapp-recuperar", "*/10 * * * *", () => recuperarRecentes(db, evolution));
+  // Fila de pendentes parada (07/12/2026): mensagens chegando com horas de atraso viram aviso a quem administra.
+  await tarefa("whatsapp-atraso", "7,22,37,52 * * * *", () => conferirAtraso(db));
   // Uma vez por número (0105): completa citação e marcações das mensagens dos últimos 30 dias.
   await tarefa("whatsapp-contexto", "25 * * * *", () => completarContextoAntigo(db, evolution));
   await tarefa("whatsapp-perfis", "*/30 * * * *", () => atualizarPerfis(db, evolution));

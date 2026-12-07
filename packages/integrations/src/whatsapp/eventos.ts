@@ -78,7 +78,8 @@ export type EventoWhatsApp =
   | { tipo: "voto"; instancia: string; chatJid: string; lid: string | null; enqueteId: string; deMim: boolean; votante: string | null; opcoes: string[]; em: Date }
   /** Presença (não é guardada): quem, na conversa, está digitando/gravando/online; "visto" quando o WhatsApp manda. */
   | { tipo: "presenca"; instancia: string; chatJid: string; lid: null; quem: string; estado: PresencaWhatsApp; visto: Date | null }
-  | { tipo: "conexao"; instancia: string; estado: "conectado" | "conectando" | "desconectado"; telefone: string | null; nomePerfil: string | null };
+  /** motivo: código do WhatsApp ao fechar (401 tirou o aparelho, 403 recusou…; `statusReason` da Evolution). */
+  | { tipo: "conexao"; instancia: string; estado: "conectado" | "conectando" | "desconectado"; telefone: string | null; nomePerfil: string | null; motivo: number | null };
 
 const JID_PESSOA = /^\d{5,20}(?::\d+)?@(s\.whatsapp\.net|lid)$/;
 const JID_GRUPO = /^[\d-]{6,40}@g\.us$/;
@@ -491,9 +492,12 @@ export function lerEventoWebhook(corpo: unknown): EventoWhatsApp[] {
       });
   }
   if (evento === "connection.update") {
-    const c = z.object({ state: z.string(), wuid: z.string().nullable().optional(), profileName: z.string().nullable().optional() }).loose().safeParse(lista[0]);
-    const estado = c.success ? ({ open: "conectado", connecting: "conectando", close: "desconectado" } as const)[c.data.state as "open"] : undefined;
-    return c.success && estado ? [{ tipo: "conexao", instancia, estado, telefone: telefoneDoJid(c.data.wuid), nomePerfil: s(c.data.profileName, 120) }] : [];
+    const c = z.object({ state: z.string(), wuid: z.string().nullable().optional(), profileName: z.string().nullable().optional(), statusReason: z.unknown().optional() }).loose().safeParse(lista[0]);
+    const estados: Record<string, "conectado" | "conectando" | "desconectado"> = { open: "conectado", connecting: "conectando", close: "desconectado" };
+    const estado = c.success ? estados[c.data.state] : undefined;
+    const codigo = Number(c.data?.statusReason);
+    const motivo = estado === "desconectado" && Number.isInteger(codigo) && codigo >= 100 && codigo < 1000 ? codigo : null;
+    return c.success && estado ? [{ tipo: "conexao", instancia, estado, telefone: telefoneDoJid(c.data.wuid), nomePerfil: s(c.data.profileName, 120), motivo }] : [];
   }
   return [];
 }

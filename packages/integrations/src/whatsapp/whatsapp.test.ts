@@ -343,8 +343,14 @@ describe("eventos do webhook", () => {
     ]);
     expect(lerEventoWebhook({ event: "presence.update", instance: "omni-abc123", data: { id: "status@broadcast", presences: { "5547900000011@s.whatsapp.net": { lastKnownPresence: "available" } } } })).toEqual([]);
     expect(lerEventoWebhook({ event: "connection.update", instance: "omni-abc123", data: { instance: "omni-abc123", state: "open", wuid: "5547999990000@s.whatsapp.net", profileName: "Operação" } })).toEqual([
-      { tipo: "conexao", instancia: "omni-abc123", estado: "conectado", telefone: "5547999990000", nomePerfil: "Operação" },
+      { tipo: "conexao", instancia: "omni-abc123", estado: "conectado", telefone: "5547999990000", nomePerfil: "Operação", motivo: null },
     ]);
+    // O WhatsApp tirou o aparelho (device_removed): a Evolution fecha com statusReason 401.
+    expect(lerEventoWebhook({ event: "connection.update", instance: "omni-abc123", data: { instance: "omni-abc123", state: "close", statusReason: 401 } })).toEqual([
+      { tipo: "conexao", instancia: "omni-abc123", estado: "desconectado", telefone: null, nomePerfil: null, motivo: 401 },
+    ]);
+    // Ao abrir, o 200 da Evolution não é motivo.
+    expect(lerEventoWebhook({ event: "connection.update", instance: "omni-abc123", data: { state: "open", statusReason: 200 } })[0]).toMatchObject({ estado: "conectado", motivo: null });
   });
 });
 

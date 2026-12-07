@@ -64,6 +64,8 @@ export const Route = createFileRoute("/api/whatsapp/webhook")({
               await pool.query("SELECT app.whatsapp_registrar_fixada($1, $2, $3, $4, $5)", [e.instancia, e.chatJid, e.lid, e.id, e.fixar]);
             } else {
               await pool.query("SELECT app.whatsapp_registrar_conexao($1, $2, $3, $4)", [e.instancia, e.estado, e.telefone, e.nomePerfil]);
+              // Por que caiu (0116): 401 o WhatsApp tirou o aparelho, 403 recusou — texto fixo em Meu WhatsApp e Conversas.
+              if (e.estado === "desconectado" && e.motivo) await pool.query("SELECT app.whatsapp_motivo_da_desconexao($1, $2)", [e.instancia, e.motivo]);
             }
           }
         } catch (error) {
