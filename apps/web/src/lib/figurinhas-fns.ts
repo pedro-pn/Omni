@@ -1,10 +1,10 @@
 import { createHash } from "node:crypto";
 
 import { schema, withPerson, type Db } from "@omni/db";
-import { WhatsAppError } from "@omni/integrations/whatsapp";
+import { WhatsAppError, type FigurinhaNaMensagem } from "@omni/integrations/whatsapp";
 import { createServerFn } from "@tanstack/react-start";
 import { getRequest } from "@tanstack/react-start/server";
-import { and, asc, count, desc, eq, gt, isNotNull, isNull, ne, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray, isNotNull, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 
 import { getPool } from "../server/db.ts";
@@ -30,8 +30,6 @@ const RECENTES = 8;
 const MAX_BYTES = 1024 * 1024;
 /** Favoritas do celular: copiadas no máximo a cada 10 min (a ponte também guarda a lista por 10 min). */
 const COPIA_DO_CELULAR_MS = 10 * 60_000;
-/** Enviadas pelo celular: na primeira vez, as dos últimos 30 dias. */
-const ENVIADAS_DESDE_MS = 30 * 24 * 60 * 60_000;
 /** Tempo de uma atualização (o resto fica para a próxima). */
 const PRAZO_MS = 40_000;
 
@@ -298,7 +296,7 @@ export type Atualizacao = {
 };
 
 const emAndamento = new Map<string, Promise<Atualizacao>>();
-/** Favorita que falhou (sem ser 404) em cada tentativa: depois de 3, não é mais pedida à ponte. */
+/** Favorita que o celular não reenviou (ou outra falha da ponte) em cada tentativa: depois de 3, não volta. */
 const falhasDoCelular = new Map<string, number>();
 const MAX_FALHAS = 3;
 
@@ -323,44 +321,74 @@ async function atualizar(personId: string, forcar: boolean): Promise<Atualizacao
   if (!n) return { novas: 0, celular: "sem_numero" };
   const prazo = Date.now() + PRAZO_MS;
   const [e] = await withPerson(getPool(), personId, (db) => db.select().from(estado).where(eq(estado.personId, personId)));
-  const enviadas = await enviadasPeloCelular(personId, e?.enviadasLidasAte ?? null, prazo);
-  const favoritas = await favoritasDoCelular(personId, n.telefone, e, forcar, prazo);
+  const enviadas = await enviadasPeloCelular(personId, n.instancia, e?.enviadasLidasAte ?? null, prazo);
+  const favoritas = await favoritasDoCelular(personId, n, e, forcar, prazo);
   return { novas: enviadas + favoritas.novas, celular: favoritas.celular };
 }
 
-/** As figurinhas que a pessoa mandou pelo celular entram nas Recentes (as do Omni já entraram no envio). */
-async function enviadasPeloCelular(personId: string, lidasAte: Date | null, prazo: number): Promise<number> {
+/**
+ * As figurinhas das mensagens guardadas na Evolution (08/12/2026): o histórico do pareamento e as que
+ * chegaram depois. O Omni guarda só as conversas — o histórico das mensagens fica no aparelho do dono
+ * e na Evolution —, então é daqui que vêm as que a pessoa mandou antes de conectar e a mensagem por
+ * onde o celular reenvia a favorita cujo arquivo saiu do servidor do WhatsApp. Guardadas por 5 min:
+ * o painel chama várias vezes seguidas.
+ */
+const DAS_MENSAGENS_MS = 5 * 60_000;
+const dasMensagens = new Map<string, { em: number; lista: Promise<FigurinhaNaMensagem[]> }>();
+function figurinhasDasMensagens(instancia: string): Promise<FigurinhaNaMensagem[]> {
+  const w = getWhatsApp();
+  if (!w) return Promise.resolve([]);
+  const guardada = dasMensagens.get(instancia);
+  if (guardada && Date.now() - guardada.em < DAS_MENSAGENS_MS) return guardada.lista;
+  const lista = w.whatsapp.figurinhasDasMensagens(instancia).catch((error: unknown) => {
+    dasMensagens.delete(instancia);
+    throw error;
+  });
+  dasMensagens.set(instancia, { em: Date.now(), lista });
+  return lista;
+}
+
+/**
+ * As figurinhas que a pessoa mandou pelo celular entram nas Recentes (as do Omni já entraram no envio),
+ * também as de antes de conectar: das mais novas, uma por figurinha, até as 8.
+ */
+async function enviadasPeloCelular(personId: string, instancia: string, lidasAte: Date | null, prazo: number): Promise<number> {
   const w = getWhatsApp();
   if (!w) return 0;
-  const m = schema.whatsappMessages;
-  const desde = lidasAte ?? new Date(Date.now() - ENVIADAS_DESDE_MS);
-  const candidatas = await withPerson(getPool(), personId, (db) =>
-    db
-      .select({ waId: m.waId, em: m.sentAt, instancia: schema.whatsappNumbers.instanceName })
-      .from(m)
-      .innerJoin(schema.whatsappChats, eq(schema.whatsappChats.id, m.chatId))
-      .innerJoin(schema.whatsappNumbers, eq(schema.whatsappNumbers.id, schema.whatsappChats.numberId))
-      .where(
-        and(
-          eq(m.kind, "figurinha"),
-          eq(m.fromMe, true),
-          eq(schema.whatsappNumbers.ownerPersonId, personId),
-          gt(m.sentAt, desde),
-          isNull(m.deletedAt),
-          // As animadas do WhatsApp (Lottie) o Omni ainda não manda; as enviadas pelo Omni já estão.
-          sql`NOT coalesce(${m.detail} ? 'lottie', false)`,
-          sql`NOT EXISTS (SELECT 1 FROM whatsapp_outbox o WHERE o.chat_id = ${m.chatId} AND o.wa_id = ${m.waId})`,
-        ),
-      )
-      .orderBy(desc(m.sentAt))
-      .limit(RECENTES),
+  let todas: FigurinhaNaMensagem[];
+  try {
+    todas = await figurinhasDasMensagens(instancia);
+  } catch (error) {
+    if (error instanceof WhatsAppError) return 0;
+    throw error;
+  }
+  const vistas = new Set<string>();
+  const minhas: FigurinhaNaMensagem[] = [];
+  for (const x of todas) {
+    if (!x.deMim || x.lottie || (lidasAte && x.em <= lidasAte) || vistas.has(x.sha256)) continue;
+    vistas.add(x.sha256);
+    minhas.push(x);
+    if (minhas.length >= RECENTES * 3) break;
+  }
+  if (!minhas.length) return 0;
+  // As animadas do WhatsApp (Lottie) o Omni ainda não manda; as enviadas pelo Omni já estão.
+  const doOmni = new Set(
+    await withPerson(getPool(), personId, async (db) =>
+      (
+        await db
+          .select({ waId: schema.whatsappOutbox.waId })
+          .from(schema.whatsappOutbox)
+          .where(inArray(schema.whatsappOutbox.waId, minhas.map((x) => x.waId)))
+      ).map((x) => x.waId),
+    ),
   );
+  const candidatas = minhas.filter((x) => !doOmni.has(x.waId)).slice(0, RECENTES);
   let novas = 0;
   let lidas: Date | null = null;
   for (const c of candidatas.reverse()) {
     if (Date.now() > prazo) break;
     try {
-      const r = await w.whatsapp.midia(c.instancia, c.waId, { sinal: AbortSignal.timeout(Math.max(1_000, prazo - Date.now())) });
+      const r = await w.whatsapp.midia(instancia, c.waId, { sinal: AbortSignal.timeout(Math.max(1_000, prazo - Date.now())) });
       const tipo = tipoDaImagem(r.conteudo);
       if (tipo && r.conteudo.length <= MAX_BYTES) {
         await withPerson(getPool(), personId, (db) =>
@@ -372,7 +400,7 @@ async function enviadasPeloCelular(personId: string, lidasAte: Date | null, praz
         novas++;
       }
     } catch (error) {
-      // Arquivo que o WhatsApp não entrega mais (ou o prazo acabou): fica de fora, não tenta de novo.
+      // Arquivo que nem o celular reenvia (ou o prazo acabou): fica de fora, não tenta de novo.
       if (!(error instanceof WhatsAppError)) throw error;
     }
     lidas = c.em;
@@ -386,10 +414,53 @@ async function enviadasPeloCelular(personId: string, lidasAte: Date | null, praz
   return novas;
 }
 
+/**
+ * O arquivo de uma favorita do celular. Pela ponte, do servidor do WhatsApp; se ele já saiu de lá
+ * (404, o mais comum nas favoritas antigas), pela mensagem em que a figurinha veio, com o mesmo
+ * SHA-256: a Evolution pede ao celular que a envie de novo (patch-reenvio-pedido da imagem).
+ * "nao_volta": sem arquivo em lugar nenhum (ou grande demais); "falhou": tentar de novo depois;
+ * "sem_contar": a ponte fora do ar ou o prazo acabou, não conta contra a figurinha.
+ */
+async function baixarFavorita(
+  ponte: NonNullable<ReturnType<typeof getPonteDeAcoes>>,
+  n: { instancia: string; telefone: string },
+  id: string,
+  prazo: number,
+): Promise<Buffer | "nao_volta" | "falhou" | "sem_contar"> {
+  try {
+    return (await ponte.figurinha(n.telefone, id)).conteudo;
+  } catch (error) {
+    if (!(error instanceof WhatsAppError)) throw error;
+    if (error.status === 413) return "nao_volta";
+    if (error.status === 503) return "sem_contar";
+    if (error.status !== 404) return "falhou";
+  }
+  const w = getWhatsApp();
+  if (!w) return "nao_volta";
+  let mensagens: FigurinhaNaMensagem[];
+  try {
+    mensagens = (await figurinhasDasMensagens(n.instancia)).filter((m) => m.sha256 === id && !m.lottie).slice(0, 2);
+  } catch (error) {
+    if (error instanceof WhatsAppError) return "sem_contar";
+    throw error;
+  }
+  if (!mensagens.length) return "nao_volta";
+  for (const m of mensagens) {
+    if (Date.now() > prazo) return "sem_contar";
+    try {
+      return (await w.whatsapp.midia(n.instancia, m.waId, { sinal: AbortSignal.timeout(Math.max(1_000, prazo - Date.now())) })).conteudo;
+    } catch (error) {
+      if (!(error instanceof WhatsAppError)) throw error;
+    }
+  }
+  // O celular não reenviou (sem o arquivo, fora do ar ou em segundo plano): de novo na próxima, até 3 vezes.
+  return Date.now() > prazo ? "sem_contar" : "falhou";
+}
+
 /** As favoritas do celular (app state, pela ponte) são copiadas para as minhas. */
 async function favoritasDoCelular(
   personId: string,
-  telefone: string,
+  n: { instancia: string; telefone: string },
   e: typeof estado.$inferSelect | undefined,
   forcar: boolean,
   prazo: number,
@@ -399,7 +470,7 @@ async function favoritasDoCelular(
   if (!forcar && e?.celularCopiadoEm && Date.now() - e.celularCopiadoEm.getTime() < COPIA_DO_CELULAR_MS) return { novas: 0, celular: "em_dia" };
   let lista: Awaited<ReturnType<typeof ponte.figurinhas>>;
   try {
-    lista = await ponte.figurinhas(telefone, forcar);
+    lista = await ponte.figurinhas(n.telefone, forcar);
   } catch (error) {
     if (error instanceof WhatsAppError) return { novas: 0, celular: "indisponivel" };
     throw error;
@@ -414,38 +485,44 @@ async function favoritasDoCelular(
   let novas = 0;
   let falhou = false;
   let proxima = 0;
-  // Três por vez: cada uma é um download do WhatsApp pela ponte.
+  // Três por vez: cada uma é um download do WhatsApp (ou um pedido ao celular).
   const trabalhar = async () => {
     while (proxima < faltam.length && Date.now() < prazo) {
       const x = faltam[proxima++]!;
-      try {
-        const r = await ponte.figurinha(telefone, x.id);
-        const tipo = tipoDaImagem(r.conteudo);
-        if (!tipo || r.conteudo.length > MAX_BYTES) {
+      const chave = `${personId}:${x.id}`;
+      const r = await baixarFavorita(ponte, n, x.id, prazo);
+      if (Buffer.isBuffer(r)) {
+        falhasDoCelular.delete(chave);
+        const tipo = tipoDaImagem(r);
+        if (!tipo || r.length > MAX_BYTES) {
           naoVoltam.push(x.id);
           continue;
         }
         await withPerson(getPool(), personId, (db) =>
           db
             .insert(f)
-            .values({ personId, imagem: r.conteudo, mimetype: tipo, sha256: sha(r.conteudo), salvaEm: new Date(), celularId: x.id })
+            .values({ personId, imagem: r, mimetype: tipo, sha256: sha(r), salvaEm: new Date(), celularId: x.id })
             .onConflictDoUpdate({ target: [f.personId, f.sha256], set: { salvaEm: sql`coalesce(${f.salvaEm}, now())`, celularId: sql`coalesce(${f.celularId}, excluded.celular_id)` } }),
         );
         novas++;
-      } catch (error) {
-        if (!(error instanceof WhatsAppError)) throw error;
-        // 404: sem arquivo no WhatsApp (vencido) ou fora das favoritas; 413: grande demais. Outra
-        // falha da figurinha (o download travou): tenta de novo nas próximas, até 3 vezes. A ponte
-        // fora do ar (503, o reinício no deploy) não conta contra a figurinha.
-        const chave = `${personId}:${x.id}`;
-        const falhas = (falhasDoCelular.get(chave) ?? 0) + (error.status === 503 ? 0 : 1);
-        if (error.status === 404 || error.status === 413 || falhas >= MAX_FALHAS) {
-          naoVoltam.push(x.id);
-          falhasDoCelular.delete(chave);
-        } else {
-          falhasDoCelular.set(chave, falhas);
-          falhou = true;
-        }
+        continue;
+      }
+      if (r === "nao_volta") {
+        falhasDoCelular.delete(chave);
+        naoVoltam.push(x.id);
+        continue;
+      }
+      if (r === "sem_contar") {
+        falhou = true;
+        continue;
+      }
+      const falhas = (falhasDoCelular.get(chave) ?? 0) + 1;
+      if (falhas >= MAX_FALHAS) {
+        naoVoltam.push(x.id);
+        falhasDoCelular.delete(chave);
+      } else {
+        falhasDoCelular.set(chave, falhas);
+        falhou = true;
       }
     }
   };
