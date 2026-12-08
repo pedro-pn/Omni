@@ -97,4 +97,38 @@ describe.skipIf(!available)("nome dos grupos", () => {
     const nomes = (await owner.query<{ jid: string; name: string | null }>("SELECT jid, name FROM whatsapp_chats WHERE number_id = $1", [numero])).rows;
     expect(Object.fromEntries(nomes.map((n) => [n.jid, n.name]))).toEqual({ [semNome]: "Obra A", [outroGrupo]: "Obra B", [comNome]: "Já tem nome" });
   });
+
+  it("nome novo avisa a tela do dono na hora (08/12/2026); sem mudança, não avisa", async () => {
+    const ouvinte = new pg.Client({ connectionString: urls.owner });
+    await ouvinte.connect();
+    const avisos: Array<{ numberId?: string; nomes?: boolean; chatId?: string }> = [];
+    ouvinte.on("notification", (m) => {
+      if (m.channel !== "omni_whatsapp" || !m.payload) return;
+      const x = JSON.parse(m.payload) as { numberId?: string; nomes?: boolean; chatId?: string };
+      if (x.numberId === numero) avisos.push(x);
+    });
+    await ouvinte.query("LISTEN omni_whatsapp");
+    try {
+      const contato = `5547900${tag.replace(/\D/g, "3").padEnd(6, "3").slice(0, 6)}@s.whatsapp.net`;
+      const fonte = {
+        conversas: async (inst: string) => (inst === instancia ? [{ jid: contato, grupo: false, nome: "Cliente da obra", foto: null, ultimaEm: null }] : []),
+        contatos: async () => [],
+      };
+      const esperar = async (n: number) => {
+        for (let i = 0; i < 50 && avisos.length < n; i++) await new Promise((r) => setTimeout(r, 20));
+      };
+      await owner.query("INSERT INTO whatsapp_chats (number_id, jid, is_group, name) VALUES ($1, $2, false, NULL)", [numero, contato]);
+      const r = await atualizarPerfis(createWorkerDb(worker), fonte, { numberId: numero });
+      expect(r.atualizadas).toBeGreaterThan(0);
+      await esperar(1);
+      expect(avisos.filter((x) => x.nomes)).toEqual([{ numberId: numero, nomes: true }]);
+      // Rodada seguinte, nada mudou: nenhum aviso novo.
+      avisos.length = 0;
+      expect((await atualizarPerfis(createWorkerDb(worker), fonte, { numberId: numero })).atualizadas).toBe(0);
+      await new Promise((r) => setTimeout(r, 200));
+      expect(avisos.filter((x) => x.nomes)).toEqual([]);
+    } finally {
+      await ouvinte.end();
+    }
+  });
 });

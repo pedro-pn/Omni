@@ -10,7 +10,8 @@ import { getEnv } from "./env.ts";
  *   - `omni_mensagens` (migration 0005): só os assinantes que veem o canal
  *     (app.canal_desde, com a identidade deles) recebem o evento;
  *   - `omni_avisos` (migration 0011): só o destinatário do aviso recebe;
- *   - `omni_whatsapp` (migration 0027): só quem lê a conversa (app.ve_conversa_whatsapp, 0028);
+ *   - `omni_whatsapp` (migration 0027): só quem lê a conversa (app.ve_conversa_whatsapp, 0028); sem
+ *     conversa (agenda ou nomes do número mudaram), só o dono do número, como `whatsapp-nomes`;
  *   - `omni_chamadas` (rota /api/chamadas/eventos): só o dono da linha (chamada tocando, atendida, encerrada);
  *   - `omni_whatsapp_presenca` (0096): digitando/gravando/online/visto por último, só a quem vê a conversa.
  *     Não é guardada no banco: o web lembra a última de cada conversa (para quem abre depois).
@@ -82,6 +83,22 @@ async function veConversa(personId: string, chatId: string): Promise<boolean> {
   }
 }
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** O número é desta pessoa (só o dono vê as conversas dele, 0054). */
+async function donoDoNumero(personId: string, numberId: string): Promise<boolean> {
+  try {
+    return await withPerson(getPool(), personId, async (db) => {
+      const { rows } = await db.execute<{ ok: boolean }>(
+        sql`SELECT EXISTS (SELECT 1 FROM whatsapp_numbers WHERE id = ${numberId}::uuid AND owner_person_id = ${personId}::uuid) AS ok`,
+      );
+      return Boolean(rows[0]?.ok);
+    });
+  } catch {
+    return false;
+  }
+}
+
 function iniciarOuvinte(): Promise<pg.Client> {
   ouvinte ??= (async () => {
     const client = new pg.Client({ connectionString: getEnv().DATABASE_URL_APP, application_name: "omni-sse" });
@@ -107,7 +124,19 @@ function iniciarOuvinte(): Promise<pg.Client> {
       }
       if (msg.channel === "omni_whatsapp") {
         try {
-          const { chatId } = JSON.parse(msg.payload) as { chatId: string };
+          const { chatId, numberId, agenda, nomes } = JSON.parse(msg.payload) as { chatId?: string | null; numberId?: string; agenda?: boolean; nomes?: boolean };
+          // Sem conversa: a agenda (0088) ou os nomes (whatsapp-perfis) do número mudaram. Só o dono
+          // recarrega as listas — quem acabou de conectar vê os nomes chegando (08/12/2026).
+          if (!chatId) {
+            if ((agenda || nomes) && numberId && UUID.test(numberId)) {
+              for (const a of assinantes) {
+                void donoDoNumero(a.personId, numberId).then((ok) => {
+                  if (ok) a.enviar("whatsapp-nomes", { numberId });
+                });
+              }
+            }
+            return;
+          }
           for (const a of assinantes) {
             void veConversa(a.personId, chatId).then((ok) => {
               if (ok) a.enviar("whatsapp", { chatId });

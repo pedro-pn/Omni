@@ -5,20 +5,22 @@ import pg from "pg";
  * com o id do número) e o worker lê na hora os nomes, as fotos e a agenda só dele — sem esperar as
  * rodadas de 30 min (nomes) e 6 h (agenda), em que as conversas apareciam como "Contato" e "Grupo".
  *
- * Três rodadas, porque o WhatsApp entrega aos poucos o que o celular sabe: logo depois de conectar,
- * a lista de conversas; minutos depois, a agenda (sincronização do app) — e as conversas que o
- * histórico baixado no aparelho cria no Omni também vão chegando. Cada rodada é única por número
- * na janela de 30 min: uma conexão que cai e volta não dispara de novo.
+ * Várias rodadas, porque o WhatsApp entrega aos poucos o que o celular sabe: a agenda chega em
+ * segundos, mas as conversas que o histórico baixado no aparelho cria no Omni vão chegando por
+ * minutos (conferido no staging em 08/12/2026: agenda inteira aos 40 s, nomes de 253 conversas aos
+ * 3 min). Até os 20 min; depois, a rodada de 30 min de sempre. Nome que muda avisa a tela do dono na
+ * hora (perfis.ts). Toda conexão sincroniza: a janela de cada rodada é de 2 min, só para uma
+ * conexão que oscila não empilhar rodadas (antes eram 30 min, e reconectar logo depois não lia nada).
  */
 export const FILA_AO_CONECTAR = "whatsapp-ao-conectar";
-export const RODADAS_AO_CONECTAR = [20, 3 * 60, 10 * 60] as const;
-const JANELA_SEGUNDOS = 30 * 60;
+export const RODADAS_AO_CONECTAR = [20, 60, 3 * 60, 6 * 60, 10 * 60, 20 * 60] as const;
+const JANELA_SEGUNDOS = 2 * 60;
 
 type Fila = {
   send(nome: string, dados: object, opcoes: { startAfter: number; singletonKey: string; singletonSeconds: number }): Promise<string | null>;
 };
 
-/** Agenda as rodadas do número; devolve quantas entraram (0 quando já estavam na fila nesta janela). */
+/** Agenda as rodadas do número; devolve quantas entraram (0 quando já estavam na fila nesta janela de 2 min). */
 export async function agendarAoConectar(fila: Fila, numberId: string): Promise<number> {
   let agendadas = 0;
   for (const segundos of RODADAS_AO_CONECTAR) {
