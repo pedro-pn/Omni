@@ -23,6 +23,8 @@ import {
   whatsappStatuses,
   whatsappTranscriptions,
   whatsappFigurinhas,
+  whatsappFigurinhaPastas,
+  whatsappFigurinhasEstado,
   whatsappFundoImagens,
   whatsappFundos,
   novidadesVistas,
@@ -611,11 +613,11 @@ describe.skipIf(!available)("RLS e sessões", () => {
       const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]);
       const sha = (b: Buffer) => createHash("sha256").update(b).digest();
       const [minha] = await withPerson(app, commonId, (db) =>
-        db.insert(whatsappFigurinhas).values({ personId: commonId, imagem: png, mimetype: "image/png", sha256: sha(png) }).returning({ id: whatsappFigurinhas.id }),
+        db.insert(whatsappFigurinhas).values({ personId: commonId, imagem: png, mimetype: "image/png", sha256: sha(png), salvaEm: new Date() }).returning({ id: whatsappFigurinhas.id }),
       );
       // Em nome de outra pessoa, não grava.
       await expectDbError(
-        withPerson(app, commonId, (db) => db.insert(whatsappFigurinhas).values({ personId: adminId, imagem: png, mimetype: "image/png", sha256: sha(Buffer.from("x")) })),
+        withPerson(app, commonId, (db) => db.insert(whatsappFigurinhas).values({ personId: adminId, imagem: png, mimetype: "image/png", sha256: sha(Buffer.from("x")), salvaEm: new Date() })),
         /row-level security/,
       );
       expect(await withPerson(app, adminId, (db) => db.select({ id: whatsappFigurinhas.id }).from(whatsappFigurinhas).where(eq(whatsappFigurinhas.id, minha!.id)))).toHaveLength(0);
@@ -623,6 +625,80 @@ describe.skipIf(!available)("RLS e sessões", () => {
       expect(apagadasPorOutro).toHaveLength(0);
       expect(await withPerson(app, commonId, (db) => db.select({ id: whatsappFigurinhas.id }).from(whatsappFigurinhas).where(eq(whatsappFigurinhas.id, minha!.id)))).toHaveLength(1);
       await withPerson(app, commonId, (db) => db.delete(whatsappFigurinhas).where(eq(whatsappFigurinhas.id, minha!.id)));
+    });
+
+    it("0119: Recentes ficam só as 8 últimas usadas (a que sai e não está guardada some); a guardada fica", async () => {
+      const pessoa = (await owner.query<{ id: string }>("INSERT INTO people (email, display_name) VALUES ($1, 'Figurinhas') RETURNING id", [`figurinhas-${randomUUID().slice(0, 8)}@omni.invalid`])).rows[0]!.id;
+      const img = (i: number) => Buffer.from([0x89, 0x50, 0x4e, 0x47, i]);
+      const sha = (b: Buffer) => createHash("sha256").update(b).digest();
+      const base = Date.now() - 60_000;
+      // Uma guardada usada há muito (vai sair das 8) e dez só recentes, uma por segundo.
+      const [guardada] = await withPerson(app, pessoa, (db) =>
+        db.insert(whatsappFigurinhas).values({ personId: pessoa, imagem: img(0), mimetype: "image/png", sha256: sha(img(0)), salvaEm: new Date(base), usadaEm: new Date(base) }).returning({ id: whatsappFigurinhas.id }),
+      );
+      for (let i = 1; i <= 10; i++) {
+        await withPerson(app, pessoa, (db) => db.insert(whatsappFigurinhas).values({ personId: pessoa, imagem: img(i), mimetype: "image/png", sha256: sha(img(i)), usadaEm: new Date(base + i * 1000) }));
+      }
+      const linhas = async () =>
+        (await owner.query<{ i: number; salva: boolean }>("SELECT get_byte(imagem, 4) AS i, salva_em IS NOT NULL AS salva FROM whatsapp_figurinhas WHERE person_id = $1 ORDER BY 1", [pessoa])).rows;
+      expect(await linhas()).toEqual([{ i: 0, salva: true }, ...[3, 4, 5, 6, 7, 8, 9, 10].map((i) => ({ i, salva: false }))]);
+      // Sem estar guardada nem nas Recentes, não existe.
+      await expectDbError(
+        withPerson(app, pessoa, (db) => db.insert(whatsappFigurinhas).values({ personId: pessoa, imagem: img(20), mimetype: "image/png", sha256: sha(img(20)) })),
+        /whatsapp_figurinhas_guardada_ou_recente/,
+      );
+      // Mandar de novo a guardada a põe no começo; sai a recente mais antiga (3).
+      await withPerson(app, pessoa, (db) => db.update(whatsappFigurinhas).set({ usadaEm: new Date() }).where(eq(whatsappFigurinhas.id, guardada!.id)));
+      expect((await linhas()).map((l) => l.i)).toEqual([0, 4, 5, 6, 7, 8, 9, 10]);
+      // Guardada e fora das 8 últimas: continua (está nas minhas).
+      await withPerson(app, pessoa, (db) => db.update(whatsappFigurinhas).set({ usadaEm: new Date(base - 5000) }).where(eq(whatsappFigurinhas.id, guardada!.id)));
+      await withPerson(app, pessoa, (db) => db.insert(whatsappFigurinhas).values({ personId: pessoa, imagem: img(11), mimetype: "image/png", sha256: sha(img(11)), usadaEm: new Date() }));
+      expect((await linhas()).map((l) => l.i)).toEqual([0, 4, 5, 6, 7, 8, 9, 10, 11]);
+      // Tirada das minhas fora das 8 últimas: some (o gatilho).
+      await withPerson(app, pessoa, (db) => db.update(whatsappFigurinhas).set({ salvaEm: null }).where(eq(whatsappFigurinhas.id, guardada!.id)));
+      expect((await linhas()).map((l) => l.i)).toEqual([4, 5, 6, 7, 8, 9, 10, 11]);
+      await owner.query("DELETE FROM whatsapp_figurinhas WHERE person_id = $1", [pessoa]);
+      await owner.query("UPDATE people SET active = false WHERE id = $1", [pessoa]);
+    });
+
+    it("0119: pastas e estado só da própria pessoa; a figurinha e a capa só em pasta dela", async () => {
+      const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 9, 9]);
+      const sha = (b: Buffer) => createHash("sha256").update(b).digest();
+      const [minha] = await withPerson(app, commonId, (db) =>
+        db.insert(whatsappFigurinhas).values({ personId: commonId, imagem: png, mimetype: "image/png", sha256: sha(png), salvaEm: new Date() }).returning({ id: whatsappFigurinhas.id }),
+      );
+      const [pasta] = await withPerson(app, commonId, (db) => db.insert(whatsappFigurinhaPastas).values({ personId: commonId, nome: "Bom dia" }).returning({ id: whatsappFigurinhaPastas.id }));
+      const [deOutro] = await withPerson(app, adminId, (db) => db.insert(whatsappFigurinhaPastas).values({ personId: adminId, nome: "Do admin" }).returning({ id: whatsappFigurinhaPastas.id }));
+      // Em nome de outra pessoa, não cria; outra pessoa não vê, não renomeia nem apaga.
+      await expectDbError(withPerson(app, commonId, (db) => db.insert(whatsappFigurinhaPastas).values({ personId: adminId, nome: "Invasão" })), /row-level security/);
+      expect(await withPerson(app, adminId, (db) => db.select().from(whatsappFigurinhaPastas).where(eq(whatsappFigurinhaPastas.id, pasta!.id)))).toHaveLength(0);
+      expect(await withPerson(app, adminId, (db) => db.update(whatsappFigurinhaPastas).set({ nome: "Trocado" }).where(eq(whatsappFigurinhaPastas.id, pasta!.id)).returning())).toHaveLength(0);
+      expect(await withPerson(app, adminId, (db) => db.delete(whatsappFigurinhaPastas).where(eq(whatsappFigurinhaPastas.id, pasta!.id)).returning())).toHaveLength(0);
+      // Nome repetido (sem diferença de maiúsculas) e nome vazio são recusados.
+      await expectDbError(withPerson(app, commonId, (db) => db.insert(whatsappFigurinhaPastas).values({ personId: commonId, nome: "BOM DIA" })), /whatsapp_figurinha_pastas_nome/);
+      await expectDbError(withPerson(app, commonId, (db) => db.insert(whatsappFigurinhaPastas).values({ personId: commonId, nome: " " })), /whatsapp_figurinha_pastas_nome_check/);
+      // Minha figurinha não entra na pasta de outra pessoa; a capa de outra pessoa não vale.
+      await expectDbError(
+        withPerson(app, commonId, (db) => db.update(whatsappFigurinhas).set({ pastaId: deOutro!.id }).where(eq(whatsappFigurinhas.id, minha!.id))),
+        /whatsapp_figurinhas_pasta_fkey/,
+      );
+      await expectDbError(
+        withPerson(app, adminId, (db) => db.update(whatsappFigurinhaPastas).set({ capaId: minha!.id }).where(eq(whatsappFigurinhaPastas.id, deOutro!.id))),
+        /foreign key/,
+      );
+      await withPerson(app, commonId, (db) => db.update(whatsappFigurinhas).set({ pastaId: pasta!.id }).where(eq(whatsappFigurinhas.id, minha!.id)));
+      await withPerson(app, commonId, (db) => db.update(whatsappFigurinhaPastas).set({ capaId: minha!.id }).where(eq(whatsappFigurinhaPastas.id, pasta!.id)));
+      // Apagar a pasta deixa a figurinha sem pasta; apagar a figurinha tira a capa.
+      await withPerson(app, commonId, (db) => db.delete(whatsappFigurinhaPastas).where(eq(whatsappFigurinhaPastas.id, pasta!.id)));
+      const [depois] = await withPerson(app, commonId, (db) => db.select({ pastaId: whatsappFigurinhas.pastaId }).from(whatsappFigurinhas).where(eq(whatsappFigurinhas.id, minha!.id)));
+      expect(depois).toEqual({ pastaId: null });
+      // Estado (favoritas do celular que não voltam): só a própria pessoa.
+      await withPerson(app, commonId, (db) => db.insert(whatsappFigurinhasEstado).values({ personId: commonId, celularIgnoradas: ["abcd1234"] }).onConflictDoNothing());
+      await expectDbError(withPerson(app, commonId, (db) => db.insert(whatsappFigurinhasEstado).values({ personId: adminId })), /row-level security/);
+      expect(await withPerson(app, adminId, (db) => db.select().from(whatsappFigurinhasEstado).where(eq(whatsappFigurinhasEstado.personId, commonId)))).toHaveLength(0);
+      await withPerson(app, commonId, (db) => db.delete(whatsappFigurinhas).where(eq(whatsappFigurinhas.id, minha!.id)));
+      await owner.query("DELETE FROM whatsapp_figurinha_pastas WHERE id = $1", [deOutro!.id]);
+      await owner.query("DELETE FROM whatsapp_figurinhas_estado WHERE person_id = $1", [commonId]);
     });
   });
 

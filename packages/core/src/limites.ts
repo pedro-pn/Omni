@@ -82,7 +82,7 @@ export const LIMITES_FUNCOES: Record<string, RegraDeLimite[]> = {
   salvarMeuPerfil: [{ nome: "whatsapp-perfil", max: 10, janelaMs: MIN }],
   fotoDoMeuPerfil: [{ nome: "whatsapp-perfil", max: 10, janelaMs: MIN }],
   salvarPerfilComercial: [{ nome: "whatsapp-perfil", max: 10, janelaMs: MIN }],
-  // Figurinhas: enviar (mensagem para fora) e guardar (baixa do WhatsApp/celular).
+  // Figurinhas: enviar (mensagem para fora) e guardar (baixa do WhatsApp).
   enviarFigurinha: [{ nome: "whatsapp-envio", max: 30, janelaMs: MIN }],
   // Transcrever mensagem de voz: chama a IA (OpenAI) a cada pedido novo.
   transcreverAudio: [{ nome: "ia-transcricao", max: 10, janelaMs: MIN }],
@@ -102,6 +102,9 @@ export const LIMITES_FUNCOES: Record<string, RegraDeLimite[]> = {
   enviarContatoNaConversa: [{ nome: "whatsapp-envio", max: 30, janelaMs: MIN }],
   enviarLocalizacaoWhatsApp: [{ nome: "whatsapp-envio", max: 30, janelaMs: MIN }],
   guardarFigurinha: [{ nome: "whatsapp-figurinha-guardar", max: 30, janelaMs: MIN }],
+  // Traz do celular as figurinhas enviadas e as favoritas (baixa do WhatsApp); a tela chama ao abrir
+  // o painel, no máximo uma vez por minuto.
+  atualizarFigurinhas: [{ nome: "whatsapp-figurinha-celular", max: 20, janelaMs: MIN }],
   // Presença (online a cada 20 s, digitando a cada 5 s): vai ao WhatsApp em nome da pessoa.
   presencaNaConversa: [{ nome: "whatsapp-presenca", max: 60, janelaMs: MIN }],
   // Controle da conversa e privacidade: mudam a conta do WhatsApp da pessoa.

@@ -49,6 +49,7 @@ describe.skipIf(!available)("meus dados", () => {
     await owner.query("INSERT INTO tasks (content, created_by, owner_person_id) VALUES ($1, $2, $2), ($3, $4, $4)", [`minha ${tag}`, eu, `dela ${tag}`, outra]);
     await owner.query("INSERT INTO notifications (person_id, kind, title) VALUES ($1, 'teste_push', $2), ($3, 'teste_push', $4)", [eu, `aviso meu ${tag}`, outra, `aviso dela ${tag}`]);
     await owner.query("INSERT INTO novidades_vistas (person_id, novidade) VALUES ($1, $3), ($2, $4)", [eu, outra, `minha-${tag}`, `dela-${tag}`]);
+    await owner.query("INSERT INTO whatsapp_figurinha_pastas (person_id, nome) VALUES ($1, $3), ($2, $4)", [eu, outra, `pasta minha ${tag}`, `pasta dela ${tag}`]);
   });
   afterAll(async () => {
     await owner?.query("DELETE FROM notifications WHERE person_id = ANY($1::uuid[])", [[eu, outra]]);
@@ -65,6 +66,7 @@ describe.skipIf(!available)("meus dados", () => {
     expect(d.sessoes).toEqual([expect.objectContaining({ ip: "10.1.2.3" })]);
     expect(d.chaves_de_api).toEqual([expect.objectContaining({ name: "Minha chave", key_prefix: "foco_live_abc" })]);
     expect(d.novidades_vistas).toEqual([expect.objectContaining({ novidade: `minha-${tag}` })]);
+    expect(d.pastas_de_figurinhas).toEqual([expect.objectContaining({ nome: `pasta minha ${tag}` })]);
 
     const texto = JSON.stringify(d);
     expect(texto).not.toContain(`dela ${tag}`);

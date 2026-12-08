@@ -1825,9 +1825,40 @@ export const whatsappFigurinhas = pgTable(
     mimetype: text("mimetype").notNull(),
     sha256: bytea("sha256").notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    // 0119: guardada (Minhas) e quando; última vez que a pessoa mandou (Recentes, as 8 últimas); id
+    // da favorita do celular de onde veio; pasta (chave composta com person_id na migration).
+    salvaEm: timestamp("salva_em", { withTimezone: true }),
+    usadaEm: timestamp("usada_em", { withTimezone: true }),
+    celularId: text("celular_id"),
+    pastaId: uuid("pasta_id"),
   },
-  (t) => [unique().on(t.personId, t.sha256)],
+  (t) => [unique().on(t.personId, t.sha256), unique().on(t.id, t.personId)],
 );
+
+/** 0119: pastas das figurinhas de cada pessoa, com a capa escolhida (chaves compostas na migration). */
+export const whatsappFigurinhaPastas = pgTable(
+  "whatsapp_figurinha_pastas",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    personId: uuid("person_id")
+      .notNull()
+      .references(() => people.id, { onDelete: "cascade" }),
+    nome: text("nome").notNull(),
+    capaId: uuid("capa_id"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [unique().on(t.id, t.personId)],
+);
+
+/** 0119: até onde as figurinhas enviadas pelo celular foram lidas e as favoritas do celular copiadas. */
+export const whatsappFigurinhasEstado = pgTable("whatsapp_figurinhas_estado", {
+  personId: uuid("person_id")
+    .primaryKey()
+    .references(() => people.id, { onDelete: "cascade" }),
+  enviadasLidasAte: timestamp("enviadas_lidas_ate", { withTimezone: true }),
+  celularCopiadoEm: timestamp("celular_copiado_em", { withTimezone: true }),
+  celularIgnoradas: text("celular_ignoradas").array().notNull().default(sql`'{}'::text[]`),
+});
 
 // ---------------------------------------------------------------- 0113: imagem própria no fundo das conversas
 

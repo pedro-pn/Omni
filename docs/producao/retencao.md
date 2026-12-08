@@ -64,6 +64,8 @@ As figurinhas que a pessoa cria ou guarda no Omni (`whatsapp_figurinhas`, até 1
 
 **Correção na 0113:** a 0108 recriou `app.aplicar_retencao` sem a regra das figurinhas; a 0113 a devolve (chave `figurinhas`, conferida em `retencao.test.ts`).
 
+**Recentes, favoritas do celular e pastas (0119):** a mesma tabela guarda também as 8 últimas figurinhas enviadas (a que sai da fila sem estar guardada some na hora, por gatilho) e as favoritas copiadas do celular. As pastas (`whatsapp_figurinha_pastas`, só o nome e a capa) e o estado da cópia do celular (`whatsapp_figurinhas_estado`) saem junto, 2 anos depois da desativação (chave `pastas_de_figurinhas`). Em "Baixar meus dados" entram as pastas e, em cada figurinha, quando foi guardada, quando foi usada, se veio do celular e a pasta.
+
 ## Imagens de fundo das conversas (0113)
 
 A imagem que a pessoa envia como plano de fundo das conversas (`whatsapp_fundo_imagens`, até 3 MB, só ela vê) fica enquanto algum fundo dela a usa: trocar o fundo ou aplicar outro em todos os chats apaga a imagem que ficou sem uso (gatilho `app.whatsapp_fundo_imagem_solta`). As que restarem saem 2 anos depois da desativação da pessoa (chave `imagens_de_fundo`). Em "Baixar meus dados" entram os fundos escolhidos e os dados de cada imagem (id, tipo, tamanho, data), sem a imagem.

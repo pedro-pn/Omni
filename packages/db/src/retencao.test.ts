@@ -82,6 +82,7 @@ describe.skipIf(!available)("retenção", () => {
     // A 0108 tinha perdido a regra das figurinhas (0095); a 0113 a devolve e inclui as imagens de fundo.
     expect(contagem).toHaveProperty("figurinhas");
     expect(contagem).toHaveProperty("imagens_de_fundo");
+    expect(contagem).toHaveProperty("pastas_de_figurinhas");
     expect(contagem).toHaveProperty("novidades_vistas");
     expect(await estado()).toEqual(antes);
 

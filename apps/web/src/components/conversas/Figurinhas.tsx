@@ -1,20 +1,40 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Plus, Sticker, X } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { Check, ChevronLeft, Clock, Folder, FolderPlus, ImageIcon, MoreVertical, Pencil, Plus, RefreshCw, Sticker, Trash2, X } from "lucide-react";
+import { useEffect, useRef, useState, type MouseEvent as EventoDoMouse } from "react";
 
-import { apagarFigurinha, enviarFigurinha, guardarFigurinha, minhasFigurinhas } from "../../lib/figurinhas-fns.ts";
+import {
+  apagarFigurinha,
+  apagarPastaDeFigurinhas,
+  atualizarFigurinhas,
+  capaDaPasta,
+  criarPastaDeFigurinhas,
+  enviarFigurinha,
+  guardarFigurinha,
+  minhasFigurinhas,
+  moverFigurinha,
+  renomearPastaDeFigurinhas,
+  type Atualizacao,
+  type Figurinhas,
+} from "../../lib/figurinhas-fns.ts";
 import { buscarGifs, enviarGif } from "../../lib/gifs-fns.ts";
 import { ouvirAtalho } from "../../lib/whatsapp-tela.ts";
 import { Carregando } from "../comum/Carregando.tsx";
+import { FaixaRolavel } from "../comum/FaixaRolavel.tsx";
 import { confirmar } from "../comum/Confirmacao.tsx";
 
 /**
- * Figurinhas na caixa de escrever, como no WhatsApp Web (30/11/2026): as minhas (criadas de uma
- * imagem ou guardadas de uma recebida), as recentes das minhas conversas e as favoritas do celular.
- * Tocar manda; "+" cria uma figurinha de uma imagem (512×512, no próprio navegador).
+ * Figurinhas na caixa de escrever (08/12/2026): em "Minhas", as Recentes (as 8 últimas que a pessoa
+ * mandou, pelo Omni ou pelo celular) e as Minhas (criadas, guardadas de uma recebida e as favoritas
+ * do celular, copiadas para o Omni ao abrir o painel); as pastas na faixa de cima, cada uma com a
+ * sua capa. Tocar manda; o ⋮ (ou o botão direito) guarda, move de pasta, escolhe a capa e apaga.
  */
 
 const erroDe = (e: unknown, padrao: string) => (e instanceof Error && e.message ? e.message : padrao);
+const CHAVE = ["whatsapp", "figurinhas"] as const;
+const urlDa = (id: string) => `/api/whatsapp/figurinha/minha/${id}`;
+
+/** Ao abrir o painel, traz do celular no máximo uma vez por minuto (o servidor também segura). */
+let ultimaAtualizacao = 0;
 
 /** Imagem → figurinha 512×512 (WebP onde o navegador gera; senão PNG), centralizada, sem cortar. */
 async function paraFigurinha(arquivo: File): Promise<string> {
@@ -47,14 +67,21 @@ async function paraFigurinha(arquivo: File): Promise<string> {
   }
 }
 
+type Item = { id: string; guardada: boolean; pastaId: string | null };
+type Menu = { item: Item; x: number; y: number; mover: boolean };
+
 export function BotaoFigurinhas({ chatId, comAtalho = false }: { chatId: string; /** Abre com Ctrl+Alt+S (a caixa da conversa). */ comAtalho?: boolean }) {
   const qc = useQueryClient();
   const [aberto, setAberto] = useState(false);
+  const [aba, setAba] = useState<"figurinhas" | "gifs">("figurinhas");
   useEffect(
     () =>
       comAtalho
         ? ouvirAtalho((a) => {
-            if (a === "figurinhas") setAberto((x) => !x);
+            if (a === "figurinhas") {
+              setAba("figurinhas");
+              setAberto((x) => !x);
+            }
             if (a === "gifs") {
               setAba("gifs");
               setAberto(true);
@@ -63,26 +90,15 @@ export function BotaoFigurinhas({ chatId, comAtalho = false }: { chatId: string;
         : undefined,
     [comAtalho],
   );
-  const [aba, setAba] = useState<"minhas" | "recentes" | "celular" | "gifs">("minhas");
-  // GIFs (GIPHY): a busca espera a pessoa parar de digitar.
-  const [termo, setTermo] = useState("");
-  const [termoBuscado, setTermoBuscado] = useState("");
-  useEffect(() => {
-    const t = setTimeout(() => setTermoBuscado(termo.trim()), 400);
-    return () => clearTimeout(t);
-  }, [termo]);
-  const gifs = useQuery({ queryKey: ["whatsapp", "gifs", termoBuscado], queryFn: () => buscarGifs({ data: { termo: termoBuscado } }), enabled: aberto && aba === "gifs", staleTime: 5 * 60_000 });
-  const gifsLigados = useQuery({ queryKey: ["whatsapp", "gifs", ""], queryFn: () => buscarGifs({ data: { termo: "" } }), enabled: aberto, staleTime: 5 * 60_000, retry: false });
   const caixa = useRef<HTMLDivElement>(null);
-  const arquivo = useRef<HTMLInputElement>(null);
-  const q = useQuery({ queryKey: ["whatsapp", "figurinhas"], queryFn: () => minhasFigurinhas(), enabled: aberto, staleTime: 60_000 });
-  // Favorita do celular que o WhatsApp não entrega mais (arquivo vencido): sai da grade.
-  const [semImagem, setSemImagem] = useState<ReadonlySet<string>>(new Set());
-  const doCelular = q.data?.celular.figurinhas.filter((f) => !semImagem.has(f.id)) ?? [];
   useEffect(() => {
     if (!aberto) return;
-    const fora = (e: PointerEvent) => !caixa.current?.contains(e.target as Node) && setAberto(false);
-    const esc = (e: KeyboardEvent) => e.key === "Escape" && setAberto(false);
+    // Fora do painel fecha; o diálogo de confirmação (apagar) fica por cima e não conta como fora.
+    const fora = (e: PointerEvent) => {
+      const alvo = e.target as Element;
+      if (!caixa.current?.contains(alvo) && !alvo.closest?.("dialog")) setAberto(false);
+    };
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && !document.querySelector("dialog[open]") && setAberto(false);
     document.addEventListener("pointerdown", fora);
     document.addEventListener("keydown", esc);
     return () => {
@@ -90,41 +106,12 @@ export function BotaoFigurinhas({ chatId, comAtalho = false }: { chatId: string;
       document.removeEventListener("keydown", esc);
     };
   }, [aberto]);
-  const enviarUmGif = useMutation({
-    mutationFn: (id: string) => enviarGif({ data: { chatId, id } }),
-    onSuccess: () => {
-      setAberto(false);
-      void qc.invalidateQueries({ queryKey: ["whatsapp", "mensagens", chatId] });
-      void qc.invalidateQueries({ queryKey: ["whatsapp", "conversas"] });
-    },
-  });
-  const enviar = useMutation({
-    mutationFn: (origem: { tipo: "minha" | "mensagem"; id: string } | { tipo: "celular"; id: string }) => enviarFigurinha({ data: { chatId, origem } }),
-    onSuccess: () => {
-      setAberto(false);
-      void qc.invalidateQueries({ queryKey: ["whatsapp", "mensagens", chatId] });
-      void qc.invalidateQueries({ queryKey: ["whatsapp", "conversas"] });
-    },
-  });
-  const criar = useMutation({
-    mutationFn: async (f: File) => guardarFigurinha({ data: { imagem: await paraFigurinha(f) } }),
-    onSuccess: () => {
-      setAba("minhas");
-      void qc.invalidateQueries({ queryKey: ["whatsapp", "figurinhas"] });
-    },
-  });
-  const apagar = useMutation({
-    mutationFn: (id: string) => apagarFigurinha({ data: { id } }),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: ["whatsapp", "figurinhas"] }),
-  });
-  const erro = enviar.isError
-    ? erroDe(enviar.error, "A figurinha não saiu.")
-    : criar.isError
-      ? erroDe(criar.error, "Não foi possível criar a figurinha.")
-      : enviarUmGif.isError
-        ? erroDe(enviarUmGif.error, "O GIF não saiu.")
-        : null;
-  const item = "relative flex aspect-square items-center justify-center rounded-md p-1 hover:bg-superficie-2 disabled:opacity-50";
+  const gifsLigados = useQuery({ queryKey: ["whatsapp", "gifs", ""], queryFn: () => buscarGifs({ data: { termo: "" } }), enabled: aberto, staleTime: 5 * 60_000, retry: false });
+  const aoEnviar = () => {
+    setAberto(false);
+    void qc.invalidateQueries({ queryKey: ["whatsapp", "mensagens", chatId] });
+    void qc.invalidateQueries({ queryKey: ["whatsapp", "conversas"] });
+  };
   return (
     <div ref={caixa} className="relative">
       <button
@@ -138,123 +125,485 @@ export function BotaoFigurinhas({ chatId, comAtalho = false }: { chatId: string;
         <Sticker size={18} aria-hidden />
       </button>
       {aberto && (
-        <div role="dialog" aria-label="Figurinhas" className="absolute bottom-12 left-0 z-30 w-[min(22rem,calc(100vw-2rem))] rounded-lg border border-linha bg-superficie shadow-xl">
-          <div role="tablist" aria-label="Figurinhas" className="flex gap-0.5 border-b border-linha p-1 text-sm">
-            {(
-              [
-                ["minhas", "Minhas"],
-                ["recentes", "Recentes"],
-                ["celular", "Do celular"],
-                ...(gifsLigados.data?.disponivel ? ([["gifs", "GIFs"]] as const) : []),
-              ] as const
-            ).map(([id, rotulo]) => (
-              <button key={id} type="button" role="tab" aria-selected={aba === id} onClick={() => setAba(id)} className={`flex-1 rounded py-1 font-medium ${aba === id ? "bg-superficie-2" : "text-muted"}`}>
-                {rotulo}
-              </button>
-            ))}
-          </div>
-          {erro && (
-            <p role="alert" className="px-2 pt-2 text-xs text-vermelho">
-              {erro}
-            </p>
-          )}
-          {aba === "gifs" ? (
-            <div className="p-1.5">
-              <input
-                autoFocus
-                type="search"
-                value={termo}
-                onChange={(e) => setTermo(e.target.value)}
-                placeholder="Pesquisar GIFs"
-                aria-label="Pesquisar GIFs"
-                className="mb-1.5 w-full rounded-md border border-linha bg-superficie-2 px-2 py-1.5 text-sm"
-              />
-              <div className="grid max-h-56 grid-cols-3 gap-1 overflow-y-auto">
-                {gifs.isPending ? (
-                  <Carregando className="col-span-3 py-4" />
-                ) : gifs.isError ? (
-                  <p className="col-span-3 p-2 text-sm text-vermelho">{erroDe(gifs.error, "Não foi possível buscar os GIFs.")}</p>
-                ) : gifs.data.gifs.length ? (
-                  gifs.data.gifs.map((g) => (
-                    <button key={g.id} type="button" disabled={enviarUmGif.isPending} onClick={() => enviarUmGif.mutate(g.id)} aria-label={`Mandar o GIF ${g.titulo}`} className="aspect-square overflow-hidden rounded-md bg-superficie-2 disabled:opacity-50">
-                      <img src={g.previa} alt="" loading="lazy" className="size-full object-cover" />
-                    </button>
-                  ))
-                ) : (
-                  <p className="col-span-3 p-2 text-sm text-muted">Nenhum GIF encontrado.</p>
-                )}
-              </div>
-              <p className="mt-1 text-[11px] text-muted">Busca pelo GIPHY: não escreva dados pessoais.</p>
-            </div>
-          ) : (
-          <div className="grid max-h-64 grid-cols-4 gap-1 overflow-y-auto p-1.5">
-            {q.isPending ? (
-              <Carregando className="col-span-4 py-4" />
-            ) : q.isError ? (
-              <p className="col-span-4 p-2 text-sm text-vermelho">{erroDe(q.error, "Não foi possível carregar as figurinhas.")}</p>
-            ) : aba === "minhas" ? (
-              <>
-                <button type="button" onClick={() => arquivo.current?.click()} disabled={criar.isPending} title="Criar figurinha de uma imagem" className={`${item} border border-dashed border-linha text-muted`}>
-                  {criar.isPending ? <Carregando tamanho="sm" /> : <Plus size={24} aria-label="Criar figurinha" />}
+        <div role="dialog" aria-label="Figurinhas" className="absolute bottom-12 left-0 z-30 w-[min(24rem,calc(100vw-2rem))] rounded-lg border border-linha bg-superficie shadow-xl">
+          {gifsLigados.data?.disponivel && (
+            <div role="tablist" aria-label="Figurinhas e GIFs" className="flex gap-0.5 border-b border-linha p-1 text-sm">
+              {(
+                [
+                  ["figurinhas", "Figurinhas"],
+                  ["gifs", "GIFs"],
+                ] as const
+              ).map(([id, rotulo]) => (
+                <button key={id} type="button" role="tab" aria-selected={aba === id} onClick={() => setAba(id)} className={`flex-1 rounded py-1 font-medium ${aba === id ? "bg-superficie-2" : "text-muted"}`}>
+                  {rotulo}
                 </button>
-                {q.data.minhas.map((f) => (
-                  <div key={f.id} className="group relative">
-                    <button type="button" disabled={enviar.isPending} onClick={() => enviar.mutate({ tipo: "minha", id: f.id })} className={`${item} w-full`} aria-label="Mandar esta figurinha">
-                      <img src={`/api/whatsapp/figurinha/minha/${f.id}`} alt="" loading="lazy" className="max-h-full max-w-full object-contain" />
-                    </button>
+              ))}
+            </div>
+          )}
+          {aba === "gifs" && gifsLigados.data?.disponivel ? <PainelDeGifs chatId={chatId} aoEnviar={aoEnviar} /> : <PainelDeFigurinhas chatId={chatId} aoEnviar={aoEnviar} />}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function PainelDeGifs({ chatId, aoEnviar }: { chatId: string; aoEnviar: () => void }) {
+  // GIFs (GIPHY): a busca espera a pessoa parar de digitar.
+  const [termo, setTermo] = useState("");
+  const [termoBuscado, setTermoBuscado] = useState("");
+  useEffect(() => {
+    const t = setTimeout(() => setTermoBuscado(termo.trim()), 400);
+    return () => clearTimeout(t);
+  }, [termo]);
+  const gifs = useQuery({ queryKey: ["whatsapp", "gifs", termoBuscado], queryFn: () => buscarGifs({ data: { termo: termoBuscado } }), staleTime: 5 * 60_000 });
+  const enviar = useMutation({ mutationFn: (id: string) => enviarGif({ data: { chatId, id } }), onSuccess: aoEnviar });
+  return (
+    <div className="p-1.5">
+      {enviar.isError && (
+        <p role="alert" className="px-1 pb-1.5 text-xs text-vermelho">
+          {erroDe(enviar.error, "O GIF não saiu.")}
+        </p>
+      )}
+      <input
+        autoFocus
+        type="search"
+        value={termo}
+        onChange={(e) => setTermo(e.target.value)}
+        placeholder="Pesquisar GIFs"
+        aria-label="Pesquisar GIFs"
+        className="mb-1.5 w-full rounded-md border border-linha bg-superficie-2 px-2 py-1.5 text-sm"
+      />
+      <div className="grid max-h-56 grid-cols-3 gap-1 overflow-y-auto">
+        {gifs.isPending ? (
+          <Carregando className="col-span-3 py-4" />
+        ) : gifs.isError ? (
+          <p className="col-span-3 p-2 text-sm text-vermelho">{erroDe(gifs.error, "Não foi possível buscar os GIFs.")}</p>
+        ) : gifs.data.gifs.length ? (
+          gifs.data.gifs.map((g) => (
+            <button key={g.id} type="button" disabled={enviar.isPending} onClick={() => enviar.mutate(g.id)} aria-label={`Mandar o GIF ${g.titulo}`} className="aspect-square overflow-hidden rounded-md bg-superficie-2 disabled:opacity-50">
+              <img src={g.previa} alt="" loading="lazy" className="size-full object-cover" />
+            </button>
+          ))
+        ) : (
+          <p className="col-span-3 p-2 text-sm text-muted">Nenhum GIF encontrado.</p>
+        )}
+      </div>
+      <p className="mt-1 text-[11px] text-muted">Busca pelo GIPHY: não escreva dados pessoais.</p>
+    </div>
+  );
+}
+
+function PainelDeFigurinhas({ chatId, aoEnviar }: { chatId: string; aoEnviar: () => void }) {
+  const qc = useQueryClient();
+  const q = useQuery({ queryKey: CHAVE, queryFn: () => minhasFigurinhas(), staleTime: 30_000 });
+  const recarregar = () => void qc.invalidateQueries({ queryKey: CHAVE });
+  /** "minhas" (Recentes e todas) ou o id da pasta aberta. */
+  const [vista, setVista] = useState<string>("minhas");
+  const pasta = q.data?.pastas.find((p) => p.id === vista) ?? null;
+  // A pasta aberta foi apagada (aqui ou noutra aba): volta para Minhas.
+  useEffect(() => {
+    if (vista !== "minhas" && q.data && !pasta) setVista("minhas");
+  }, [vista, q.data, pasta]);
+  const [nomeando, setNomeando] = useState<{ pastaId: string | null; nome: string; moverId?: string } | null>(null);
+  const [escolhendoCapa, setEscolhendoCapa] = useState(false);
+  const [menu, setMenu] = useState<Menu | null>(null);
+  const arquivo = useRef<HTMLInputElement>(null);
+
+  // Do celular: as enviadas de lá (Recentes) e as favoritas (Minhas), sem segurar o painel.
+  const atualizar = useMutation({
+    mutationFn: async (forcar: boolean): Promise<Atualizacao> => {
+      let r = await atualizarFigurinhas({ data: { forcar } });
+      let novas = r.novas;
+      // Faltou tempo para copiar todas: segue enquanto estiver andando (até 5 rodadas).
+      for (let i = 0; r.celular === "parcial" && r.novas && i < 5; i++) {
+        recarregar();
+        r = await atualizarFigurinhas({ data: { forcar: false } });
+        novas += r.novas;
+      }
+      return { ...r, novas };
+    },
+    onSuccess: (r) => r.novas > 0 && recarregar(),
+  });
+  const { mutate: atualizarDoCelular } = atualizar;
+  useEffect(() => {
+    if (Date.now() - ultimaAtualizacao < 60_000) return;
+    ultimaAtualizacao = Date.now();
+    atualizarDoCelular(false);
+  }, [atualizarDoCelular]);
+
+  const enviar = useMutation({ mutationFn: (id: string) => enviarFigurinha({ data: { chatId, id } }), onSuccess: () => (recarregar(), aoEnviar()) });
+  const criar = useMutation({
+    mutationFn: async (f: File) => guardarFigurinha({ data: { imagem: await paraFigurinha(f), pastaId: pasta?.id ?? null } }),
+    onSuccess: recarregar,
+  });
+  const mexer = useMutation({ mutationFn: async (f: () => Promise<unknown>) => f(), onSuccess: recarregar });
+  const nomear = useMutation({
+    mutationFn: async (n: { pastaId: string | null; nome: string; moverId?: string }) => {
+      if (n.pastaId) {
+        await renomearPastaDeFigurinhas({ data: { id: n.pastaId, nome: n.nome } });
+        return n.pastaId;
+      }
+      const { id } = await criarPastaDeFigurinhas({ data: { nome: n.nome } });
+      if (n.moverId) await moverFigurinha({ data: { id: n.moverId, pastaId: id } });
+      return id;
+    },
+    onSuccess: async (id) => {
+      // Abre a pasta só com ela já na lista (senão a tela volta para Minhas).
+      await qc.invalidateQueries({ queryKey: CHAVE });
+      setNomeando(null);
+      setVista(id);
+    },
+  });
+
+  const erro = [
+    [enviar, "A figurinha não saiu."],
+    [criar, "Não foi possível criar a figurinha."],
+    [mexer, "Não foi possível mudar a figurinha."],
+    [nomear, "Não foi possível salvar a pasta."],
+  ].flatMap(([m, padrao]) => {
+    const x = m as { isError: boolean; error: unknown };
+    return x.isError ? [erroDe(x.error, padrao as string)] : [];
+  })[0];
+
+  const tocar = (item: Item) => {
+    if (escolhendoCapa && pasta) {
+      setEscolhendoCapa(false);
+      mexer.mutate(() => capaDaPasta({ data: { pastaId: pasta.id, figurinhaId: item.id } }));
+      return;
+    }
+    if (!enviar.isPending) enviar.mutate(item.id);
+  };
+  const abrirMenu = (item: Item, e: EventoDoMouse) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setMenu({ item, x: Math.min(e.clientX, window.innerWidth - 232), y: Math.min(e.clientY, window.innerHeight - 280), mover: false });
+  };
+
+  const salvarNome = () => {
+    if (nomeando && nomeando.nome.trim() && !nomear.isPending) nomear.mutate({ ...nomeando, nome: nomeando.nome.trim() });
+  };
+
+  const d = q.data;
+  const minhas = d?.minhas ?? [];
+  const daVista = pasta ? minhas.filter((m) => m.pastaId === pasta.id) : minhas;
+  const grade = "grid grid-cols-4 gap-1";
+  return (
+    <div className="relative">
+      {/* Faixa das pastas: Minhas e uma por pasta, com a capa. */}
+      <div className="flex items-center gap-1 border-b border-linha pr-1">
+        <FaixaRolavel role="tablist" rotulo="Pastas de figurinhas" ativa={vista} className="min-w-0 flex-1" classeFaixa="gap-1 px-1.5 py-1.5">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={vista === "minhas"}
+            onClick={() => (setVista("minhas"), setEscolhendoCapa(false))}
+            className={`flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1 text-xs ${vista === "minhas" ? "bg-floresta text-white" : "bg-superficie-2 text-muted hover:text-ink"}`}
+          >
+            <Sticker size={14} aria-hidden /> Minhas
+          </button>
+          {d?.pastas.map((p) => (
+            <button
+              key={p.id}
+              type="button"
+              role="tab"
+              aria-selected={vista === p.id}
+              title={p.nome}
+              onClick={() => (setVista(p.id), setEscolhendoCapa(false))}
+              className={`flex shrink-0 items-center gap-1 rounded-full py-0.5 pl-0.5 pr-2.5 text-xs ${vista === p.id ? "bg-floresta text-white" : "bg-superficie-2 text-muted hover:text-ink"}`}
+            >
+              <span className="flex size-6 items-center justify-center overflow-hidden rounded-full bg-superficie">
+                {p.capaId ? <img src={urlDa(p.capaId)} alt="" className="size-full object-contain" /> : <Folder size={13} className="text-muted" aria-hidden />}
+              </span>
+              <span className="max-w-[7rem] truncate">{p.nome}</span>
+            </button>
+          ))}
+        </FaixaRolavel>
+        <button type="button" onClick={() => setNomeando({ pastaId: null, nome: "" })} aria-label="Nova pasta" title="Nova pasta" className="flex size-7 shrink-0 items-center justify-center rounded-md text-muted hover:bg-superficie-2 hover:text-ink">
+          <FolderPlus size={16} aria-hidden />
+        </button>
+      </div>
+
+      {nomeando && (
+        // Sem <form>: o painel fica dentro do formulário da caixa de escrever.
+        <div className="flex items-center gap-1 border-b border-linha p-1.5">
+          <input
+            autoFocus
+            value={nomeando.nome}
+            onChange={(e) => setNomeando({ ...nomeando, nome: e.target.value })}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                salvarNome();
+              }
+              if (e.key === "Escape") {
+                // Esc cancela o nome, sem fechar o painel.
+                e.stopPropagation();
+                setNomeando(null);
+              }
+            }}
+            maxLength={40}
+            placeholder={nomeando.pastaId ? "Novo nome da pasta" : "Nome da nova pasta"}
+            aria-label={nomeando.pastaId ? "Novo nome da pasta" : "Nome da nova pasta"}
+            className="min-w-0 flex-1 rounded-md border border-linha bg-superficie-2 px-2 py-1 text-sm"
+          />
+          <button type="button" onClick={salvarNome} disabled={!nomeando.nome.trim() || nomear.isPending} className="flex items-center gap-1 rounded-md bg-floresta px-2 py-1 text-xs font-medium text-white disabled:opacity-50">
+            <Check size={14} aria-hidden /> {nomeando.pastaId ? "Salvar" : "Criar"}
+          </button>
+          <button type="button" onClick={() => setNomeando(null)} aria-label="Cancelar" className="rounded-md p-1 text-muted hover:bg-superficie-2">
+            <X size={14} aria-hidden />
+          </button>
+        </div>
+      )}
+
+      {pasta && !nomeando && (
+        <div className="flex items-center gap-1 border-b border-linha px-1.5 py-1 text-xs">
+          <button type="button" onClick={() => setVista("minhas")} aria-label="Voltar para Minhas" className="rounded p-0.5 text-muted hover:bg-superficie-2">
+            <ChevronLeft size={14} aria-hidden />
+          </button>
+          <span className="min-w-0 flex-1 truncate font-medium">
+            {pasta.nome} <span className="font-normal text-muted">· {pasta.total}</span>
+          </span>
+          <button
+            type="button"
+            onClick={() => setEscolhendoCapa((x) => !x)}
+            disabled={!pasta.total}
+            aria-pressed={escolhendoCapa}
+            title="Escolher a figurinha da capa"
+            className={`flex items-center gap-1 rounded px-1.5 py-0.5 disabled:opacity-40 ${escolhendoCapa ? "bg-floresta text-white" : "text-muted hover:bg-superficie-2 hover:text-ink"}`}
+          >
+            <ImageIcon size={13} aria-hidden /> Capa
+          </button>
+          <button type="button" onClick={() => setNomeando({ pastaId: pasta.id, nome: pasta.nome })} aria-label="Renomear pasta" title="Renomear pasta" className="rounded p-1 text-muted hover:bg-superficie-2 hover:text-ink">
+            <Pencil size={13} aria-hidden />
+          </button>
+          <button
+            type="button"
+            onClick={async () =>
+              (await confirmar(`Apagar a pasta "${pasta.nome}"?`, { detalhe: "As figurinhas dela continuam nas suas, sem pasta.", confirmar: "Apagar pasta", perigo: true })) &&
+              mexer.mutate(() => apagarPastaDeFigurinhas({ data: { id: pasta.id } }))
+            }
+            aria-label="Apagar pasta"
+            title="Apagar pasta"
+            className="rounded p-1 text-muted hover:bg-superficie-2 hover:text-vermelho"
+          >
+            <Trash2 size={13} aria-hidden />
+          </button>
+        </div>
+      )}
+      {escolhendoCapa && <p className="bg-superficie-2 px-2 py-1 text-xs">Toque na figurinha que vai na capa da pasta.</p>}
+
+      {erro && (
+        <p role="alert" className="px-2 pt-2 text-xs text-vermelho">
+          {erro}
+        </p>
+      )}
+
+      <div className="max-h-72 overflow-y-auto p-1.5" onScroll={() => menu && setMenu(null)}>
+        {q.isPending ? (
+          <Carregando className="py-4" />
+        ) : q.isError ? (
+          <p className="p-2 text-sm text-vermelho">{erroDe(q.error, "Não foi possível carregar as figurinhas.")}</p>
+        ) : (
+          <>
+            {!pasta && d!.recentes.length > 0 && (
+              <section aria-label="Recentes" className="mb-2">
+                <h3 className="mb-1 flex items-center gap-1 px-0.5 text-xs font-medium text-muted">
+                  <Clock size={12} aria-hidden /> Recentes
+                </h3>
+                <div className={grade}>
+                  {d!.recentes.map((r) => {
+                    const item = { id: r.id, guardada: r.guardada, pastaId: minhas.find((m) => m.id === r.id)?.pastaId ?? null };
+                    return <ItemDaGrade key={r.id} item={item} ocupado={enviar.isPending} onTocar={tocar} onMenu={abrirMenu} />;
+                  })}
+                </div>
+              </section>
+            )}
+            <section aria-label={pasta ? pasta.nome : "Todas"}>
+              {!pasta && (
+                <h3 className="mb-1 flex items-center gap-1 px-0.5 text-xs font-medium text-muted">
+                  <Sticker size={12} aria-hidden /> Todas
+                  {atualizar.isPending ? (
+                    <span className="ml-auto flex items-center gap-1 font-normal">
+                      <Carregando tamanho="sm" rotulo="Buscando no celular" /> Buscando no celular…
+                    </span>
+                  ) : (
                     <button
                       type="button"
-                      onClick={async () => (await confirmar("Apagar esta figurinha das suas?", { confirmar: "Apagar", perigo: true })) && apagar.mutate(f.id)}
-                      aria-label="Apagar esta figurinha"
-                      className="absolute right-0 top-0 hidden rounded-full bg-superficie p-0.5 shadow group-hover:block"
+                      onClick={() => atualizar.mutate(true)}
+                      title="Buscar de novo as favoritas do celular"
+                      aria-label="Buscar de novo as favoritas do celular"
+                      className="ml-auto rounded p-0.5 hover:bg-superficie-2 hover:text-ink"
                     >
-                      <X size={12} />
+                      <RefreshCw size={12} aria-hidden />
                     </button>
-                  </div>
-                ))}
-                {!q.data.minhas.length && <p className="col-span-3 self-center px-1 text-xs text-muted">Crie de uma imagem (+) ou guarde uma figurinha recebida pelo menu dela.</p>}
-              </>
-            ) : aba === "recentes" ? (
-              q.data.recentes.length ? (
-                q.data.recentes.map((f) => (
-                  <button key={f.mensagemId} type="button" disabled={enviar.isPending} onClick={() => enviar.mutate({ tipo: "mensagem", id: f.mensagemId })} className={item} aria-label="Mandar esta figurinha">
-                    <img src={`/api/whatsapp/midia/${f.mensagemId}`} alt="" loading="lazy" className="max-h-full max-w-full object-contain" />
-                  </button>
-                ))
-              ) : (
-                <p className="col-span-4 p-2 text-sm text-muted">Nenhuma figurinha nas suas conversas ainda.</p>
-              )
-            ) : !q.data.celular.disponivel ? (
-              <p className="col-span-4 p-2 text-sm text-muted">Não foi possível ler as figurinhas do celular agora (o WhatsApp precisa estar conectado).</p>
-            ) : doCelular.length ? (
-              doCelular.map((f) => (
-                <button key={f.id} type="button" disabled={enviar.isPending} onClick={() => enviar.mutate({ tipo: "celular", id: f.id })} className={item} aria-label="Mandar esta figurinha">
-                  <img
-                    src={`/api/whatsapp/figurinha/celular/${encodeURIComponent(f.id)}`}
-                    alt=""
-                    loading="lazy"
-                    onError={() => setSemImagem((s) => new Set(s).add(f.id))}
-                    className="max-h-full max-w-full object-contain"
-                  />
+                  )}
+                </h3>
+              )}
+              <div className={grade}>
+                <button
+                  type="button"
+                  onClick={() => arquivo.current?.click()}
+                  disabled={criar.isPending}
+                  title={pasta ? "Criar figurinha nesta pasta" : "Criar figurinha de uma imagem"}
+                  className="flex aspect-square items-center justify-center rounded-md border border-dashed border-linha text-muted hover:bg-superficie-2 disabled:opacity-50"
+                >
+                  {criar.isPending ? <Carregando tamanho="sm" /> : <Plus size={24} aria-label="Criar figurinha" />}
                 </button>
-              ))
-            ) : (
-              <p className="col-span-4 p-2 text-sm text-muted">Nenhuma figurinha favorita no celular.</p>
-            )}
-          </div>
+                {daVista.map((m) => (
+                  <ItemDaGrade key={m.id} item={{ id: m.id, guardada: true, pastaId: m.pastaId }} ocupado={enviar.isPending} capa={pasta?.capaId === m.id} onTocar={tocar} onMenu={abrirMenu} />
+                ))}
+              </div>
+              {!daVista.length && (
+                <p className="px-1 pt-2 text-xs text-muted">
+                  {pasta
+                    ? "Pasta vazia. Crie uma figurinha aqui (+) ou mova outras pelo menu de cada uma (⋮)."
+                    : "Crie de uma imagem (+) ou guarde uma figurinha recebida pelo menu dela. As favoritas do celular aparecem aqui."}
+                </p>
+              )}
+              {!pasta && atualizar.data?.celular === "indisponivel" && <p className="px-1 pt-2 text-[11px] text-muted">Não foi possível ler todas as favoritas do celular agora. Tente de novo mais tarde.</p>}
+            </section>
+          </>
+        )}
+      </div>
+
+      {menu && d && (
+        <MenuDaFigurinha
+          menu={menu}
+          pastas={d.pastas}
+          pastaAberta={pasta?.id ?? null}
+          onFechar={() => setMenu(null)}
+          onMover={(mover) => setMenu({ ...menu, mover })}
+          onAcao={(f) => (setMenu(null), mexer.mutate(f))}
+          onNovaPasta={() => (setMenu(null), setNomeando({ pastaId: null, nome: "", moverId: menu.item.id }))}
+        />
+      )}
+
+      <input
+        ref={arquivo}
+        type="file"
+        accept="image/png,image/jpeg,image/webp"
+        hidden
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          if (f) criar.mutate(f);
+          e.target.value = "";
+        }}
+      />
+    </div>
+  );
+}
+
+function ItemDaGrade({ item, ocupado, capa = false, onTocar, onMenu }: { item: Item; ocupado: boolean; capa?: boolean; onTocar: (i: Item) => void; onMenu: (i: Item, e: EventoDoMouse) => void }) {
+  return (
+    <div className="group relative" onContextMenu={(e) => onMenu(item, e)}>
+      <button
+        type="button"
+        disabled={ocupado}
+        onClick={() => onTocar(item)}
+        className={`flex aspect-square w-full items-center justify-center rounded-md p-1 hover:bg-superficie-2 disabled:opacity-50 ${capa ? "ring-2 ring-floresta" : ""}`}
+        aria-label="Mandar esta figurinha"
+      >
+        <img src={urlDa(item.id)} alt="" loading="lazy" className="max-h-full max-w-full object-contain" />
+      </button>
+      <button
+        type="button"
+        onClick={(e) => onMenu(item, e)}
+        aria-label="Mais ações da figurinha"
+        title="Mais ações"
+        className="absolute right-0 top-0 hidden rounded-full bg-superficie p-0.5 shadow group-hover:flex group-focus-within:flex pointer-coarse:flex"
+      >
+        <MoreVertical size={12} aria-hidden />
+      </button>
+    </div>
+  );
+}
+
+function MenuDaFigurinha({
+  menu,
+  pastas,
+  pastaAberta,
+  onFechar,
+  onMover,
+  onAcao,
+  onNovaPasta,
+}: {
+  menu: Menu;
+  pastas: Figurinhas["pastas"];
+  pastaAberta: string | null;
+  onFechar: () => void;
+  onMover: (mover: boolean) => void;
+  onAcao: (f: () => Promise<unknown>) => void;
+  onNovaPasta: () => void;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const fora = (e: PointerEvent) => !ref.current?.contains(e.target as Node) && onFechar();
+    const tecla = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.stopPropagation();
+      onFechar();
+    };
+    document.addEventListener("pointerdown", fora);
+    document.addEventListener("keydown", tecla, true);
+    return () => {
+      document.removeEventListener("pointerdown", fora);
+      document.removeEventListener("keydown", tecla, true);
+    };
+  }, [onFechar]);
+  const { item } = menu;
+  const opcao = "flex w-full items-center gap-2 px-3 py-1.5 text-left hover:bg-superficie-2";
+  return (
+    <div ref={ref} role="menu" aria-label="Ações da figurinha" className="fixed z-50 max-h-72 w-56 overflow-y-auto rounded-md border border-linha bg-superficie py-1 text-sm shadow-xl" style={{ left: menu.x, top: menu.y }}>
+      {menu.mover ? (
+        <>
+          <button type="button" role="menuitem" onClick={() => onMover(false)} className={`${opcao} text-muted`}>
+            <ChevronLeft size={14} aria-hidden /> Mover para…
+          </button>
+          {pastas.map((p) => (
+            <button key={p.id} type="button" role="menuitem" disabled={item.pastaId === p.id} onClick={() => onAcao(() => moverFigurinha({ data: { id: item.id, pastaId: p.id } }))} className={`${opcao} disabled:opacity-50`}>
+              <Folder size={14} aria-hidden /> <span className="truncate">{p.nome}</span>
+              {item.pastaId === p.id && <Check size={14} className="ml-auto" aria-label="(está aqui)" />}
+            </button>
+          ))}
+          {item.pastaId && (
+            <button type="button" role="menuitem" onClick={() => onAcao(() => moverFigurinha({ data: { id: item.id, pastaId: null } }))} className={opcao}>
+              <X size={14} aria-hidden /> Tirar da pasta
+            </button>
           )}
-          <input
-            ref={arquivo}
-            type="file"
-            accept="image/png,image/jpeg,image/webp"
-            hidden
-            onChange={(e) => {
-              const f = e.target.files?.[0];
-              if (f) criar.mutate(f);
-              e.target.value = "";
-            }}
-          />
-        </div>
+          <button type="button" role="menuitem" onClick={onNovaPasta} className={opcao}>
+            <FolderPlus size={14} aria-hidden /> Nova pasta…
+          </button>
+        </>
+      ) : (
+        <>
+          {!item.guardada && (
+            <button type="button" role="menuitem" onClick={() => onAcao(() => moverFigurinha({ data: { id: item.id, pastaId: null } }))} className={opcao}>
+              <Plus size={14} aria-hidden /> Guardar nas minhas
+            </button>
+          )}
+          <button type="button" role="menuitem" onClick={() => onMover(true)} className={opcao}>
+            <Folder size={14} aria-hidden /> Mover para pasta…
+          </button>
+          {pastaAberta && item.pastaId === pastaAberta && (
+            <button type="button" role="menuitem" onClick={() => onAcao(() => capaDaPasta({ data: { pastaId: pastaAberta, figurinhaId: item.id } }))} className={opcao}>
+              <ImageIcon size={14} aria-hidden /> Usar como capa da pasta
+            </button>
+          )}
+          {item.guardada && (
+            <button
+              type="button"
+              role="menuitem"
+              onClick={async () => {
+                onFechar();
+                if (await confirmar("Apagar esta figurinha das suas?", { detalhe: "Se veio das favoritas do celular, ela não volta para o Omni.", confirmar: "Apagar", perigo: true }))
+                  onAcao(() => apagarFigurinha({ data: { id: item.id } }));
+              }}
+              className={`${opcao} text-vermelho`}
+            >
+              <Trash2 size={14} aria-hidden /> Apagar das minhas
+            </button>
+          )}
+        </>
       )}
     </div>
   );
