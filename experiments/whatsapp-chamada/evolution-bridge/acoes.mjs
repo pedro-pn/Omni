@@ -48,15 +48,25 @@ const ESTADO_NA_CONVERSA = { digitando: 'composing', gravando: 'recording', paus
 const MAX_RECIBOS = 20_000;
 const semAparelho = (j) => String(j ?? '').replace(/:\d+@/, '@');
 
-// Os destinatários de um status (o meu e a revogação dele): os contatos da lista, de 10 em 10, como a
-// Evolution, e o meu número no primeiro lote, como faz o celular — o Baileys manda a chave do status
-// aos aparelhos de quem está na lista (menos este); sem o meu número, o celular e o WhatsApp Web do
-// dono recebiam o status sem a chave, pediam reenvio e não o mostravam (07/12/2026).
+// Os destinatários de um status (o meu e a revogação dele): os contatos da lista, de 250 em 250, e o
+// meu número no primeiro lote, como faz o celular — o Baileys manda a chave do status aos aparelhos de
+// quem está na lista (menos este); sem o meu número, o celular e o WhatsApp Web do dono recebiam o
+// status sem a chave, pediam reenvio e não o mostravam (07/12/2026).
+//
+// Lotes de 250 (09/12/2026; antes de 10, como a Evolution): cada lote é um envio à parte, e o Baileys
+// cifra o status de novo em cada envio, avançando um passo da chave do status. Com uma agenda de 3 mil
+// contatos eram 317 passos por status: o Baileys de quem recebe (o Omni dos colegas) decifra com o
+// estado mais antigo que guardou e, passados 2000 passos, recusava ("Over 2000 messages into the
+// future"); e o envio inteiro levava mais que os 180 s que o Omni espera. 250 é o porte de um grupo
+// grande (o primeiro envio a um grupo de 1024 já leva a chave a todos os aparelhos num envio só).
+export const POR_LOTE_STATUS = 250;
+// Os lotes depois do primeiro saem em segundo plano, dois por vez.
+const LOTES_SIMULTANEOS = 2;
 function lotesDoStatus(lista, euComAparelho) {
   const eu = semAparelho(euComAparelho);
   const contatos = Array.isArray(lista) ? [...new Set(lista.filter((j) => typeof j === 'string' && PESSOA.test(j) && j !== eu))].slice(0, 5000) : [];
   const lotes = [];
-  for (let i = 0; i < contatos.length; i += 10) lotes.push(contatos.slice(i, i + 10));
+  for (let i = 0; i < contatos.length; i += POR_LOTE_STATUS) lotes.push(contatos.slice(i, i + POR_LOTE_STATUS));
   if (PESSOA.test(eu)) {
     if (lotes.length) lotes[0] = [eu, ...lotes[0]];
     else lotes.push([eu]);
@@ -174,6 +184,7 @@ export class PonteDeAcoes {
     this.tiquesEmitidos = new Map(); // "<id>:<status>" -> true (os que a ponte emitiu; o ouvinte não repete)
     this.tiqueDoGrupoEmitido = new Map(); // id -> maior status já emitido pelo total do grupo
     this.participantes = new Map(); // jid do grupo -> { n (sem eu), em }
+    this.statusSaindo = new Map(); // "<telefone>:<id>" -> { parar, fim } (lotes de um status ou revogação em segundo plano)
     // Ligações do histórico do pareamento, por telefone (sobrevivem a uma reconexão até o worker ler).
     this.ligacoesDoHistorico = new Map(); // telefone -> Map<callId, ligação>
     this.baileys = baileys ? async () => baileys : baileysDaImagem;
@@ -495,6 +506,45 @@ export class PonteDeAcoes {
     return dados;
   }
 
+  /**
+   * Os outros lotes de um status (ou da revogação dele) em segundo plano, dois por vez: a resposta sai
+   * depois do primeiro lote (o meu número e os primeiros contatos), e o Omni registra o status na hora.
+   * Um lote que falha não para os outros. `parar` (apagar um status que ainda está saindo) deixa de
+   * mandar os lotes que faltam. Só a contagem vai para o log, nunca os números.
+   */
+  emSegundoPlano(chave, rotulo, lotes, enviar) {
+    const estado = { parar: false, fim: null };
+    estado.fim = (async () => {
+      const inicio = Date.now();
+      let proximo = 0;
+      let falhas = 0;
+      const trabalhar = async () => {
+        while (!estado.parar && proximo < lotes.length) {
+          const lote = lotes[proximo++];
+          try {
+            await enviar(lote);
+          } catch {
+            falhas += 1;
+          }
+        }
+      };
+      await Promise.all(Array.from({ length: Math.min(LOTES_SIMULTANEOS, lotes.length) }, trabalhar));
+      if (lotes.length) {
+        console.log(`[omni-acoes] ${rotulo}: ${proximo + 1}/${lotes.length + 1} lotes, ${falhas} com falha, ${Math.round((Date.now() - inicio) / 1000)} s${estado.parar ? ', interrompido' : ''}`);
+      }
+    })();
+    this.statusSaindo.set(chave, estado);
+    void estado.fim.finally(() => {
+      if (this.statusSaindo.get(chave) === estado) this.statusSaindo.delete(chave);
+    });
+    return estado.fim;
+  }
+
+  /** Espera os lotes em segundo plano (testes). */
+  async aguardarSegundoPlano() {
+    await Promise.all([...this.statusSaindo.values()].map((e) => e.fim));
+  }
+
   async executar(corpo) {
     const l = this.linha(corpo?.telefone);
     const jid = String(corpo?.jid ?? '');
@@ -724,7 +774,8 @@ export class PonteDeAcoes {
       }
       case 'status': {
         // Postar no meu status, só para os contatos da lista (a agenda: "Meus contatos"), em lotes
-        // de 10 com o mesmo id, como a Evolution; a mídia sobe uma vez (os outros lotes reusam).
+        // de 250 com o mesmo id; a mídia sobe uma vez (os outros lotes reusam). Responde depois do
+        // primeiro lote; os outros saem em segundo plano (emSegundoPlano).
         const { contatos, lotes } = lotesDoStatus(corpo.contatos, l.sock.authState?.creds?.me?.id ?? '');
         if (!contatos.length) throw Object.assign(new Error('sem_contatos'), { status: 400 });
         const texto = typeof corpo.texto === 'string' ? corpo.texto.trim().slice(0, 700) : '';
@@ -744,22 +795,32 @@ export class PonteDeAcoes {
         const primeira = await l.sock.sendMessage('status@broadcast', conteudo, { ...opcoes, statusJidList: lotes[0] });
         const id = primeira?.key?.id;
         if (!id) throw Object.assign(new Error('falhou'), { status: 502 });
-        await Promise.allSettled(lotes.slice(1).map((lote) => l.sock.relayMessage('status@broadcast', primeira.message, { messageId: id, statusJidList: lote })));
+        const tel = digitos(String(l.sock.authState?.creds?.me?.id ?? '').split(':')[0].split('@')[0]);
+        this.emSegundoPlano(`${tel}:${id}`, `status ${id.slice(0, 6)}`, lotes.slice(1), (lote) =>
+          l.sock.relayMessage('status@broadcast', primeira.message, { messageId: id, statusJidList: lote }),
+        );
         return { id, contatos: contatos.length };
       }
       case 'apagar-status': {
         // Apagar o meu status (07/12/2026), como no celular: a revogação vai aos mesmos destinatários do
         // status (a agenda e os meus outros aparelhos), nos mesmos lotes; os outros lotes reusam a
-        // revogação do primeiro, com o edit="7" que o Baileys põe no sendMessage.
+        // revogação do primeiro, com o edit="7" que o Baileys põe no sendMessage, em segundo plano.
         const id = String(corpo.id ?? '');
         if (!ID.test(id)) throw Object.assign(new Error('dados_invalidos'), { status: 400 });
         const { lotes } = lotesDoStatus(corpo.contatos, l.sock.authState?.creds?.me?.id ?? '');
         if (!lotes.length) throw Object.assign(new Error('sem_contatos'), { status: 400 });
+        // O status ainda saindo: os lotes que faltam não saem mais (o que está no meio termina antes).
+        const tel = digitos(String(l.sock.authState?.creds?.me?.id ?? '').split(':')[0].split('@')[0]);
+        const saindo = this.statusSaindo.get(`${tel}:${id}`);
+        if (saindo) {
+          saindo.parar = true;
+          await saindo.fim;
+        }
         const revogacao = await l.sock.sendMessage('status@broadcast', { delete: { remoteJid: 'status@broadcast', fromMe: true, id } }, { statusJidList: lotes[0] });
         const rid = revogacao?.key?.id;
         if (!rid) throw Object.assign(new Error('falhou'), { status: 502 });
-        await Promise.allSettled(
-          lotes.slice(1).map((lote) => l.sock.relayMessage('status@broadcast', revogacao.message, { messageId: rid, statusJidList: lote, additionalAttributes: { edit: '7' } })),
+        this.emSegundoPlano(`${tel}:${rid}`, `revogação ${id.slice(0, 6)}`, lotes.slice(1), (lote) =>
+          l.sock.relayMessage('status@broadcast', revogacao.message, { messageId: rid, statusJidList: lote, additionalAttributes: { edit: '7' } }),
         );
         return { ok: true };
       }
