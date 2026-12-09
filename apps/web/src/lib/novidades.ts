@@ -5,6 +5,10 @@ import type { Modulo } from "@omni/core";
  * ao abrir o Omni uma vez por conta, não por aparelho (0115, `novidades_vistas`), e só até `ate`:
  * quem não abriu o Omni no prazo não vê depois. Conta como visto assim que aparece. Novidade nova
  * entra no começo da lista, com a imagem em public/novidades/ (sem dado real: o repositório é público).
+ *
+ * Várias de uma vez (09/12/2026): as que a pessoa ainda não viu aparecem juntas, num diálogo só, uma
+ * ao lado da outra (passa para o lado), em vez de uma depois da outra. Enquanto houver novidade no ar,
+ * o botão Novidades do trilho mostra todas de novo.
  */
 export type Novidade = {
   /** Letras minúsculas, números e hífen (CHECK no banco). */
@@ -20,7 +24,77 @@ export type Novidade = {
   soComputador?: boolean;
 };
 
+// As da versão 2026.12.09: de 09/12 a 15/12/2026, até a meia-noite de 16/12 em Brasília.
+const ATE_16_12 = "2026-12-16T00:00:00-03:00";
+
 export const NOVIDADES: Novidade[] = [
+  {
+    id: "responder-com-o-botao-do-meio",
+    titulo: "Responda com o botão do meio do mouse",
+    texto: "Clique com a rodinha do mouse sobre uma mensagem: a resposta já começa citando ela. Escreva e tecle Enter.",
+    imagem: {
+      src: "/novidades/responder-com-o-botao-do-meio.gif",
+      largura: 720,
+      altura: 476,
+      alt: "Numa conversa, um clique com a rodinha do mouse sobre a mensagem abre a resposta citando a mensagem; o texto é escrito e, com Enter, sai como resposta.",
+    },
+    ate: ATE_16_12,
+    modulo: "whatsapp",
+    soComputador: true,
+  },
+  {
+    id: "editar-com-a-seta-para-cima",
+    titulo: "Edite a última mensagem com a seta ↑",
+    texto: "Com a caixa de escrever vazia, tecle ↑: a sua última mensagem volta para a caixa, para corrigir ali mesmo. Enter salva e Esc cancela. O Editar do menu da mensagem também usa a caixa.",
+    imagem: {
+      src: "/novidades/editar-com-a-seta-para-cima.gif",
+      largura: 720,
+      altura: 476,
+      alt: "Com a caixa de escrever vazia, a seta para cima traz a última mensagem enviada para a caixa, com a faixa Editando mensagem; o horário é trocado e, com Enter, a mensagem fica como Editada.",
+    },
+    ate: ATE_16_12,
+    modulo: "whatsapp",
+    soComputador: true,
+  },
+  {
+    id: "audios-em-sequencia",
+    titulo: "Áudios seguidos tocam em sequência",
+    texto: "Toque no primeiro de vários áudios seguidos: quando um termina, o próximo começa sozinho, até o último.",
+    imagem: {
+      src: "/novidades/audios-em-sequencia.gif",
+      largura: 720,
+      altura: 476,
+      alt: "Numa conversa com três áudios seguidos, um toque no primeiro faz ele tocar; quando termina, o segundo começa sozinho, e depois o terceiro.",
+    },
+    ate: ATE_16_12,
+    modulo: "whatsapp",
+  },
+  {
+    id: "player-de-audio",
+    titulo: "O áudio segue tocando pelo Omni",
+    texto: "Enquanto um áudio toca, um balão fica na tela em qualquer conversa ou página: pausar, velocidade, tempo, próximo áudio e fechar. O nome leva de volta à mensagem, e dá para arrastar o balão.",
+    imagem: {
+      src: "/novidades/player-de-audio.gif",
+      largura: 720,
+      altura: 476,
+      alt: "Um áudio começa a tocar e aparece um balão no canto da tela; o balão continua ao abrir outra conversa e a tela de Chamadas; nele a velocidade passa a 2×, o áudio é pausado e retomado, o nome volta à mensagem e o X fecha.",
+    },
+    ate: ATE_16_12,
+    modulo: "whatsapp",
+  },
+  {
+    id: "gifs-nas-conversas",
+    titulo: "GIFs nas conversas",
+    texto: "No botão de figurinhas, abra GIFs (ou tecle Ctrl+Alt+G), pesquise e toque no GIF: ele vai animado, como no WhatsApp.",
+    imagem: {
+      src: "/novidades/gifs-nas-conversas.gif",
+      largura: 720,
+      altura: 476,
+      alt: "Na caixa de escrever, o botão de figurinhas abre o painel; na aba GIFs, a pesquisa obrigado mostra os GIFs, e um toque num deles manda o GIF animado para a conversa.",
+    },
+    ate: ATE_16_12,
+    modulo: "whatsapp",
+  },
   {
     id: "assinatura-do-outlook",
     titulo: "Sua assinatura do Outlook nos e-mails",
@@ -68,14 +142,18 @@ export const NOVIDADES: Novidade[] = [
   },
 ];
 
-/** A novidade a mostrar agora: a primeira no prazo, com o módulo liberado e que a pessoa ainda não viu. */
-export function novidadeParaMostrar(p: { vistas: Iterable<string>; modulos: readonly Modulo[]; agora: Date; novidades?: readonly Novidade[] }): Novidade | null {
-  const vistas = new Set(p.vistas);
-  return (
-    (p.novidades ?? NOVIDADES).find(
-      (n) => !vistas.has(n.id) && p.agora.getTime() < Date.parse(n.ate) && (!n.modulo || p.modulos.includes(n.modulo)),
-    ) ?? null
-  );
+/** As novidades no ar agora (no prazo e com o módulo liberado), na ordem da lista: o botão Novidades. */
+export function novidadesNoAr(p: { modulos: readonly Modulo[]; agora: Date; novidades?: readonly Novidade[] }): Novidade[] {
+  return (p.novidades ?? NOVIDADES).filter((n) => p.agora.getTime() < Date.parse(n.ate) && (!n.modulo || p.modulos.includes(n.modulo)));
 }
+
+/** As que aparecem sozinhas ao abrir o Omni: as no ar que a pessoa ainda não viu. */
+export function novidadesParaMostrar(p: { vistas: Iterable<string>; modulos: readonly Modulo[]; agora: Date; novidades?: readonly Novidade[] }): Novidade[] {
+  const vistas = new Set(p.vistas);
+  return novidadesNoAr(p).filter((n) => !vistas.has(n.id));
+}
+
+/** Neste aparelho: a novidade só de computador fica de fora no celular (nem aparece, nem conta como vista). */
+export const paraEsteAparelho = (lista: readonly Novidade[], computador: boolean) => lista.filter((n) => computador || !n.soComputador);
 
 export const novidadeExiste = (id: string) => NOVIDADES.some((n) => n.id === id);

@@ -9,12 +9,25 @@ import { transcreverAudio } from "../../lib/transcricao-fns.ts";
 import { duracaoValida, formatarDuracao, tempoNaTela, useAudioAntecipado } from "../../lib/audio-antecipado.ts";
 import { duracoesDosAudios } from "../../lib/audios-fns.ts";
 import { abrirConversaNova } from "../../lib/whatsapp-aparelho-fns.ts";
+import {
+  alternar,
+  faixaAtual,
+  posicionar,
+  proximoAudio,
+  rotuloDaVelocidade,
+  tocar,
+  trocarVelocidade,
+  useEstadoDaFaixa,
+  useVelocidade,
+  type Faixa,
+} from "../../lib/player-de-audio.ts";
 import { useAcoes } from "./AcoesDaMensagem.tsx";
 
 /**
  * O que a mensagem traz além do texto, mostrado como no WhatsApp Web (30/11/2026): localização (com
  * "Abrir no mapa"), cartão de contato (Conversar e Adicionar), visualização única (só no celular),
- * GIF (toca sozinho, sem som) e mensagem de voz com 1×, 1,5× e 2×.
+ * GIF (toca sozinho, sem som) e mensagem de voz com 1×, 1,5× e 2× (pelo player do Omni, que segue
+ * tocando fora da conversa e emenda os áudios seguidos).
  */
 
 type Detalhe = NonNullable<MensagemWhatsApp["detalhe"]>;
@@ -205,10 +218,6 @@ export function Gif({ src }: { src: string }) {
   );
 }
 
-// A velocidade escolhida vale para as próximas mensagens de voz (como no WhatsApp).
-const VELOCIDADES = [1, 1.5, 2] as const;
-let velocidadeEscolhida: (typeof VELOCIDADES)[number] = 1;
-
 /**
  * Transcrição da mensagem de voz, como no WhatsApp: "Transcrever" (quando a IA está ligada para
  * isso) e o texto embaixo do áudio. Só para mensagens que o Omni guarda.
@@ -248,9 +257,6 @@ function TranscricaoDoAudio({ m, deMim }: { m: MensagemWhatsApp; deMim: boolean 
   );
 }
 
-// Um áudio por vez, como no WhatsApp: tocar outro pausa o que estava tocando.
-let tocandoAgora: HTMLAudioElement | null = null;
-
 /**
  * Duração do áudio antes do play: a da mensagem (`detalhe.segundos`) ou, nos áudios de antes, a que a
  * Evolution guarda (uma consulta por conversa, guardada na memória da tela). `conferido`: já se sabe
@@ -272,60 +278,77 @@ function useDuracaoDoAudio(m: MensagemWhatsApp | undefined, chatId: string | und
   return { segundos: (m?.waId ? q.data?.[m.waId] : undefined) ?? null, conferido: q.isFetched || q.isError };
 }
 
+/** A faixa do player do Omni para esta mensagem (quem mandou, a conversa e o áudio seguinte). */
+function useFaixaDaMensagem(m: MensagemWhatsApp | undefined, src: string, duracao: number | null): Faixa | null {
+  const a = useAcoes();
+  const qc = useQueryClient();
+  // As mensagens mais recentes da conversa: o áudio seguinte é lido quando este termina (mesmo com a
+  // conversa já fechada, vale a lista de quando ela estava aberta).
+  const lista = useRef<MensagemWhatsApp[]>([]);
+  lista.current = a?.mensagens ?? [];
+  const conversa = a?.conversa;
+  if (!m || !conversa) return null;
+  const montar = (x: MensagemWhatsApp, fonte: string, segundos: number | null): Faixa => ({
+    id: x.id,
+    src: fonte,
+    chatId: conversa.id,
+    waId: x.waId ?? null,
+    titulo: x.deMim ? "Você" : (x.autor ?? conversa.nome ?? "Contato"),
+    subtitulo: `${conversa.grupo ? `${conversa.nome} · ` : ""}${quandoFoi(x.em)}`,
+    duracao: segundos,
+    seguinte: () => {
+      const prox = proximoAudio(lista.current, x.id);
+      return prox ? montar(prox, prox.midia ?? `/api/whatsapp/midia/${prox.id}`, prox.detalhe?.segundos ?? null) : null;
+    },
+    aoTocar: () => {
+      // Não ouvido (0112): tocar tira a marca, no Omni e para o dono do número.
+      if (!x.naoOuvido || x.deMim) return;
+      qc.setQueryData<MensagemWhatsApp[]>(["whatsapp", "mensagens", conversa.id], (l) => l?.map((y) => (y.id === x.id ? { ...y, naoOuvido: false } : y)));
+      void marcarAudioOuvido({ data: { messageId: x.id } }).catch(() => undefined);
+    },
+  });
+  return montar(m, src, duracao);
+}
+
+/** "hoje, 10:42", "ontem, 18:05" ou "05/12, 09:10" (Brasília). */
+function quandoFoi(iso: string): string {
+  const fuso = { timeZone: "America/Sao_Paulo" } as const;
+  const d = new Date(iso);
+  const hora = d.toLocaleTimeString("pt-BR", { ...fuso, hour: "2-digit", minute: "2-digit" });
+  const dia = (x: Date) => x.toLocaleDateString("pt-BR", { ...fuso, day: "2-digit", month: "2-digit" });
+  const hoje = new Date();
+  if (dia(d) === dia(hoje)) return `hoje, ${hora}`;
+  if (dia(d) === dia(new Date(hoje.getTime() - 86_400_000))) return `ontem, ${hora}`;
+  return `${dia(d)}, ${hora}`;
+}
+
 /**
  * Mensagem de voz/áudio como no WhatsApp: tocar/pausar, a barra, o tempo total antes do play (o corrido
- * enquanto toca), o botão 1× → 1,5× → 2× e a transcrição. Baixar fica no menu da mensagem.
+ * enquanto toca), o botão 1× → 1,5× → 2× e a transcrição. Baixar fica no menu da mensagem. Quem toca é o
+ * player do Omni (lib/player-de-audio.ts, 09/12/2026): o áudio segue tocando fora da conversa, com o balão
+ * flutuante, e o áudio seguinte da conversa toca sozinho. O <audio> daqui só lê a duração da cópia local.
  */
 export function AudioComVelocidade({ src, deMim, m }: { src: string; deMim: boolean; m?: MensagemWhatsApp }) {
-  const audio = useRef<HTMLAudioElement>(null);
   const caixa = useRef<HTMLSpanElement>(null);
   const chatId = useAcoes()?.conversa.id;
   const duracao = useDuracaoDoAudio(m, chatId);
   const podeBaixar = !m?.pendente && !m?.ensaio;
-  const fonte = useAudioAntecipado(src, { alvo: caixa, audio }, podeBaixar && duracao.conferido && duracao.segundos === null);
-  const [vel, setVel] = useState(velocidadeEscolhida);
-  const [tocando, setTocando] = useState(false);
-  const [carregando, setCarregando] = useState(false);
-  const [atual, setAtual] = useState(0);
+  const id = m?.id ?? src;
+  const fonte = useAudioAntecipado(src, { alvo: caixa, comecou: () => faixaAtual()?.id === id }, podeBaixar && duracao.conferido && duracao.segundos === null);
+  const vel = useVelocidade();
+  const tocandoAqui = useEstadoDaFaixa(id);
   const [doArquivo, setDoArquivo] = useState<number | null>(null);
-  const [erro, setErro] = useState(false);
-  const total = doArquivo ?? duracao.segundos;
+  const tocando = tocandoAqui?.tocando ?? false;
+  const carregando = tocandoAqui?.carregando ?? false;
+  const atual = tocandoAqui?.atual ?? 0;
+  const erro = tocandoAqui?.erro ?? false;
+  const total = tocandoAqui?.total ?? doArquivo ?? duracao.segundos;
+  const faixa = useFaixaDaMensagem(m, fonte.src, doArquivo ?? duracao.segundos);
   // Não ouvido (0112): botão na cor do contador de não lidas e um ponto ao lado do tempo, como o
   // microfone verde do WhatsApp. Só o dono do número recebe a marca; tocar tira na hora.
-  const qc = useQueryClient();
-  const [ouviuAgora, setOuviuAgora] = useState(false);
-  const naoOuvido = Boolean(m?.naoOuvido) && !deMim && !ouviuAgora;
-  const marcarOuvido = () => {
-    if (!naoOuvido || !m) return;
-    setOuviuAgora(true);
-    qc.setQueryData<MensagemWhatsApp[]>(["whatsapp", "mensagens", chatId], (l) => l?.map((x) => (x.id === m.id ? { ...x, naoOuvido: false } : x)));
-    void marcarAudioOuvido({ data: { messageId: m.id } }).catch(() => undefined);
-  };
-  useEffect(() => {
-    if (audio.current) audio.current.playbackRate = vel;
-  }, [vel]);
-  useEffect(
-    () => () => {
-      if (tocandoAgora === audio.current) tocandoAgora = null;
-    },
-    [],
-  );
-  const trocar = () => {
-    const prox = VELOCIDADES[(VELOCIDADES.indexOf(vel) + 1) % VELOCIDADES.length]!;
-    velocidadeEscolhida = prox;
-    setVel(prox);
-  };
-  const alternar = () => {
-    const el = audio.current;
-    if (!el) return;
-    if (!el.paused) return el.pause();
-    if (erro) {
-      setErro(false);
-      el.load();
-    }
-    setCarregando(true);
-    void el.play().catch(() => setCarregando(false));
-  };
+  const naoOuvido = Boolean(m?.naoOuvido) && !deMim && !tocandoAqui;
+  // Sem mensagem (não acontece nas conversas): a faixa avulsa, só com o endereço.
+  const avulsa: Faixa = { id, src: fonte.src, chatId: chatId ?? "", waId: null, titulo: "Áudio", subtitulo: "", duracao: total };
   const lerDuracao = (el: HTMLAudioElement) => {
     const d = duracaoValida(el.duration);
     if (d) setDoArquivo(d);
@@ -334,45 +357,13 @@ export function AudioComVelocidade({ src, deMim, m }: { src: string; deMim: bool
   return (
     <>
     <span ref={caixa} className="mb-1 flex w-72 max-w-full items-center gap-2">
-      <audio
-        // Elemento novo com a cópia local: trocar só o preload antes do src faria o navegador pedir
-        // o arquivo ao servidor de novo, à toa.
-        key={fonte.src}
-        ref={audio}
-        preload={fonte.preload}
-        src={fonte.src}
-        onPlay={(e) => {
-          // O navegador volta a 1× ao trocar a fonte: reaplica ao tocar.
-          e.currentTarget.playbackRate = vel;
-          if (tocandoAgora && tocandoAgora !== e.currentTarget) tocandoAgora.pause();
-          tocandoAgora = e.currentTarget;
-          setTocando(true);
-          marcarOuvido();
-        }}
-        onPlaying={() => setCarregando(false)}
-        onWaiting={() => setCarregando(true)}
-        onPause={() => {
-          setTocando(false);
-          setCarregando(false);
-        }}
-        onEnded={(e) => {
-          e.currentTarget.currentTime = 0;
-          setAtual(0);
-        }}
-        onTimeUpdate={(e) => setAtual(e.currentTarget.currentTime)}
-        onLoadedMetadata={(e) => lerDuracao(e.currentTarget)}
-        onDurationChange={(e) => lerDuracao(e.currentTarget)}
-        onError={() => {
-          // Sem fonte carregando (preload "none"), não é erro de verdade.
-          if (!audio.current?.error) return;
-          setErro(true);
-          setCarregando(false);
-          setTocando(false);
-        }}
-      />
+      {/* Só para medir a cópia local (o OGG/Opus diz a duração com o arquivo inteiro); nunca toca. */}
+      {fonte.preload === "metadata" && doArquivo === null && (
+        <audio key={fonte.src} preload="metadata" src={fonte.src} onLoadedMetadata={(e) => lerDuracao(e.currentTarget)} onDurationChange={(e) => lerDuracao(e.currentTarget)} />
+      )}
       <button
         type="button"
-        onClick={alternar}
+        onClick={() => alternar(faixa ?? avulsa)}
         aria-label={tocando ? "Pausar áudio" : naoOuvido ? "Tocar áudio (não ouvido)" : "Tocar áudio"}
         className={`flex size-9 shrink-0 items-center justify-center rounded-full transition-colors ${deMim ? "bg-white/20 hover:bg-white/30" : naoOuvido ? "bg-contador text-contador-texto hover:opacity-90" : "bg-floresta-clara text-floresta-texto hover:opacity-90"}`}
       >
@@ -387,8 +378,9 @@ export function AudioComVelocidade({ src, deMim, m }: { src: string; deMim: bool
         disabled={!total}
         onChange={(e) => {
           const v = Number(e.target.value);
-          if (audio.current) audio.current.currentTime = v;
-          setAtual(v);
+          // Arrastar a barra de um áudio parado começa a tocar dali, como no WhatsApp.
+          if (!tocandoAqui) tocar(faixa ?? avulsa);
+          posicionar(v);
         }}
         aria-label="Posição no áudio"
         aria-valuetext={`${formatarDuracao(atual)} de ${formatarDuracao(total)}`}
@@ -400,12 +392,12 @@ export function AudioComVelocidade({ src, deMim, m }: { src: string; deMim: bool
       </span>
       <button
         type="button"
-        onClick={trocar}
-        aria-label={`Velocidade ${String(vel).replace(".", ",")}×; tocar para mudar`}
+        onClick={trocarVelocidade}
+        aria-label={`Velocidade ${rotuloDaVelocidade(vel)}; tocar para mudar`}
         title="Velocidade"
         className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-semibold tabular-nums ${deMim ? "bg-white/20" : "bg-superficie-2"}`}
       >
-        {String(vel).replace(".", ",")}×
+        {rotuloDaVelocidade(vel)}
       </button>
     </span>
     {erro && <p className={`mb-1 text-xs ${deMim ? "text-white/90" : "text-vermelho"}`}>Áudio indisponível agora. Toque para tentar de novo.</p>}

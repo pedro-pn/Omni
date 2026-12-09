@@ -19,7 +19,7 @@ import { Info, CheckCheck, Sticker, SquarePen,
   UserPlus,
   X,
 } from "lucide-react";
-import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useRef, useState, type MouseEvent as EventoDeMouse, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 
 import type { ConversaResumo, DetalhesDaConversa, MensagemWhatsApp } from "../../lib/conversas-fns.ts";
@@ -29,10 +29,10 @@ import { nomeDaImagem, pedirEdicaoDaImagem, urlDaMidia } from "../../lib/editar-
 import { baixarMidia } from "../../lib/baixar-midia.ts";
 import { guardarFigurinha } from "../../lib/figurinhas-fns.ts";
 import { abrirConversaNova } from "../../lib/whatsapp-aparelho-fns.ts";
+import { podeEditarMensagem } from "../../lib/edicao-mensagem.ts";
 import {
   apagarMensagem,
   dadosDaMensagem,
-  editarMensagem,
   encaminharMensagens,
   favoritarMensagem,
   fixarMensagem,
@@ -45,7 +45,8 @@ import { confirmar } from "../comum/Confirmacao.tsx";
 /**
  * Ações nas mensagens do WhatsApp, como no WhatsApp Web: o menu de cada mensagem (seta ao passar
  * o mouse ou botão direito), reagir, responder citando, encaminhar, copiar, fixar, favoritar,
- * selecionar várias, baixar, conversar em particular (grupo), editar e apagar.
+ * selecionar várias, baixar, conversar em particular (grupo), editar e apagar. O botão do meio do mouse
+ * (a rodinha) sobre a mensagem responde a ela (09/12/2026); editar é na própria caixa de escrever.
  */
 
 export const REACOES = ["👍", "❤️", "😂", "😮", "😢", "🙏"];
@@ -180,6 +181,9 @@ export function MenuDaMensagem({ m, children }: { m: MensagemWhatsApp; children:
   const favorita = a.detalhes?.favoritas.includes(waId) ?? false;
   const fixada = a.detalhes?.fixadas.includes(waId) ?? false;
   const recente = Date.now() - Date.parse(m.em);
+  // Botão do meio (a rodinha) sobre a mensagem: responde a ela (09/12/2026). Num link, segue abrindo
+  // o link em outra aba, como no navegador.
+  const respondePeloMeio = (e: EventoDeMouse) => e.button === 1 && responde && !m.apagada && !(e.target as HTMLElement).closest("a[href]");
   const telefoneDoAutor = m.autorId?.match(/^(\d{8,15})@s\.whatsapp\.net$/)?.[1] ?? null;
   const abrir = (x: number, y: number) => setPos({ x: Math.min(x, window.innerWidth - 250), y: Math.min(y, window.innerHeight - 420) });
   // A fileira de reações (só ela, ~48 px) abre ao lado do botão, na altura da mensagem: à direita
@@ -190,8 +194,8 @@ export function MenuDaMensagem({ m, children }: { m: MensagemWhatsApp; children:
     setPos({ x: Math.max(8, Math.min(x, window.innerWidth - largura - 8)), y: Math.max(8, Math.min(r.top + r.height / 2 - 24, window.innerHeight - 56)) });
     setEmojis(true);
   };
-  const itens: Array<{ rotulo: string; icone: typeof Reply; fazer: () => void; perigo?: boolean } | null> = [
-    responde && !m.apagada ? { rotulo: "Responder", icone: Reply, fazer: () => a.responder(m) } : null,
+  const itens: Array<{ rotulo: string; icone: typeof Reply; fazer: () => void; perigo?: boolean; dica?: string } | null> = [
+    responde && !m.apagada ? { rotulo: "Responder", icone: Reply, fazer: () => a.responder(m), dica: "Botão do meio" } : null,
     responde && !m.apagada ? { rotulo: "Reagir", icone: SmilePlus, fazer: () => setEmojis(true) } : null,
     !m.apagada ? { rotulo: "Encaminhar", icone: Forward, fazer: () => a.encaminhar([m]) } : null,
     m.texto && !m.apagada ? { rotulo: "Copiar", icone: Copy, fazer: () => void navigator.clipboard.writeText(m.texto!).then(() => a.aviso("Copiada.")) } : null,
@@ -251,7 +255,7 @@ export function MenuDaMensagem({ m, children }: { m: MensagemWhatsApp; children:
       ? { rotulo: "Editar imagem", icone: SquarePen, fazer: () => pedirEdicaoDaImagem({ chatId: c.id, url: urlDaMidia(m), nome: nomeDaImagem(m) }) }
       : null,
     // Texto e, como no WhatsApp, a legenda da foto ou do vídeo (a Evolution só edita esses tipos).
-    responde && m.deMim && (m.tipo === "texto" || ((m.tipo === "imagem" || m.tipo === "video") && Boolean(m.texto?.trim()))) && !m.apagada && recente < 15 * 60_000
+    responde && podeEditarMensagem(m)
       ? { rotulo: m.tipo === "texto" ? "Editar" : "Editar legenda", icone: Pencil, fazer: () => a.editar(m) }
       : null,
     { rotulo: "Apagar para mim", icone: Trash2, perigo: true, fazer: async () => (await confirmar("Apagar esta mensagem só para você?", { confirmar: "Apagar", perigo: true })) && acao.mutate(() => apagarMensagem({ data: { chatId: c.id, waId, deMim: m.deMim, autorId: m.autorId ?? null, paraTodos: false } })) },
@@ -272,6 +276,13 @@ export function MenuDaMensagem({ m, children }: { m: MensagemWhatsApp; children:
       onContextMenu={(e) => {
         e.preventDefault();
         abrir(e.clientX, e.clientY);
+      }}
+      // Sem a rolagem automática do Windows nem o colar da seleção do Linux, que o botão do meio faria.
+      onMouseDown={(e) => respondePeloMeio(e) && e.preventDefault()}
+      onAuxClick={(e) => {
+        if (!respondePeloMeio(e)) return;
+        e.preventDefault();
+        a.responder(m);
       }}
     >
       {children}
@@ -344,6 +355,8 @@ export function MenuDaMensagem({ m, children }: { m: MensagemWhatsApp; children:
                   className={`flex w-full items-center gap-2 px-3 py-2 text-left hover:bg-superficie-2 ${i.perigo ? "text-vermelho" : ""}`}
                 >
                   <i.icone size={16} aria-hidden className={i.perigo ? "" : "text-muted"} /> {i.rotulo}
+                  {/* O atalho do mouse, só onde há mouse. */}
+                  {i.dica && <span className="ml-auto hidden text-xs text-muted [@media(pointer:fine)]:inline">{i.dica}</span>}
                 </button>
               ))
             )}
@@ -467,43 +480,20 @@ export function DialogoEncaminhar({ mensagens, conversas, deChatId, fechar }: { 
   );
 }
 
-/** Editar uma mensagem minha (até 15 minutos, como no WhatsApp). */
-export function DialogoEditar({ m, chatId, fechar }: { m: MensagemWhatsApp; chatId: string; fechar: () => void }) {
-  const dialogo = useRef<HTMLDialogElement>(null);
-  const [texto, setTexto] = useState(m.texto ?? "");
-  const qc = useQueryClient();
-  const salvar = useMutation({
-    mutationFn: () => editarMensagem({ data: { chatId, waId: m.waId!, deMim: true, autorId: null, texto, em: m.em } }),
-    onSuccess: () => (void qc.invalidateQueries({ queryKey: ["whatsapp", "mensagens", chatId] }), fechar()),
-  });
-  useEffect(() => dialogo.current?.showModal(), []);
+/** Barra da edição, acima da caixa de escrever (o texto da mensagem fica na caixa; Esc ou ✕ cancela). */
+export function EditandoMensagem({ m, onFechar }: { m: MensagemWhatsApp; onFechar: () => void }) {
   return (
-    <dialog
-      ref={dialogo}
-      onCancel={(e) => (e.preventDefault(), fechar())}
-      aria-label={m.tipo === "texto" ? "Editar mensagem" : "Editar legenda"}
-      className="m-auto w-[min(30rem,calc(100vw-2rem))] rounded-lg border border-linha bg-superficie p-0 text-ink backdrop:bg-black/50"
-    >
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          salvar.mutate();
-        }}
-        className="space-y-3 p-4"
-      >
-        <h2 className="font-semibold">{m.tipo === "texto" ? "Editar mensagem" : "Editar legenda"}</h2>
-        <textarea value={texto} onChange={(e) => setTexto(e.target.value)} rows={4} autoFocus className="w-full rounded-md border border-linha bg-superficie-2 px-3 py-2" />
-        {salvar.isError && <p role="alert" className="text-sm text-vermelho">{erroDe(salvar.error)}</p>}
-        <div className="flex justify-end gap-2">
-          <button type="button" onClick={fechar} className="rounded-md px-3 py-1.5 text-sm hover:bg-superficie-2">
-            Cancelar
-          </button>
-          <button type="submit" disabled={!texto.trim() || texto === m.texto || salvar.isPending} className="rounded-md bg-floresta px-3 py-1.5 text-sm font-medium text-white hover:bg-floresta-escura disabled:opacity-60">
-            Salvar
-          </button>
-        </div>
-      </form>
-    </dialog>
+    <div className="mb-2 flex items-start gap-2 rounded-md border-l-4 border-floresta bg-superficie-2 px-3 py-1.5 text-sm">
+      <Pencil size={15} aria-hidden className="mt-0.5 shrink-0 text-floresta-texto" />
+      <div className="min-w-0 flex-1">
+        <p className="text-xs font-semibold text-floresta-texto">{m.tipo === "texto" ? "Editando mensagem" : "Editando legenda"}</p>
+        <p className="line-clamp-2 text-muted">{m.texto ?? "Mensagem"}</p>
+      </div>
+      <span className="hidden shrink-0 self-center text-xs text-muted [@media(pointer:fine)]:inline">Enter salva · Esc cancela</span>
+      <button type="button" onClick={onFechar} aria-label="Cancelar a edição" className="rounded p-0.5 text-muted hover:text-ink">
+        <X size={16} aria-hidden />
+      </button>
+    </div>
   );
 }
 

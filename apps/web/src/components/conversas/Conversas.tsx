@@ -122,7 +122,6 @@ import {
   BarraDeFixadas,
   BarraDeSelecao,
   CitacaoNoBalao,
-  DialogoEditar,
   DialogoEncaminhar,
   MenuDaMensagem,
   ProvedorDeAcoes,
@@ -1356,6 +1355,7 @@ export function PainelConversa({
   useEffect(() => {
     // "Responder em particular" (mensagem do grupo): a conversa abre já respondendo.
     setRespondendo(respostaPendente(conversa.id));
+    setEditando(null);
     setSelecionadas(null);
   }, [conversa.id]);
   useEffect(() => {
@@ -1368,8 +1368,9 @@ export function PainelConversa({
     conversa,
     detalhes: detalhes.data,
     mensagens: mensagens ?? [],
-    responder: (m: MensagemWhatsApp) => setRespondendo(m),
-    editar: (m: MensagemWhatsApp) => setEditando(m),
+    // Responder e editar (na caixa de escrever) não vão juntos: um tira o outro.
+    responder: (m: MensagemWhatsApp) => (setEditando(null), setRespondendo(m)),
+    editar: (m: MensagemWhatsApp) => (setRespondendo(null), setEditando(m)),
     encaminhar: (ms: MensagemWhatsApp[]) => setEncaminhando(ms),
     selecionadas,
     alternarSelecao: (m: MensagemWhatsApp) => {
@@ -1493,7 +1494,6 @@ export function PainelConversa({
       {encaminhando && todasAsConversas.data && (
         <DialogoEncaminhar mensagens={encaminhando} conversas={todasAsConversas.data} deChatId={conversa.id} fechar={() => (setEncaminhando(null), setSelecionadas(null))} />
       )}
-      {editando && <DialogoEditar m={editando} chatId={conversa.id} fechar={() => setEditando(null)} />}
       {silenciarAberto && <DialogoSilenciar conversa={conversa} fechar={() => setSilenciarAberto(false)} />}
       <header className="flex items-center gap-3 border-b border-linha bg-superficie px-5 py-3">
         <button
@@ -1703,6 +1703,8 @@ export function PainelConversa({
           conversa={conversa}
           respondendo={respondendo}
           onResposta={() => setRespondendo(null)}
+          editando={editando}
+          onEdicao={() => setEditando(null)}
           anexar={anexar}
           conhecidos={conversa.grupo ? [...autores].map(([jid, a]) => ({ jid, nome: a.nome, perfil: a.perfil, telefone: /^(\d{8,15})@s\.whatsapp\.net$/.exec(jid)?.[1] ?? null })) : []}
         />
