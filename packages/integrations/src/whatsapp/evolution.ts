@@ -203,11 +203,12 @@ export class EvolutionClient implements WhatsApp {
     if (r.status !== 200 && r.status !== 404) this.falha("instance/delete", r.status);
   }
 
-  async enviarArquivo(instancia: string, para: string, arquivo: { conteudo: Buffer; mimetype: string; nome: string; legenda?: string }) {
+  async enviarArquivo(instancia: string, para: string, arquivo: { conteudo: Buffer; mimetype: string; nome: string; legenda?: string; tipo?: "imagem" | "video" | "audio" | "documento" }) {
     if (!DESTINO.test(para)) throw new WhatsAppError("Destino inválido", 400, "destino_invalido");
     if (!arquivo.conteudo.length || arquivo.conteudo.length > 16 * 1024 * 1024) throw new WhatsAppError("Arquivo vazio ou grande demais", 400, "arquivo_invalido");
-    const tipo = arquivo.mimetype.split("/")[0];
-    const mediatype = tipo === "image" ? "image" : tipo === "video" ? "video" : tipo === "audio" ? "audio" : "document";
+    const prefixo = arquivo.mimetype.split("/")[0];
+    const tipo = arquivo.tipo ?? (prefixo === "image" ? "imagem" : prefixo === "video" ? "video" : prefixo === "audio" ? "audio" : "documento");
+    const mediatype = tipo === "imagem" ? "image" : tipo === "video" ? "video" : tipo === "audio" ? "audio" : "document";
     const r = await this.chamar(
       "POST",
       "message/sendMedia",

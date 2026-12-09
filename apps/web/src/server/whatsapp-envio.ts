@@ -1,4 +1,4 @@
-import { dentroDoLimite, podeSairPeloWhatsApp } from "@omni/core";
+import { comoSaiNoWhatsApp, dentroDoLimite, mimetypeDoArquivo, podeSairPeloWhatsApp } from "@omni/core";
 import { schema, withPerson } from "@omni/db";
 import { WhatsAppError } from "@omni/integrations/whatsapp";
 import { eq, sql } from "drizzle-orm";
@@ -23,8 +23,11 @@ export type ArquivoParaEnviar = { conteudo: Buffer; mimetype: string; nome: stri
 /** Gravação do navegador (Chrome: WebM/Opus; Safari: MP4/AAC). */
 export const TIPOS_VOZ = /^audio\/(webm|ogg|mp4|mpeg|aac)$/;
 
-/** Tipos aceitos para envio (o WhatsApp entrega como foto, vídeo, áudio ou documento). */
-export const TIPOS_ARQUIVO = /^(image\/(jpeg|png|webp)|video\/mp4|audio\/(mpeg|ogg|mp4|aac)|application\/(pdf|zip|msword|vnd\.openxmlformats-officedocument\.[a-z.]+|vnd\.ms-excel|vnd\.ms-powerpoint)|text\/(plain|csv))$/;
+/**
+ * Qualquer tipo de arquivo sai, como no WhatsApp (09/12/2026; antes, uma lista fechada recusava ZIP,
+ * RAR, DWG…): foto, vídeo e áudio nos formatos do balão, o resto como documento (`comoSaiNoWhatsApp`
+ * e `mimetypeDoArquivo` de @omni/core). Até 16 MB por aqui; acima, em partes (arquivo-grande.ts).
+ */
 export const MAX_ARQUIVO = 16 * 1024 * 1024;
 
 export async function enviarPeloWhatsApp(
@@ -52,10 +55,13 @@ export async function enviarPeloWhatsApp(
   if (arquivo?.figurinha && (!/^image\/(webp|png|jpeg)$/.test(arquivo.mimetype) || arquivo.conteudo.length > 1024 * 1024 || !arquivo.conteudo.length)) {
     throw new ErroParaTela("Figurinha não aceita: use uma imagem de até 1 MB.");
   }
-  if (arquivo && !arquivo.voz && !arquivo.figurinha && (!TIPOS_ARQUIVO.test(arquivo.mimetype) || arquivo.conteudo.length > MAX_ARQUIVO || !arquivo.conteudo.length)) {
-    throw new ErroParaTela("Arquivo não aceito: use foto, PDF, documento do Office, áudio ou vídeo de até 16 MB.");
+  if (arquivo && !arquivo.voz && !arquivo.figurinha) {
+    if (!arquivo.conteudo.length) throw new ErroParaTela(`${arquivo.nome}: o arquivo está vazio.`);
+    if (arquivo.conteudo.length > MAX_ARQUIVO) throw new ErroParaTela(`${arquivo.nome}: grande demais para enviar assim (até 16 MB).`);
   }
-  const { saida, alvo } = await registrarSaida(personId, chatId, texto, modo, arquivo ? { nome: arquivo.nome, mimetype: arquivo.mimetype, tamanho: arquivo.conteudo.length } : null);
+  // Voz e figurinha já vêm conferidas; o resto com o tipo no nome de sempre (ou pela extensão).
+  const mimetype = !arquivo ? "" : arquivo.voz || arquivo.figurinha ? arquivo.mimetype : mimetypeDoArquivo(arquivo.mimetype, arquivo.nome);
+  const { saida, alvo } = await registrarSaida(personId, chatId, texto, modo, arquivo ? { nome: arquivo.nome, mimetype, tamanho: arquivo.conteudo.length } : null);
   if (modo === "ensaio") return { modo };
   const w = getWhatsApp();
   const para = alvo.grupo ? alvo.jid : (alvo.telefone ?? alvo.jid);
@@ -65,7 +71,8 @@ export async function enviarPeloWhatsApp(
     // sumiria do outro lado); texto, foto, vídeo e documento saem pela ponte, com ela. Voz e
     // figurinha seguem pela Evolution.
     const ponte = getPonteDeAcoes();
-    const tipoNaPonte = !arquivo ? null : arquivo.voz || arquivo.figurinha ? undefined : arquivo.mimetype.startsWith("image/") ? "imagem" : arquivo.mimetype.startsWith("video/") ? "video" : arquivo.mimetype.startsWith("audio/") ? undefined : "documento";
+    const como = arquivo && !arquivo.voz && !arquivo.figurinha ? comoSaiNoWhatsApp(mimetype) : null;
+    const tipoNaPonte = !arquivo ? null : !como || como === "audio" ? undefined : como;
     const pelaPonte = !alvo.grupo && alvo.temporarias && ponte && alvo.linha && tipoNaPonte !== undefined;
     const e = opcoes.especial;
     // GIF: pela ponte (a Evolution manda o vídeo sem o gifPlayback); sem ela, vai como vídeo.
@@ -81,7 +88,7 @@ export async function enviarPeloWhatsApp(
       : pelaPonte
       ? await ponte.enviar(alvo.linha!, alvo.telefone ? `${alvo.telefone}@s.whatsapp.net` : alvo.jid, alvo.temporarias!, {
           texto,
-          ...(arquivo && tipoNaPonte ? { arquivo: { tipo: tipoNaPonte, mimetype: arquivo.mimetype, nome: arquivo.nome, conteudo: arquivo.conteudo } } : {}),
+          ...(arquivo && tipoNaPonte ? { arquivo: { tipo: tipoNaPonte, mimetype, nome: arquivo.nome, conteudo: arquivo.conteudo } } : {}),
           ...(opcoes.citada
             ? { citada: { id: opcoes.citada.waId, fromMe: opcoes.citada.deMim, jid: opcoes.citada.jid ?? null, participante: opcoes.citada.jid && !opcoes.citada.deMim ? (opcoes.citada.autorId ?? null) : null, texto: opcoes.citada.texto ?? null } }
             : {}),
@@ -91,7 +98,7 @@ export async function enviarPeloWhatsApp(
       : arquivo?.voz
       ? await w.whatsapp.enviarAudio(alvo.instancia, para, arquivo.conteudo)
       : arquivo
-        ? await w.whatsapp.enviarArquivo(alvo.instancia, para, { conteudo: arquivo.conteudo, mimetype: arquivo.mimetype, nome: arquivo.nome, legenda: texto || undefined })
+        ? await w.whatsapp.enviarArquivo(alvo.instancia, para, { conteudo: arquivo.conteudo, mimetype, nome: arquivo.nome, legenda: texto || undefined, tipo: como ?? undefined })
         : await w.whatsapp.enviarTexto(alvo.instancia, para, texto, {
             ...(opcoes.citada
               ? {
@@ -219,12 +226,11 @@ export async function enviarArquivoGrande(personId: string, chatId: string, lege
   if (!podeSairPeloWhatsApp("conversa")) throw new ErroParaTela("Envio não permitido.");
   const modo = getEnv().WHATSAPP_ENVIO;
   if (modo === "desligado") throw new ErroParaTela("O envio pelo WhatsApp está desligado neste ambiente.");
-  if (!TIPOS_ARQUIVO.test(arquivo.mimetype) || arquivo.tamanho <= MAX_ARQUIVO || arquivo.tamanho > MAX_ARQUIVO_WHATSAPP) {
-    throw new ErroParaTela("Arquivo não aceito: use foto, PDF, documento do Office, áudio ou vídeo de até 500 MB.");
-  }
+  if (arquivo.tamanho <= MAX_ARQUIVO || arquivo.tamanho > MAX_ARQUIVO_WHATSAPP) throw new ErroParaTela(`${arquivo.nome}: grande demais (até 500 MB).`);
+  const mimetype = mimetypeDoArquivo(arquivo.mimetype, arquivo.nome);
   const ponte = getPonteDeAcoes();
   if (modo === "real" && !ponte) throw new ErroParaTela("Arquivos acima de 16 MB ainda não saem por este ambiente.");
-  const { saida, alvo } = await registrarSaida(personId, chatId, legenda, modo, { nome: arquivo.nome, mimetype: arquivo.mimetype, tamanho: arquivo.tamanho });
+  const { saida, alvo } = await registrarSaida(personId, chatId, legenda, modo, { nome: arquivo.nome, mimetype, tamanho: arquivo.tamanho });
   if (modo === "ensaio") return { modo };
   try {
     if (!ponte || !alvo.linha) throw new WhatsAppError("Ponte ou linha indisponível", 503, "indisponivel");
@@ -232,7 +238,7 @@ export async function enviarArquivoGrande(personId: string, chatId: string, lege
     const enviada = await ponte.enviarArquivo(alvo.linha, jid, {
       corpo: createReadStream(arquivo.caminho),
       tamanho: arquivo.tamanho,
-      mimetype: arquivo.mimetype,
+      mimetype,
       nome: arquivo.nome,
       legenda: legenda || undefined,
       expiracao: alvo.grupo ? null : alvo.temporarias,

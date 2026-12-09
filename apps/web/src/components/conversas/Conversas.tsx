@@ -118,6 +118,7 @@ import { horaSP, quandoCurto, separadorDoDia } from "../../lib/datas-sp.ts";
 import { blocosDaConversa } from "../../lib/sequencias.ts";
 import { favoritarConversa, fixarConversa, mensagensFavoritas, salvarContatoWhatsApp } from "../../lib/whatsapp-acoes-fns.ts";
 import { corDoAutor, FotoDoAutor } from "./AutorDoGrupo.tsx";
+import { ATRIBUTO_SELECIONAVEL, useArrastarParaSelecionar } from "./ArrastarParaSelecionar.ts";
 import {
   BarraDeFixadas,
   BarraDeSelecao,
@@ -1203,6 +1204,8 @@ function Balao({
     <div
       className={`group/linha flex gap-2 ${m.deMim ? "justify-end" : "justify-start"} ${m.pendente ? "motion-safe:animate-[omni-entrar_160ms_ease-out]" : ""} ${selecionando && m.waId ? "cursor-pointer" : ""} ${marcada ? "rounded-md bg-azul/10" : ""}`}
       onClick={selecionando && m.waId ? () => acoes?.alternarSelecao(m) : undefined}
+      // Arrastar de uma mensagem a outra seleciona as do caminho (ArrastarParaSelecionar.ts).
+      {...(m.waId ? { [ATRIBUTO_SELECIONAVEL]: m.waId } : {})}
     >
       {selecionando && m.waId && <input type="checkbox" readOnly checked={marcada} aria-label="Selecionar mensagem" className={`mt-2 ${m.deMim ? "order-first mr-auto" : ""}`} />}
       <div className={`flex max-w-[80%] flex-col ${m.deMim ? "items-end" : "items-start"}`}>
@@ -1351,6 +1354,20 @@ export function PainelConversa({
   const [editando, setEditando] = useState<MensagemWhatsApp | null>(null);
   const [encaminhando, setEncaminhando] = useState<MensagemWhatsApp[] | null>(null);
   const [selecionadas, setSelecionadas] = useState<Set<string> | null>(null);
+  // Clicar numa mensagem e arrastar até outra seleciona as do caminho (como num gerenciador de arquivos).
+  const arrastar = useArrastarParaSelecionar({ ativo: aba === "mensagens", selecionadas, definir: setSelecionadas });
+  // Esc desfaz a seleção, como no WhatsApp Web — depois do que estiver por cima dela: diálogo, menu da
+  // mensagem ou a caixa de escrever, que trata o Esc dela (sair da edição) antes.
+  useEffect(() => {
+    if (!selecionadas) return;
+    const esc = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented || document.querySelector("dialog[open], [role='menu']")) return;
+      e.preventDefault();
+      setSelecionadas(null);
+    };
+    window.addEventListener("keydown", esc);
+    return () => window.removeEventListener("keydown", esc);
+  }, [selecionadas]);
   const [avisoAcao, setAvisoAcao] = useState<string | null>(null);
   useEffect(() => {
     // "Responder em particular" (mensagem do grupo): a conversa abre já respondendo.
@@ -1628,7 +1645,7 @@ export function PainelConversa({
       ) : (
       <>
       <div className="relative flex min-h-0 flex-1 flex-col">
-      <div ref={rolagem.caixa} onScroll={rolagem.aoRolar} className={`min-h-0 flex-1 space-y-2 overflow-y-auto p-5 ${CLASSE_DO_FUNDO}`} style={estiloDoFundo(fundo)}>
+      <div ref={rolagem.caixa} onScroll={rolagem.aoRolar} onPointerDown={arrastar.onPointerDown} className={`min-h-0 flex-1 space-y-2 overflow-y-auto p-5 ${CLASSE_DO_FUNDO}`} style={estiloDoFundo(fundo)}>
         {q.isPending && <Carregando />}
         {q.isError && (
           <p className="text-center text-vermelho">

@@ -23,6 +23,7 @@ export * from "./emails.ts";
 export * from "./meta-semana.ts";
 export * from "./revisao.ts";
 export * from "./whatsapp.ts";
+export * from "./whatsapp-arquivos.ts";
 export * from "./participantes.ts";
 export * from "./termos.ts";
 export * from "./riscos.ts";

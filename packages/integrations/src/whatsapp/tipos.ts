@@ -53,7 +53,12 @@ export interface WhatsApp {
   /** Edita o texto de uma mensagem minha. */
   editar(instancia: string, chave: ChaveDaMensagem, texto: string): Promise<void>;
   /** Envia um arquivo (imagem, vídeo, áudio ou documento) com legenda opcional. */
-  enviarArquivo(instancia: string, para: string, arquivo: { conteudo: Buffer; mimetype: string; nome: string; legenda?: string }): Promise<{ id: string; jid: string }>;
+  /** `tipo`: como aparece do outro lado (foto, vídeo, áudio ou documento); sem ele, pelo começo do mimetype. */
+  enviarArquivo(
+    instancia: string,
+    para: string,
+    arquivo: { conteudo: Buffer; mimetype: string; nome: string; legenda?: string; tipo?: "imagem" | "video" | "audio" | "documento" },
+  ): Promise<{ id: string; jid: string }>;
   /** Envia uma mensagem de voz (o provedor converte para OGG/Opus, como as gravadas no celular). */
   enviarAudio(instancia: string, para: string, audio: Buffer): Promise<{ id: string; jid: string }>;
   /** Conversas que o provedor guardou (inclui as do histórico recebido no pareamento). */

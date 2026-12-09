@@ -485,6 +485,12 @@ describe("histórico e mídia", () => {
     expect(chamadas[0]!.body).toMatchObject({ number: "120363000000000001@g.us", mediatype: "document", mimetype: "application/pdf", caption: "Segue a medição", media: Buffer.from("pdf").toString("base64"), fileName: "Medição.pdf" });
     await expect(c.enviarArquivo("omni-abc123", "120363000000000001@g.us", { conteudo: Buffer.alloc(16 * 1024 * 1024 + 1), mimetype: "image/png", nome: "x.png" })).rejects.toMatchObject({ code: "arquivo_invalido" });
   });
+
+  it("envio de arquivo com o tipo dito: GIF e HEIC saem como documento", async () => {
+    const { c, chamadas } = evolution({ "POST message/sendMedia/omni-abc123": [{ status: 201, body: { key: { id: "3EB0F2", remoteJid: "5547999990000@s.whatsapp.net" } } }] });
+    await c.enviarArquivo("omni-abc123", "5547999990000", { conteudo: Buffer.from("gif"), mimetype: "image/gif", nome: "anima.gif", tipo: "documento" });
+    expect(chamadas[0]!.body).toMatchObject({ mediatype: "document", mimetype: "image/gif", fileName: "anima.gif" });
+  });
 });
 
 describe("ações nas mensagens pelo webhook (0087)", () => {

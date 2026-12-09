@@ -29,6 +29,33 @@ const ATE_16_12 = "2026-12-16T00:00:00-03:00";
 
 export const NOVIDADES: Novidade[] = [
   {
+    id: "selecionar-arrastando",
+    titulo: "Selecione mensagens arrastando",
+    texto: "Clique numa mensagem e arraste até outra: as do caminho ficam selecionadas, para encaminhar, copiar, favoritar ou apagar de uma vez. Perto da borda, a conversa rola sozinha; Esc desfaz a seleção.",
+    imagem: {
+      src: "/novidades/selecionar-arrastando.gif",
+      largura: 720,
+      altura: 476,
+      alt: "Numa conversa, o mouse é pressionado sobre uma mensagem e arrastado até a quarta abaixo; as quatro ficam marcadas e a barra mostra 4 selecionadas; com Encaminhar, elas vão para o grupo Equipe de campo.",
+    },
+    ate: ATE_16_12,
+    modulo: "whatsapp",
+    soComputador: true,
+  },
+  {
+    id: "qualquer-arquivo",
+    titulo: "Envie qualquer tipo de arquivo",
+    texto: "ZIP, RAR, 7z, DWG, APK e todo arquivo que o WhatsApp aceita agora saem pelo Omni, como documento e com o nome do arquivo. Foto, vídeo e áudio continuam aparecendo no balão. Até 500 MB por arquivo.",
+    imagem: {
+      src: "/novidades/qualquer-arquivo.gif",
+      largura: 720,
+      altura: 476,
+      alt: "No clipe da conversa, Fotos e documentos abre a janela do computador; escolhidos um ZIP, um RAR e um DWG, a prévia mostra o ZIP saindo como documento; com a legenda Arquivos da obra, os três vão para a conversa como documentos.",
+    },
+    ate: ATE_16_12,
+    modulo: "whatsapp",
+  },
+  {
     id: "responder-com-o-botao-do-meio",
     titulo: "Responda com o botão do meio do mouse",
     texto: "Clique com a rodinha do mouse sobre uma mensagem: a resposta já começa citando ela. Escreva e tecle Enter.",
