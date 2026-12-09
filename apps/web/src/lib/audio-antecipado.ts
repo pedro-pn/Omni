@@ -1,4 +1,6 @@
-import { useEffect, useState, type RefObject } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
+
+import { liberarQuandoSair } from "./player-de-audio.ts";
 
 /**
  * Tempo total do áudio antes do play (02/12/2026), como no WhatsApp. A duração vem, nesta ordem:
@@ -66,15 +68,18 @@ export const ehAudio = (tipo: string | null) => Boolean(tipo && /^audio\//.test(
 /**
  * Endereço para o <audio>: a cópia local quando já baixada; antes disso (ou se não deu), o endereço de
  * sempre. `preload` acompanha: "metadata" na cópia local (o tempo total aparece), "none" no servidor.
- * `alvo`: o que aparece na tela (o <audio> sem controles não aparece); `ativo`: só sem duração conhecida.
+ * `alvo`: o que aparece na tela (o <audio> sem controles não aparece); `ativo`: só sem duração conhecida;
+ * `comecou`: o player do Omni já está com este áudio (tocando pelo servidor, a cópia não troca a fonte).
  */
 export function useAudioAntecipado(
   src: string,
-  refs: { alvo: RefObject<HTMLElement | null>; audio: RefObject<HTMLAudioElement | null> },
+  refs: { alvo: RefObject<HTMLElement | null>; comecou: () => boolean },
   ativo: boolean,
 ): { src: string; preload: "metadata" | "none" } {
   const [local, setLocal] = useState<{ de: string; url: string } | null>(null);
-  const { alvo, audio } = refs;
+  const { alvo } = refs;
+  const comecouRef = useRef(refs.comecou);
+  comecouRef.current = refs.comecou;
   useEffect(() => {
     const el = alvo.current;
     if (!ativo || !el || typeof IntersectionObserver === "undefined") return;
@@ -86,7 +91,7 @@ export function useAudioAntecipado(
         if (!entradas.some((e) => e.isIntersecting)) return;
         observador.disconnect();
         // Já tocando pelo servidor: o player terá o tempo total do mesmo jeito.
-        const comecou = () => Boolean(audio.current && (!audio.current.paused || audio.current.currentTime > 0));
+        const comecou = () => comecouRef.current();
         void naFila(async () => {
           if (!vivo || comecou()) return;
           const limite = setTimeout(() => controle.abort(), TEMPO_LIMITE_MS);
@@ -109,8 +114,9 @@ export function useAudioAntecipado(
       vivo = false;
       observador.disconnect();
       controle.abort();
-      if (url) URL.revokeObjectURL(url);
+      // O player ainda toca a cópia (a pessoa saiu da conversa com o áudio tocando): sai depois.
+      if (url && !liberarQuandoSair(url)) URL.revokeObjectURL(url);
     };
-  }, [src, alvo, audio, ativo]);
+  }, [src, alvo, ativo]);
   return local?.de === src ? { src: local.url, preload: "metadata" } : { src, preload: "none" };
 }

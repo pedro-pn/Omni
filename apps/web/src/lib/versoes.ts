@@ -1,0 +1,124 @@
+/**
+ * Sobre o Omni (09/12/2026): a versão que está no ar e o que ela trouxe — funções novas e correções —,
+ * com as versões anteriores embaixo. A versão é a data em que entrou no ar (AAAA.MM.DD); o que entra
+ * no mesmo dia vai na mesma versão.
+ *
+ * Toda correção ou função nova entra aqui no mesmo PR, na versão do dia (a primeira da lista; se ainda
+ * não existe, crie no começo). Frases curtas, para quem usa o Omni: o que mudou para a pessoa, sem
+ * termos técnicos nem nomes de arquivos.
+ */
+export type Versao = {
+  /** AAAA.MM.DD (a data em que entrou no ar). */
+  numero: string;
+  novidades: string[];
+  correcoes: string[];
+};
+
+export const VERSOES: Versao[] = [
+  {
+    numero: "2026.12.09",
+    novidades: [
+      "Responder com o botão do meio do mouse: clique com a rodinha sobre a mensagem.",
+      "Editar na própria caixa de escrever: com a caixa vazia, a seta para cima edita a sua última mensagem. Enter salva, Esc cancela.",
+      "Áudios seguidos tocam em sequência, um depois do outro.",
+      "O áudio continua tocando enquanto você navega pelo Omni, num balão com pausar, velocidade, tempo, próximo áudio e fechar.",
+      "GIFs do GIPHY nas conversas: aba GIFs no botão de figurinhas (ou Ctrl+Alt+G).",
+      "Figurinhas com pastas, as Recentes e as favoritas do celular.",
+      "Ao conectar o WhatsApp, nomes, fotos e contatos aparecem na hora.",
+      "Novidades juntas num diálogo só, o botão Novidades no trilho e esta página Sobre o Omni.",
+    ],
+    correcoes: ["Status postado para uma agenda grande sai na hora e aparece em Meu status."],
+  },
+  {
+    numero: "2026.12.07",
+    novidades: [
+      "Status do WhatsApp no trilho, com o anel verde nas fotos de quem postou.",
+      "Apagar o seu status.",
+      "Sua assinatura do Outlook nos e-mails enviados pelo Omni.",
+      "Trilho em todas as páginas do Omni, também na Administração.",
+    ],
+    correcoes: [
+      "O status postado no celular aparece em Meu status.",
+      "O status postado pelo Omni aparece também nos seus aparelhos.",
+      "Mensagens e status do WhatsApp chegam sem atraso.",
+      "Arquivo que o WhatsApp não tem mais mostra um aviso no balão, sem página de erro.",
+      "A foto do Perfil no WhatsApp volta a aparecer.",
+      "O motivo da desconexão do WhatsApp aparece em Meu WhatsApp.",
+    ],
+  },
+  {
+    numero: "2026.12.04",
+    novidades: [
+      "Arrastar arquivos para cima de uma conversa da lista.",
+      "Avisos de novidade ao abrir o Omni.",
+      "Tom de chamada enquanto o contato não atende.",
+    ],
+    correcoes: [
+      "Ligação para conta comercial, com o motivo da recusa e “Não atendida”.",
+      "Mídia antiga do WhatsApp, falhas de rede passageiras e figurinhas do celular.",
+    ],
+  },
+  {
+    numero: "2026.12.03",
+    novidades: [
+      "Fundo das conversas por setor, imagem própria e Aplicar em todos os chats.",
+      "Filtro Não lidas em Tudo e no E-mail.",
+      "Tudo com a barra e o botão direito do WhatsApp, e conversas fixadas.",
+      "Áudio recebido e ainda não ouvido aparece destacado.",
+    ],
+    correcoes: [
+      "Tela de manutenção durante a atualização do Omni, no lugar de uma página de erro.",
+      "Ligação com vários aparelhos do contato não fica mais em “Conectando”.",
+      "Lista de conversas mais rápida.",
+      "Texto com emoji cortado não quebra mais a conversa.",
+      "Prévias de link e presença sem bater no limite do servidor.",
+    ],
+  },
+  {
+    numero: "2026.12.02",
+    novidades: [
+      "Prévia dos anexos sobre a conversa, com uma legenda por arquivo.",
+      "Editor de imagem como o do WhatsApp.",
+      "Arquivos de até 500 MB pelo WhatsApp.",
+      "Histórico de ligações do celular no Omni.",
+      "Missão liberada para quem está no grupo do WhatsApp dela.",
+      "Contatos salvos na busca e foto do celular sempre em pé.",
+    ],
+    correcoes: [
+      "O áudio mostra o tempo total antes do play.",
+      "A conversa sobe na lista na hora de qualquer envio.",
+      "Tiques em todas as mensagens, rascunho no topo e editar a legenda.",
+      "Administração acessível no celular.",
+      "Missão aberta pelo grupo ou por Tudo vai direto ao WhatsApp.",
+      "Nomes, fotos e agenda na hora em que o WhatsApp conecta.",
+    ],
+  },
+  {
+    numero: "2026.12.01",
+    novidades: [
+      "Som de notificação, com opções por situação.",
+      "Excluir e-mail, também no cartão da conversa em Tudo.",
+      "Reagir ao lado da mensagem ao passar o mouse.",
+      "Confirmações e avisos com o visual do Omni.",
+      "Desvincular o grupo do WhatsApp de uma missão.",
+      "O grupo de uma missão nas Conversas abre a missão inteira.",
+      "Fotos nas listas de escolha e Compartilhar contato.",
+      "Aviso de versão nova do Omni disponível.",
+    ],
+    correcoes: [
+      "Responder citando uma imagem e marcações nas mensagens de texto.",
+      "Marcações com @ mostram o nome da pessoa, também na prévia e na notificação.",
+      "Tudo só com os e-mails recebidos.",
+      "Link sem “https://” vira link.",
+      "Contatos que faltavam na lista do novo grupo.",
+    ],
+  },
+];
+
+export const VERSAO_ATUAL = VERSOES[0]!;
+
+/** "2026.12.09" → "09/12/2026". */
+export function dataDaVersao(numero: string): string {
+  const [a, m, d] = numero.split(".");
+  return `${d}/${m}/${a}`;
+}

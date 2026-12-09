@@ -1,12 +1,14 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Mic, Send, Timer, Trash2 } from "lucide-react";
+import { Check, Mic, Send, Timer, Trash2 } from "lucide-react";
 import { lazy, Suspense, useEffect, useRef, useState, type DragEvent, type FormEvent, type MutableRefObject } from "react";
 
 import { enviarMensagemWhatsApp, modoEnvioWhatsApp, type ConversaResumo, type MensagemWhatsApp } from "../../lib/conversas-fns.ts";
 import { consultaDeMencao, filtrarParaMarcar, inserirMencao, textoParaEnviar, TODOS, type MencaoEscrita, type ParaMarcar } from "../../lib/mencoes-escrever.ts";
 import { guardarRascunho, lerRascunho } from "../../lib/rascunhos.ts";
 import { dadosDaConversa } from "../../lib/whatsapp-grupos-fns.ts";
-import { RespondendoA } from "./AcoesDaMensagem.tsx";
+import { EditandoMensagem, RespondendoA, useAcoes } from "./AcoesDaMensagem.tsx";
+import { edicaoValida, ultimaEditavel } from "../../lib/edicao-mensagem.ts";
+import { editarMensagem } from "../../lib/whatsapp-acoes-fns.ts";
 import { BotaoEmojis } from "./Emojis.tsx";
 import { BotaoFigurinhas } from "./Figurinhas.tsx";
 import { MAX_SEGUNDOS_VOZ, relogio, useGravador } from "./gravador.ts";
@@ -31,7 +33,9 @@ const EditorDeImagem = lazy(() => import("./EditorDeImagem.tsx").then((m) => ({ 
  * "digitando" para quem está do outro lado, "@" para marcar alguém no grupo, vários arquivos de uma
  * vez (clipe, colar ou arrastar para a conversa ou para cima dela na lista: abrem na prévia sobre a
  * conversa, com uma legenda por arquivo, e colar de novo acrescenta — PreviaDosAnexos.tsx), emojis,
- * figurinhas e mensagem de voz.
+ * figurinhas e mensagem de voz. Editar uma mensagem minha (09/12/2026) é aqui mesmo, como no WhatsApp
+ * Web: o texto dela vem para a caixa, marcada como edição; Enter salva, Esc cancela, e a seta para
+ * cima com a caixa vazia edita a última que eu mandei (lib/edicao-mensagem.ts).
  */
 
 export const MAX_ARQUIVOS = 10;
@@ -119,12 +123,18 @@ export function CaixaDeEscrever({
   conversa,
   respondendo = null,
   onResposta,
+  editando = null,
+  onEdicao,
   anexar,
   conhecidos = [],
 }: {
   conversa: ConversaResumo;
   respondendo?: MensagemWhatsApp | null;
   onResposta?: () => void;
+  /** Mensagem minha em edição na caixa (o menu "Editar" ou a seta para cima). */
+  editando?: MensagemWhatsApp | null;
+  /** Saiu da edição (salvou ou cancelou). */
+  onEdicao?: () => void;
   anexar?: AnexarNaCaixa;
   /** Quem já escreveu no grupo: vale para o "@" quando o WhatsApp não responde a lista ao vivo. */
   conhecidos?: ParaMarcar[];
@@ -156,8 +166,33 @@ export function CaixaDeEscrever({
   useEffect(() => {
     if (respondendo) caixaTexto.current?.focus();
   }, [respondendo]);
+  // Editar (09/12/2026): o texto da mensagem vem para a caixa, com o cursor no fim. O rascunho da
+  // conversa fica guardado e volta ao sair da edição. Se salvar falhar, a edição volta com o texto novo.
+  const acoes = useAcoes();
+  const [textoEdicao, setTextoEdicao] = useState("");
+  const retomarEdicao = useRef<string | null>(null);
+  useEffect(() => {
+    if (!editando) return;
+    setTextoEdicao(retomarEdicao.current ?? editando.texto ?? "");
+    retomarEdicao.current = null;
+    setConsulta(null);
+    setConsultaR(null);
+    requestAnimationFrame(() => {
+      const t = caixaTexto.current;
+      if (!t) return;
+      t.focus();
+      t.setSelectionRange(t.value.length, t.value.length);
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editando?.id]);
+  const sairDaEdicao = () => {
+    onEdicao?.();
+    requestAnimationFrame(() => caixaTexto.current?.focus());
+  };
   const adicionar = (recebidos: File[]) => {
     if (!recebidos.length) return;
+    // Arquivo novo é mensagem nova: sai da edição.
+    if (editando) onEdicao?.();
     // Acima de 500 MB nem entra (o WhatsApp aceitaria até 2 GB; o Omni manda até 500 MB).
     const grandes = recebidos.filter((f) => f.size > MAX_ARQUIVO_WHATSAPP);
     const novos = recebidos.filter((f) => f.size <= MAX_ARQUIVO_WHATSAPP);
@@ -270,12 +305,13 @@ export function CaixaDeEscrever({
     });
   };
   const gravador = useGravador();
-  // Emoji no ponto do cursor (ou no fim), e o cursor depois dele.
+  // Emoji no ponto do cursor (ou no fim), e o cursor depois dele (também na edição).
   const inserirEmoji = (emoji: string) => {
     const t = caixaTexto.current;
-    const ini = t?.selectionStart ?? texto.length;
-    const fim = t?.selectionEnd ?? texto.length;
-    setTexto(texto.slice(0, ini) + emoji + texto.slice(fim));
+    const valor = editando ? textoEdicao : texto;
+    const ini = t?.selectionStart ?? valor.length;
+    const fim = t?.selectionEnd ?? valor.length;
+    (editando ? setTextoEdicao : setTexto)(valor.slice(0, ini) + emoji + valor.slice(fim));
     requestAnimationFrame(() => {
       t?.focus();
       t?.setSelectionRange(ini + emoji.length, ini + emoji.length);
@@ -394,13 +430,40 @@ export function CaixaDeEscrever({
       if (ctx?.locais.length) setTimeout(() => ctx.locais.forEach((u) => URL.revokeObjectURL(u)), 60_000);
     },
   });
+  // Salvar a edição: o texto novo aparece na hora (com "Editada"); se o WhatsApp recusar, volta o de
+  // antes e a caixa volta à edição com o que foi escrito.
+  const salvarEdicao = useMutation({
+    mutationFn: (v: { m: MensagemWhatsApp; texto: string }) =>
+      editarMensagem({ data: { chatId: conversa.id, waId: v.m.waId!, deMim: true, autorId: null, texto: v.texto, em: v.m.em } }),
+    onMutate: async (v) => {
+      onEdicao?.();
+      await qc.cancelQueries({ queryKey: chaveMensagens });
+      const antes = qc.getQueryData<MensagemWhatsApp[]>(chaveMensagens);
+      qc.setQueryData<MensagemWhatsApp[]>(chaveMensagens, (l) => l?.map((x) => (x.id === v.m.id ? { ...x, texto: v.texto, editada: true } : x)));
+      return { antes };
+    },
+    onError: (_e, v, ctx) => {
+      if (ctx?.antes) qc.setQueryData(chaveMensagens, ctx.antes);
+      retomarEdicao.current = v.texto;
+      acoes?.editar(v.m);
+    },
+    onSettled: () => void qc.invalidateQueries({ queryKey: chaveMensagens }),
+  });
   const submeter = (e: FormEvent) => {
     e.preventDefault();
+    if (editando) {
+      if (edicaoValida(editando.texto, textoEdicao)) salvarEdicao.mutate({ m: editando, texto: textoEdicao });
+      // Sem mudança, Enter só sai da edição (vazio não vale: o WhatsApp não aceita).
+      else if (textoEdicao.trim()) sairDaEdicao();
+      return;
+    }
     if (texto.trim() || arquivos.length) enviar.mutate({ texto, arquivos, legendas: arquivos.map((_, i) => legendaDe(i)), citada: respondendo, mencoes });
   };
   // Editor de imagem (02/12/2026): a foto anexada antes de enviar (indice) ou uma foto da conversa,
   // minha ou recebida, que vai editada como mensagem nova (indice null) sem mexer no que está na caixa.
-  const [editando, setEditando] = useState<{ arquivo: Blob; nome: string; indice: number | null } | null>(null);
+  const [editandoImagem, setEditandoImagem] = useState<{ arquivo: Blob; nome: string; indice: number | null } | null>(null);
+  const editandoMsg = useRef(false);
+  editandoMsg.current = Boolean(editando);
   // Colar arquivo (print, foto copiada) com a conversa aberta, como no WhatsApp Web: fora de um campo
   // de texto abre a prévia; com a prévia aberta, colar de novo acrescenta (também na legenda). A caixa
   // de escrever trata o próprio colar (e marca o evento como tratado).
@@ -408,7 +471,7 @@ export function CaixaDeEscrever({
   const colarRef = useRef<(e: ClipboardEvent) => void>(() => {});
   colarRef.current = (e: ClipboardEvent) => {
     const colados = [...(e.clipboardData?.files ?? [])];
-    if (!colados.length || e.defaultPrevented || editando || gravador.gravando) return;
+    if (!colados.length || e.defaultPrevented || editandoImagem || editandoMsg.current || gravador.gravando) return;
     // Só a caixa da conversa que está à vista, sem diálogo por cima (o que está no meio dela é dela
     // mesma ou da prévia, que fica dentro do formulário).
     const form = formulario.current;
@@ -443,7 +506,7 @@ export function CaixaDeEscrever({
           if (!blob?.type.startsWith("image/")) throw new Error("não é imagem");
           if (!vivo) return;
           setLegendaDaEditada("");
-          setEditando({ arquivo: blob, nome: d.nome, indice: null });
+          setEditandoImagem({ arquivo: blob, nome: d.nome, indice: null });
         })
         .catch(() => void avisar("Não foi possível abrir a imagem para editar."));
     };
@@ -484,21 +547,21 @@ export function CaixaDeEscrever({
       void qc.invalidateQueries({ queryKey: ["whatsapp", "conversas"] });
     },
   });
-  const editor = editando && (
+  const editor = editandoImagem && (
     <Suspense fallback={null}>
       <EditorDeImagem
-        arquivo={editando.arquivo}
-        nome={editando.nome}
-        rotuloConcluir={editando.indice === null ? "Enviar" : "Concluir"}
+        arquivo={editandoImagem.arquivo}
+        nome={editandoImagem.nome}
+        rotuloConcluir={editandoImagem.indice === null ? "Enviar" : "Concluir"}
         legenda={
-          editando.indice === null
+          editandoImagem.indice === null
             ? { valor: legendaDaEditada, aoMudar: setLegendaDaEditada }
-            : { valor: legendaDe(editando.indice), aoMudar: (v) => mudarLegenda(editando.indice!, v) }
+            : { valor: legendaDe(editandoImagem.indice), aoMudar: (v) => mudarLegenda(editandoImagem.indice!, v) }
         }
-        aoCancelar={() => setEditando(null)}
+        aoCancelar={() => setEditandoImagem(null)}
         aoConcluir={(editado) => {
-          const { indice } = editando;
-          setEditando(null);
+          const { indice } = editandoImagem;
+          setEditandoImagem(null);
           if (indice === null) enviarEditada.mutate({ arquivo: editado, legenda: legendaDaEditada });
           else {
             const antigo = arquivos[indice];
@@ -515,7 +578,8 @@ export function CaixaDeEscrever({
   }
   return (
     <form ref={formulario} onSubmit={submeter} className="border-t border-linha bg-superficie px-5 py-3">
-      {respondendo && <RespondendoA m={respondendo} onFechar={() => onResposta?.()} />}
+      {editando ? <EditandoMensagem m={editando} onFechar={sairDaEdicao} /> : respondendo && <RespondendoA m={respondendo} onFechar={() => onResposta?.()} />}
+      {salvarEdicao.isError && <p className="mb-1 text-sm text-vermelho">{(salvarEdicao.error as Error).message || "Não foi possível editar. Tente de novo."}</p>}
       {modo.data?.modo === "ensaio" && <p className="mb-1 text-xs text-muted">Modo de ensaio: a mensagem fica registrada no Omni e não sai pelo WhatsApp.</p>}
       {conversa.temporarias ? (
         <p className="mb-1 flex items-center gap-1 text-xs text-muted">
@@ -553,7 +617,7 @@ export function CaixaDeEscrever({
           aoTirar={tirar}
           aoFechar={fecharPrevia}
           aoAdicionar={() => seletor.current?.click()}
-          aoEditar={podeEditar(arquivos[Math.min(selecionado, arquivos.length - 1)]!) ? (i) => setEditando({ arquivo: arquivos[i]!, nome: arquivos[i]!.name, indice: i }) : null}
+          aoEditar={podeEditar(arquivos[Math.min(selecionado, arquivos.length - 1)]!) ? (i) => setEditandoImagem({ arquivo: arquivos[i]!, nome: arquivos[i]!.name, indice: i }) : null}
           aoEnviar={() => enviar.mutate({ texto, arquivos, legendas: arquivos.map((_, i) => legendaDe(i)), citada: respondendo, mencoes })}
           enviando={enviar.isPending}
           erro={enviar.isError ? (enviar.error as Error).message : null}
@@ -636,7 +700,8 @@ export function CaixaDeEscrever({
             </ul>
           )}
           <BotaoEmojis aoEscolher={inserirEmoji} comAtalho />
-          <BotaoFigurinhas chatId={conversa.id} comAtalho />
+          {/* Na edição, só o texto muda: figurinha e anexo seriam mensagens novas. */}
+          {!editando && <BotaoFigurinhas chatId={conversa.id} comAtalho />}
           <input
             ref={seletor}
             type="file"
@@ -648,11 +713,12 @@ export function CaixaDeEscrever({
               e.target.value = "";
             }}
           />
-          <MenuDeAnexar conversa={conversa} abrirArquivos={() => seletor.current?.click()} />
+          {!editando && <MenuDeAnexar conversa={conversa} abrirArquivos={() => seletor.current?.click()} />}
           <textarea
             ref={caixaTexto}
-            value={texto}
+            value={editando ? textoEdicao : texto}
             onChange={(e) => {
+              if (editando) return setTextoEdicao(e.target.value);
               setTexto(e.target.value);
               conferirMencao(e.target.value, e.target.selectionStart);
               conferirResposta(e.target.value, e.target.selectionStart);
@@ -660,6 +726,7 @@ export function CaixaDeEscrever({
               else parou();
             }}
             onSelect={(e) => {
+              if (editando) return;
               conferirMencao(e.currentTarget.value, e.currentTarget.selectionStart);
               conferirResposta(e.currentTarget.value, e.currentTarget.selectionStart);
             }}
@@ -674,7 +741,8 @@ export function CaixaDeEscrever({
               const colados = [...e.clipboardData.files];
               if (!colados.length) return;
               e.preventDefault();
-              adicionar(nomearColados(colados, arquivos.length));
+              // Na edição, só texto.
+              if (!editando) adicionar(nomearColados(colados, arquivos.length));
             }}
             onKeyDown={(e) => {
               // A lista aberta (marcar alguém ou respostas rápidas) pega as setas, Enter, Tab e Esc.
@@ -698,15 +766,38 @@ export function CaixaDeEscrever({
                   return;
                 }
               }
+              if (editando && e.key === "Escape") {
+                e.preventDefault();
+                return sairDaEdicao();
+              }
+              // Seta para cima com a caixa vazia: edita a última mensagem que eu mandei (como no WhatsApp Web).
+              if (e.key === "ArrowUp" && !editando && !texto && !arquivos.length && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey) {
+                const ultima = ultimaEditavel(acoes?.mensagens ?? []);
+                if (ultima && acoes) {
+                  e.preventDefault();
+                  acoes.editar(ultima);
+                }
+                return;
+              }
               if (e.key === "Enter" && !e.shiftKey) submeter(e);
             }}
             rows={1}
             maxLength={4096}
-            placeholder={arquivos.length ? "Legenda (opcional)" : `Responder pelo ${conversa.numero.rotulo}…`}
+            placeholder={editando ? "Edite a mensagem" : arquivos.length ? "Legenda (opcional)" : `Responder pelo ${conversa.numero.rotulo}…`}
             aria-label="Mensagem"
             className="max-h-40 min-h-10 flex-1 resize-y rounded-md border border-linha bg-superficie-2 px-3 py-2"
           />
-          {texto.trim() || arquivos.length ? (
+          {editando ? (
+            <button
+              type="submit"
+              disabled={!textoEdicao.trim() || salvarEdicao.isPending}
+              aria-label="Salvar a edição"
+              title="Salvar (Enter)"
+              className="flex size-10 items-center justify-center rounded-md bg-floresta text-white disabled:opacity-60"
+            >
+              <Check size={20} />
+            </button>
+          ) : texto.trim() || arquivos.length ? (
             <button type="submit" disabled={enviar.isPending} aria-label="Enviar" className="flex size-10 items-center justify-center rounded-md bg-floresta text-white disabled:opacity-60">
               <Send size={18} />
             </button>

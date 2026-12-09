@@ -1,9 +1,12 @@
-import { BellRing, ChartColumn, CircleDashed, Download, Inbox, KeyRound, ListChecks, LogOut, type LucideIcon, Mail, MessageCircle, Moon, Phone, Settings, ShieldCheck, Smartphone, Sun, Users } from "lucide-react";
+import { BellRing, ChartColumn, CircleDashed, Download, Inbox, Info, KeyRound, ListChecks, LogOut, type LucideIcon, Mail, MessageCircle, Moon, Phone, Settings, ShieldCheck, Smartphone, Sparkles, Sun, Users } from "lucide-react";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 
 import type { Modulo } from "@omni/core";
 import type { Me } from "../../lib/session-fns.ts";
+import { VERSAO_ATUAL } from "../../lib/versoes.ts";
+import { DialogoDeNovidades, useNovidades } from "../comum/AvisoDeNovidade.tsx";
+import { DialogoSobre } from "../comum/SobreOmni.tsx";
 import { apagarHistoricoDoAparelho } from "../../lib/whatsapp-aparelho.ts";
 import { useChamadasPerdidas } from "../chamadas/Chamadas.tsx";
 import { useCamadaChamadas } from "../chamadas/CamadaChamadas.tsx";
@@ -16,7 +19,8 @@ import { PrismaConexao } from "./PrismaConexao.tsx";
  * Trilho (protótipo: a coluna verde de 64px; no celular, a barra de baixo): as vistas da tela única,
  * o sino, a Administração, o tema e o menu do perfil. Na tela única e em todas as páginas do app aberto
  * (07/12/2026, `PaginaComTrilho`), que antes abriam sem ele — lá, tocar numa vista volta à tela única
- * por `/?ver=`.
+ * por `/?ver=`. Enquanto houver novidade no ar, o botão Novidades (no celular, no menu do perfil)
+ * mostra os GIFs de todas; Sobre o Omni (menu do perfil) mostra a versão e o que mudou.
  */
 
 export type View = "tudo" | "status" | "conversas" | "emails" | "missoes" | "tarefas" | "revisao" | "chamadas";
@@ -172,6 +176,10 @@ export function Trilho({
   const status = useStatusDoWhatsApp(!semAcesso && me.modulos.includes("whatsapp"));
   const statusNovo = (status.data?.contatos ?? []).some((g) => g.naoVistos > 0);
   const naCaixa = ativa !== null && ativa !== "admin" && NA_CAIXA.includes(ativa);
+  // Novidades no ar (a campanha de cada uma dura o prazo dela) e Sobre o Omni (09/12/2026).
+  const novidades = useNovidades(!semAcesso);
+  const [verNovidades, setVerNovidades] = useState(false);
+  const [verSobre, setVerSobre] = useState(false);
   return (
     <nav
       aria-label="Navegação principal"
@@ -201,6 +209,11 @@ export function Trilho({
         />
       ))}
       <div className="hidden flex-1 md:block" />
+      {novidades.noAr.length > 0 && (
+        <div className="hidden md:contents">
+          <RailButton label="Novidades do Omni" icon={Sparkles} ponto={novidades.naoVistas.length > 0} onClick={() => setVerNovidades(true)} />
+        </div>
+      )}
       {!semAcesso && <SinoAvisos onAbrirTarefa={onAbrirTarefa} onAbrirMissao={onAbrirMissao} onAbrirChamadas={() => onVista("chamadas")} />}
       <div className="hidden md:contents">
         {administra && (
@@ -256,6 +269,19 @@ export function Trilho({
                 <Settings size={16} /> Administração
               </Link>
             )}
+            {/* No celular o trilho não tem o botão Novidades: fica aqui. */}
+            {novidades.noAr.length > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  setVerNovidades(true);
+                  setProfileOpen(false);
+                }}
+                className="mt-1 flex w-full items-center gap-2 rounded-md px-2 py-1.5 hover:bg-superficie-2 md:hidden"
+              >
+                <Sparkles size={16} /> Novidades
+              </button>
+            )}
             {!semAcesso && <PrismaConexao />}
             {!semAcesso && (
               <button
@@ -287,6 +313,16 @@ export function Trilho({
             <Link to="/termos" className="mt-1 flex w-full items-center gap-2 rounded-md px-2 py-1.5 hover:bg-superficie-2">
               <ShieldCheck size={16} /> Termo de uso e privacidade
             </Link>
+            <button
+              type="button"
+              onClick={() => {
+                setVerSobre(true);
+                setProfileOpen(false);
+              }}
+              className="mt-1 flex w-full items-center gap-2 rounded-md px-2 py-1.5 hover:bg-superficie-2"
+            >
+              <Info size={16} /> Sobre o Omni <span className="ml-auto text-xs tabular-nums text-muted">{VERSAO_ATUAL.numero}</span>
+            </button>
             {!semAcesso && (
               // Download direto (rota de servidor), sem navegar: LGPD art. 18, II (E15).
               <a href="/api/meus-dados" download className="mt-1 flex w-full items-center gap-2 rounded-md px-2 py-1.5 hover:bg-superficie-2">
@@ -315,6 +351,8 @@ export function Trilho({
           </div>
         )}
       </div>
+      {verNovidades && novidades.noAr.length > 0 && <DialogoDeNovidades novidades={novidades.noAr} aoFechar={() => setVerNovidades(false)} />}
+      {verSobre && <DialogoSobre aoFechar={() => setVerSobre(false)} />}
     </nav>
   );
 }
