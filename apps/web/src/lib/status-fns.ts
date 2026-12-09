@@ -103,6 +103,7 @@ export const apagarMeuStatus = createServerFn({ method: "POST" })
     try {
       await ponte.apagarStatus(n.telefone, { id: s.waId, contatos: await contatosDoMeuStatus(personId) });
     } catch (error) {
+      if (error instanceof WhatsAppError && error.status === 504) throw new ErroParaTela("O WhatsApp está demorando para confirmar. Confira no celular se o status saiu antes de tentar de novo.");
       if (error instanceof WhatsAppError) throw new ErroParaTela("O WhatsApp não aceitou agora. Tente de novo.");
       throw error;
     }

@@ -65,6 +65,10 @@ export const Route = createFileRoute("/api/whatsapp/postar-status")({
           return json({ ok: true, contatos: r.contatos }, 200);
         } catch (error) {
           if (error instanceof ErroParaTela) return json({ erro: error.message }, 400);
+          // Sem resposta no prazo, o status pode ter saído (a ponte segue enviando): conferir antes de repetir.
+          if (error instanceof WhatsAppError && error.status === 504) {
+            return json({ erro: "O WhatsApp está demorando para confirmar. Confira o seu status no celular antes de postar de novo." }, 502);
+          }
           if (error instanceof WhatsAppError) return json({ erro: "O WhatsApp não aceitou o status agora. Tente de novo." }, 502);
           console.error("[whatsapp] status não saiu:", (error as Error).name);
           return json({ erro: "Não foi possível postar o status." }, 500);

@@ -482,29 +482,71 @@ test('votar: o voto cifrado decifra pelo caminho do Baileys; @lid no grupo ender
   assert.equal(typeof cifrarVoto, 'function');
 });
 
-test('status: posta em lotes de 10 com o mesmo id (a mídia sobe uma vez), com o meu número no primeiro; "visto" no status de um contato', async () => {
+test('status: posta em lotes de 250 com o mesmo id (a mídia sobe uma vez), com o meu número no primeiro; "visto" no status de um contato', async () => {
   const p = new PonteDeAcoes({ token: TOKEN, escutar: false });
   const s = sessao('5547900000001');
   const relays = [];
   s.sock.relayMessage = async (jid, message, o) => relays.push({ jid, message, o });
   p.attach(s.sock);
   const t = '5547900000001';
-  const contatos = Array.from({ length: 23 }, (_, i) => `55479100${String(i).padStart(5, '0')}@s.whatsapp.net`);
+  const contatos = Array.from({ length: 600 }, (_, i) => `55479100${String(i).padStart(5, '0')}@s.whatsapp.net`);
   // O meu número na agenda não conta como contato nem se repete.
   const eu = `${t}@s.whatsapp.net`;
   const r = await p.executar({ telefone: t, acao: 'status', texto: 'Obra concluída!', fundo: '#30503a', fonte: 2, contatos: [...contatos, 'x@broadcast', contatos[0], eu] });
-  assert.deepEqual(r, { id: 'NOVA1', contatos: 23 });
+  assert.deepEqual(r, { id: 'NOVA1', contatos: 600 });
+  await p.aguardarSegundoPlano();
   const [envio] = s.chamadas.filter((c) => c[0] === 'send');
   assert.deepEqual(envio.slice(0, 3), ['send', 'status@broadcast', { text: 'Obra concluída!' }]);
   // Os meus outros aparelhos (celular, WhatsApp Web) recebem a chave junto com o primeiro lote.
-  assert.deepEqual(envio[3], { backgroundColor: '#30503a', font: 2, statusJidList: [eu, ...contatos.slice(0, 10)] });
-  assert.deepEqual(relays.map((x) => [x.jid, x.o.messageId, x.o.statusJidList.length]), [['status@broadcast', 'NOVA1', 10], ['status@broadcast', 'NOVA1', 3]]);
-  assert.ok(relays.every((x) => !x.o.statusJidList.includes(eu)));
+  assert.deepEqual(envio[3], { backgroundColor: '#30503a', font: 2, statusJidList: [eu, ...contatos.slice(0, 250)] });
+  assert.deepEqual(relays.map((x) => [x.jid, x.o.messageId, x.o.statusJidList.length]), [['status@broadcast', 'NOVA1', 250], ['status@broadcast', 'NOVA1', 100]]);
+  assert.deepEqual(relays.flatMap((x) => x.o.statusJidList), contatos.slice(250));
+  // Agenda pequena: um lote só, nada em segundo plano.
+  relays.length = 0;
+  assert.deepEqual(await p.executar({ telefone: t, acao: 'status', texto: 'oi', contatos: contatos.slice(0, 23) }), { id: 'NOVA1', contatos: 23 });
+  await p.aguardarSegundoPlano();
+  assert.deepEqual(relays, []);
   await assert.rejects(p.executar({ telefone: t, acao: 'status', texto: 'oi', contatos: [] }), /sem_contatos/);
   await assert.rejects(p.executar({ telefone: t, acao: 'status', texto: 'oi', contatos: [eu] }), /sem_contatos/);
   // Visto: a chave do status leva quem postou.
   await p.executar({ telefone: t, acao: 'ler', jid: 'status@broadcast', mensagens: [{ id: 'STA1', participante: '5547900000077@s.whatsapp.net' }, { id: 'STA2' }] });
   assert.deepEqual(s.chamadas.at(-1), ['ler', [{ remoteJid: 'status@broadcast', id: 'STA1', fromMe: false, participant: '5547900000077@s.whatsapp.net' }]]);
+});
+
+test('status com agenda grande (09/12/2026): responde depois do primeiro lote, os outros saem em segundo plano, dois por vez, e um lote com falha não para os outros', async (t) => {
+  t.mock.method(console, 'log', () => {});
+  const p = new PonteDeAcoes({ token: TOKEN, escutar: false });
+  const s = sessao('5547900000001');
+  const pendentes = [];
+  let aoMesmoTempo = 0;
+  let maximo = 0;
+  const enviados = [];
+  s.sock.relayMessage = (jid, message, o) =>
+    new Promise((resolve, reject) => {
+      aoMesmoTempo += 1;
+      maximo = Math.max(maximo, aoMesmoTempo);
+      pendentes.push(() => {
+        aoMesmoTempo -= 1;
+        enviados.push(o.statusJidList[0]);
+        if (o.statusJidList[0] === contatos[500]) reject(new Error('rate-overlimit'));
+        else resolve();
+      });
+    });
+  p.attach(s.sock);
+  const contatos = Array.from({ length: 3164 }, (_, i) => `55488${String(i).padStart(8, '0')}@s.whatsapp.net`);
+  const r = await p.executar({ telefone: '5547900000001', acao: 'status', texto: 'Usina', contatos });
+  // A resposta já saiu, com 12 lotes ainda por enviar (3164 = 13 lotes de até 250).
+  assert.deepEqual(r, { id: 'NOVA1', contatos: 3164 });
+  assert.equal(enviados.length, 0);
+  // Libera os lotes um a um, como o WhatsApp responderia.
+  while (enviados.length < 12) {
+    await new Promise((resolve) => setImmediate(resolve));
+    pendentes.shift()?.();
+  }
+  await p.aguardarSegundoPlano();
+  assert.equal(maximo, 2);
+  assert.equal(enviados.length, 12);
+  assert.deepEqual(console.log.mock.calls.at(-1).arguments, ['[omni-acoes] status NOVA1: 13/13 lotes, 1 com falha, 0 s']);
 });
 
 test('apagar status: a revogação vai aos mesmos lotes do status, com o meu número no primeiro', async () => {
@@ -517,16 +559,44 @@ test('apagar status: a revogação vai aos mesmos lotes do status, com o meu nú
   p.attach(s.sock);
   const t = '5547900000001';
   const eu = `${t}@s.whatsapp.net`;
-  const contatos = Array.from({ length: 12 }, (_, i) => `55479100${String(i).padStart(5, '0')}@s.whatsapp.net`);
+  const contatos = Array.from({ length: 260 }, (_, i) => `55479100${String(i).padStart(5, '0')}@s.whatsapp.net`);
   assert.deepEqual(await p.executar({ telefone: t, acao: 'apagar-status', id: '3EB0ABCDEF', contatos: [...contatos, eu] }), { ok: true });
+  await p.aguardarSegundoPlano();
   const [envio] = s.chamadas.filter((c) => c[0] === 'send');
-  assert.deepEqual(envio, ['send', 'status@broadcast', { delete: { remoteJid: 'status@broadcast', fromMe: true, id: '3EB0ABCDEF' } }, { statusJidList: [eu, ...contatos.slice(0, 10)] }]);
-  assert.deepEqual(relays, [{ jid: 'status@broadcast', message: revogacao, o: { messageId: 'REV1', statusJidList: contatos.slice(10), additionalAttributes: { edit: '7' } } }]);
+  assert.deepEqual(envio, ['send', 'status@broadcast', { delete: { remoteJid: 'status@broadcast', fromMe: true, id: '3EB0ABCDEF' } }, { statusJidList: [eu, ...contatos.slice(0, 250)] }]);
+  assert.deepEqual(relays, [{ jid: 'status@broadcast', message: revogacao, o: { messageId: 'REV1', statusJidList: contatos.slice(250), additionalAttributes: { edit: '7' } } }]);
   // Sem a agenda, a revogação vai pelo menos aos meus aparelhos.
   s.chamadas.length = 0;
   await p.executar({ telefone: t, acao: 'apagar-status', id: '3EB0ABCDEF', contatos: [] });
   assert.deepEqual(s.chamadas.filter((c) => c[0] === 'send')[0][3], { statusJidList: [eu] });
   await assert.rejects(p.executar({ telefone: t, acao: 'apagar-status', id: 'x y', contatos }), /dados_invalidos/);
+});
+
+test('apagar um status que ainda está saindo: os lotes que faltam não saem, e a revogação vem depois do lote no meio', async (t) => {
+  t.mock.method(console, 'log', () => {});
+  const p = new PonteDeAcoes({ token: TOKEN, escutar: false });
+  const s = sessao('5547900000001');
+  const ordem = [];
+  const pendentes = [];
+  s.sock.relayMessage = (jid, message, o) =>
+    o.additionalAttributes?.edit === '7'
+      ? (ordem.push('revogação'), Promise.resolve())
+      : new Promise((resolve) => pendentes.push(() => (ordem.push('status'), resolve())));
+  s.sock.sendMessage = async (jid, m, o) => (s.chamadas.push(['send', jid, m, o]), { key: { id: m.delete ? 'REV1' : 'NOVA1', remoteJid: jid }, message: { m: 1 } });
+  p.attach(s.sock);
+  const contatos = Array.from({ length: 1500 }, (_, i) => `55488${String(i).padStart(8, '0')}@s.whatsapp.net`);
+  await p.executar({ telefone: '5547900000001', acao: 'status', texto: 'oi', contatos });
+  await new Promise((resolve) => setImmediate(resolve));
+  // Dois lotes no meio (de 5 em segundo plano): apagar espera os dois e não manda os outros três.
+  assert.equal(pendentes.length, 2);
+  const apagar = p.executar({ telefone: '5547900000001', acao: 'apagar-status', id: 'NOVA1', contatos });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(s.chamadas.filter((c) => c[0] === 'send').length, 1);
+  pendentes.splice(0).forEach((f) => f());
+  assert.deepEqual(await apagar, { ok: true });
+  await p.aguardarSegundoPlano();
+  assert.deepEqual(ordem, ['status', 'status', 'revogação', 'revogação', 'revogação', 'revogação', 'revogação']);
+  assert.equal(console.log.mock.calls[0].arguments[0], '[omni-acoes] status NOVA1: 3/6 lotes, 0 com falha, 0 s, interrompido');
 });
 
 test('gif: vídeo com gifPlayback (e a expiração na conversa temporária); recusa o que não é', async () => {
