@@ -38,6 +38,7 @@ export const VERSOES: Versao[] = [
       "Mensagem enviada durante uma reconexão do WhatsApp espera ele voltar e sai, em vez de dar erro.",
       "O GIF enviado aparece também na sua conversa, não só na de quem recebe.",
       "Figurinhas e GIFs entram na conversa no toque, sem esperar o WhatsApp.",
+      "A foto ou o vídeo do seu status postado pelo Omni abre no Omni, e não só no celular.",
     ],
   },
   {
