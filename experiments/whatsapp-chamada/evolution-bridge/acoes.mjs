@@ -813,6 +813,11 @@ export class PonteDeAcoes {
         const primeira = await l.sock.sendMessage('status@broadcast', conteudo, { ...opcoes, statusJidList: lotes[0] });
         const id = primeira?.key?.id;
         if (!id) throw Object.assign(new Error('falhou'), { status: 502 });
+        // A foto/vídeo do meu status abre no Omni (09/12/2026): o Omni lê a mídia da Evolution, que não
+        // guardava o que a ponte posta ("Este status abre só no celular"). Só o de mídia: o de texto a
+        // rota do Omni registra com a cor, e a Evolution troca o extendedTextMessage por conversation e
+        // perde a cor — o primeiro registro que chega fica (o webhook pode chegar antes da rota).
+        if (a) avisarQueSaiu(l.sock, primeira);
         const tel = digitos(String(l.sock.authState?.creds?.me?.id ?? '').split(':')[0].split('@')[0]);
         this.emSegundoPlano(`${tel}:${id}`, `status ${id.slice(0, 6)}`, lotes.slice(1), (lote) =>
           l.sock.relayMessage('status@broadcast', primeira.message, { messageId: id, statusJidList: lote }),

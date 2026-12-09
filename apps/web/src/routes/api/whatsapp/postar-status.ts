@@ -19,6 +19,8 @@ import { ErroParaTela } from "../../../lib/erros.ts";
  * no WhatsApp Web. Vai só para os contatos salvos na agenda do celular ("Meus contatos"), pela ponte;
  * só com o envio real. A ponte envia pelo próprio Baileys, que não devolve o que este aparelho manda
  * (nem pelo webhook): o status entra em "Meu status" aqui mesmo, com o id do WhatsApp (07/12/2026).
+ * O de foto/vídeo a ponte entrega também à Evolution (09/12/2026), que serve a mídia ao abrir e o
+ * manda ao webhook — o registro que chegar primeiro fica.
  */
 
 const json = (corpo: unknown, status: number) => new Response(JSON.stringify(corpo), { status, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });

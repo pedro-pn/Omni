@@ -487,6 +487,8 @@ test('status: posta em lotes de 250 com o mesmo id (a mídia sobe uma vez), com 
   const s = sessao('5547900000001');
   const relays = [];
   s.sock.relayMessage = async (jid, message, o) => relays.push({ jid, message, o });
+  const emitidas = [];
+  s.ev.on('messages.upsert', (u) => emitidas.push(u));
   p.attach(s.sock);
   const t = '5547900000001';
   const contatos = Array.from({ length: 600 }, (_, i) => `55479100${String(i).padStart(5, '0')}@s.whatsapp.net`);
@@ -508,6 +510,15 @@ test('status: posta em lotes de 250 com o mesmo id (a mídia sobe uma vez), com 
   assert.deepEqual(relays, []);
   await assert.rejects(p.executar({ telefone: t, acao: 'status', texto: 'oi', contatos: [] }), /sem_contatos/);
   await assert.rejects(p.executar({ telefone: t, acao: 'status', texto: 'oi', contatos: [eu] }), /sem_contatos/);
+  // O de texto não vai à Evolution (a rota do Omni registra com a cor).
+  assert.equal(s.chamadas.filter((c) => c[0] === 'send').length, 2);
+  assert.deepEqual(emitidas, []);
+  // O de foto vai, para a Evolution guardar e servir a mídia ao Omni (antes: "Este status abre só no celular").
+  s.sock.sendMessage = async (jid, m, o) => (s.chamadas.push(['send', jid, m, o]), { key: { id: 'FOTO1', remoteJid: jid, fromMe: true }, message: { imageMessage: { caption: 'Usina', mediaKey: 'k' } } });
+  const foto = { tipo: 'imagem', mimetype: 'image/jpeg', base64: Buffer.from('jpeg-falso').toString('base64') };
+  assert.deepEqual(await p.executar({ telefone: t, acao: 'status', texto: 'Usina', arquivo: foto, contatos: contatos.slice(0, 3) }), { id: 'FOTO1', contatos: 3 });
+  assert.deepEqual(s.chamadas.at(-1).slice(1, 3), ['status@broadcast', { image: Buffer.from('jpeg-falso'), mimetype: 'image/jpeg', caption: 'Usina' }]);
+  assert.deepEqual(emitidas, [{ messages: [{ key: { id: 'FOTO1', remoteJid: 'status@broadcast', fromMe: true }, message: { imageMessage: { caption: 'Usina', mediaKey: 'k' } } }], type: 'append' }]);
   // Visto: a chave do status leva quem postou.
   await p.executar({ telefone: t, acao: 'ler', jid: 'status@broadcast', mensagens: [{ id: 'STA1', participante: '5547900000077@s.whatsapp.net' }, { id: 'STA2' }] });
   assert.deepEqual(s.chamadas.at(-1), ['ler', [{ remoteJid: 'status@broadcast', id: 'STA1', fromMe: false, participant: '5547900000077@s.whatsapp.net' }]]);
