@@ -1,3 +1,4 @@
+import { mimetypeDoArquivo } from "@omni/core";
 import { createFileRoute } from "@tanstack/react-router";
 import { z } from "zod";
 
@@ -30,9 +31,10 @@ export const Route = createFileRoute("/api/whatsapp/arquivo")({
         const arquivo = form.get("arquivo");
         if (!chatId.success || !legenda.success || !(arquivo instanceof File)) return json({ erro: "Envio inválido." }, 400);
         try {
-          // Sem os parâmetros do tipo (ex.: "audio/webm;codecs=opus" da gravação do Chrome).
-          const mimetype = (arquivo.type || "application/octet-stream").split(";")[0]!.trim().toLowerCase();
           const voz = form.get("voz") === "1";
+          // Sem os parâmetros do tipo (ex.: "audio/webm;codecs=opus" da gravação do Chrome); arquivo
+          // sem tipo ou com o nome do Windows (ZIP: x-zip-compressed) pelo nome de sempre ou pela extensão.
+          const mimetype = voz ? (arquivo.type || "application/octet-stream").split(";")[0]!.trim().toLowerCase() : mimetypeDoArquivo(arquivo.type, arquivo.name);
           const r = await enviarPeloWhatsApp(personId, chatId.data, voz ? "" : legenda.data.trim(), {
             conteudo: Buffer.from(await arquivo.arrayBuffer()),
             mimetype,

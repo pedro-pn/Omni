@@ -10,7 +10,7 @@ import { getEnv } from "../server/env.ts";
 import { exigirModulo } from "../server/modulos.ts";
 import { personIdFromRequest } from "../server/session.ts";
 import { getPonteDeAcoes, getWhatsApp } from "../server/whatsapp.ts";
-import { enviarPeloWhatsApp, MAX_ARQUIVO, TIPOS_ARQUIVO } from "../server/whatsapp-envio.ts";
+import { enviarPeloWhatsApp, MAX_ARQUIVO } from "../server/whatsapp-envio.ts";
 import { ErroParaTela } from "./erros.ts";
 import { montarAgenda, nomeDoAutor } from "./nomes-whatsapp.ts";
 
@@ -165,10 +165,11 @@ export const encaminharMensagens = createServerFn({ method: "POST" })
         if (m.tipo !== "texto") {
           const w = getWhatsApp();
           const midia = w && getEnv().WHATSAPP_ENVIO === "real" ? await w.whatsapp.midia(origem.instancia, m.waId).catch(() => null) : null;
-          if (midia && TIPOS_ARQUIVO.test(midia.mimetype) && midia.conteudo.length <= MAX_ARQUIVO) {
+          // Qualquer tipo, como no WhatsApp (o tipo é normalizado no envio); até 16 MB.
+          if (midia && midia.conteudo.length && midia.conteudo.length <= MAX_ARQUIVO) {
             arquivo = { conteudo: midia.conteudo, mimetype: midia.mimetype, nome: m.arquivo ?? midia.nome ?? "arquivo" };
           } else if (getEnv().WHATSAPP_ENVIO === "real") {
-            throw new ErroParaTela("Não foi possível encaminhar um dos arquivos (tipo não aceito ou indisponível).");
+            throw new ErroParaTela(midia ? "Um dos arquivos passa de 16 MB e não dá para encaminhar pelo Omni." : "Não foi possível encaminhar um dos arquivos (não está mais disponível).");
           }
         }
         const texto = m.texto ?? (arquivo ? "" : `[${m.arquivo ?? m.tipo}]`);

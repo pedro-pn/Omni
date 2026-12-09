@@ -1,3 +1,4 @@
+import { comoSaiNoWhatsApp, mimetypeDoArquivo } from "@omni/core";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, Mic, Send, Timer, Trash2 } from "lucide-react";
 import { lazy, Suspense, useEffect, useRef, useState, type DragEvent, type FormEvent, type MutableRefObject } from "react";
@@ -40,7 +41,6 @@ const EditorDeImagem = lazy(() => import("./EditorDeImagem.tsx").then((m) => ({ 
 
 export const MAX_ARQUIVOS = 10;
 const MAX_BYTES = MAX_ARQUIVO_DIRETO;
-const TIPOS = "image/jpeg,image/png,image/webp,video/mp4,audio/*,application/pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.zip,.csv,.txt";
 
 /** Para a conversa entregar à caixa os arquivos soltos nela (arrastar e soltar). */
 export type AnexarNaCaixa = MutableRefObject<((arquivos: File[]) => void) | null>;
@@ -49,13 +49,11 @@ export type AnexarNaCaixa = MutableRefObject<((arquivos: File[]) => void) | null
 type Envio = { texto: string; arquivos: File[]; legendas: string[]; citada?: MensagemWhatsApp | null; mencoes: MencaoEscrita[] };
 type FalhaDoEnvio = Error & { restantes?: File[]; primeiroFalhou?: boolean };
 
+/** Qualquer arquivo sai, como no WhatsApp: no balão, foto, vídeo e áudio dos formatos dele; o resto, documento. */
 function tipoDoArquivo(f: File): MensagemWhatsApp["tipo"] {
   // Acima de 16 MB sai como documento (arquivo-grande.ts).
   if (vaiEmPartes(f.size)) return "documento";
-  if (f.type.startsWith("image/")) return "imagem";
-  if (f.type.startsWith("video/")) return "video";
-  if (f.type.startsWith("audio/")) return "audio";
-  return "documento";
+  return comoSaiNoWhatsApp(mimetypeDoArquivo(f.type, f.name));
 }
 
 async function enviarArquivo(chatId: string, original: File, legenda: string, aoProgredir?: (pct: number) => void) {
@@ -193,10 +191,18 @@ export function CaixaDeEscrever({
     if (!recebidos.length) return;
     // Arquivo novo é mensagem nova: sai da edição.
     if (editando) onEdicao?.();
-    // Acima de 500 MB nem entra (o WhatsApp aceitaria até 2 GB; o Omni manda até 500 MB).
+    // Acima de 500 MB nem entra (o WhatsApp aceitaria até 2 GB; o Omni manda até 500 MB). Vazio
+    // também não: é o que chega quando se arrasta uma pasta.
     const grandes = recebidos.filter((f) => f.size > MAX_ARQUIVO_WHATSAPP);
-    const novos = recebidos.filter((f) => f.size <= MAX_ARQUIVO_WHATSAPP);
-    const avisoGrandes = grandes.length ? `${grandes.map((f) => f.name).join(", ")}: grande demais (até 500 MB).` : null;
+    const vazios = recebidos.filter((f) => f.size === 0);
+    const novos = recebidos.filter((f) => f.size > 0 && f.size <= MAX_ARQUIVO_WHATSAPP);
+    const avisoGrandes =
+      [
+        grandes.length ? `${grandes.map((f) => f.name).join(", ")}: grande demais (até 500 MB).` : "",
+        vazios.length ? `${vazios.map((f) => f.name).join(", ")}: vazio ou pasta (para mandar uma pasta, compacte em ZIP).` : "",
+      ]
+        .filter(Boolean)
+        .join(" ") || null;
     setArquivos((atuais) => {
       const todos = [...atuais, ...novos];
       setAvisoArquivos(todos.length > MAX_ARQUIVOS ? `Até ${MAX_ARQUIVOS} arquivos por vez: os outros ficaram de fora.` : avisoGrandes);
@@ -707,7 +713,6 @@ export function CaixaDeEscrever({
             type="file"
             hidden
             multiple
-            accept={TIPOS}
             onChange={(e) => {
               adicionar([...(e.target.files ?? [])]);
               e.target.value = "";
