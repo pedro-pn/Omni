@@ -68,6 +68,11 @@ function useEventosAoVivo(ativo: boolean) {
         // evento malformado: ignora
       }
     });
+    // Agenda ou nomes do meu número mudaram (número recém-conectado): as listas mostram os nomes na hora.
+    fonte.addEventListener("whatsapp-nomes", () => {
+      listas.pedir(["whatsapp", "conversas"]);
+      listas.pedir(["whatsapp", "missao"]);
+    });
     // Mensagem saindo pelo Omni (qualquer caminho, em qualquer aba da pessoa): a conversa sobe na hora.
     fonte.addEventListener("whatsapp-envio", (e) => {
       try {

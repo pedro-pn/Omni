@@ -7,7 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { agendarAoConectar, FILA_AO_CONECTAR, ouvirConexoesDoWhatsApp, RODADAS_AO_CONECTAR } from "./ao-conectar.ts";
 
 describe("rodadas ao conectar", () => {
-  it("agenda as três rodadas do número, cada uma única na janela", async () => {
+  it("agenda as rodadas do número, cada uma única na janela de 2 min", async () => {
     const enviados: Array<{ nome: string; dados: object; opcoes: { startAfter: number; singletonKey: string; singletonSeconds: number } }> = [];
     const chaves = new Set<string>();
     const fila = {
@@ -20,10 +20,12 @@ describe("rodadas ao conectar", () => {
       },
     };
     const numero = randomUUID();
-    expect(await agendarAoConectar(fila, numero)).toBe(3);
+    expect(await agendarAoConectar(fila, numero)).toBe(RODADAS_AO_CONECTAR.length);
+    expect(RODADAS_AO_CONECTAR[0]).toBeLessThanOrEqual(20);
+    expect(enviados.every((e) => e.opcoes.singletonSeconds === 120)).toBe(true);
     expect(enviados.map((e) => [e.nome, e.opcoes.startAfter])).toEqual(RODADAS_AO_CONECTAR.map((s) => [FILA_AO_CONECTAR, s]));
     expect(enviados.every((e) => (e.dados as { numberId: string }).numberId === numero)).toBe(true);
-    // Caiu e voltou: nada de novo.
+    // Oscilou dentro da janela: nada de novo.
     expect(await agendarAoConectar(fila, numero)).toBe(0);
   });
 });

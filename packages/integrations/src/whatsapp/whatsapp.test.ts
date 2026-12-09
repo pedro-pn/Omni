@@ -711,6 +711,38 @@ describe("duração dos áudios (tempo total antes do play, 02/12/2026)", () => 
     const falha = evolution({ "POST chat/findMessages/omni-abc123": [{ status: 500, body: {} }] });
     await expect(falha.c.duracoesDosAudios("omni-abc123", ["5547900000078@s.whatsapp.net"])).rejects.toBeInstanceOf(WhatsAppError);
   });
+
+  it("figurinhas das mensagens (08/12/2026): só o tipo figurinha, página a página, com o SHA-256 do arquivo e sem baixar nada", async () => {
+    const sha = (n: number) => Buffer.alloc(32, n).toString("base64");
+    const { c, chamadas } = evolution({
+      "POST chat/findMessages/omni-abc123": [
+        {
+          status: 200,
+          body: {
+            messages: {
+              total: 4,
+              pages: 2,
+              records: [
+                { key: { id: "3EB0F1", fromMe: true }, messageTimestamp: 1793000000, message: { stickerMessage: { fileSha256: sha(1), mimetype: "image/webp" } } },
+                // A Evolution pode guardar os bytes como objeto ({ 0: …, 1: … }).
+                { key: { id: "3EB0F2", fromMe: false }, messageTimestamp: "1792000000", message: { stickerMessage: { fileSha256: { ...Buffer.alloc(32, 2) }, isLottie: true } } },
+                { key: { id: "3EB0F3" }, messageTimestamp: 1791000000, message: { stickerMessage: {} } },
+              ],
+            },
+          },
+        },
+        { status: 200, body: { messages: { total: 4, pages: 2, records: [{ key: { id: "id inválido!" }, messageTimestamp: 1, message: { stickerMessage: { fileSha256: sha(4) } } }] } } },
+      ],
+    });
+    const r = await c.figurinhasDasMensagens("omni-abc123");
+    expect(r).toEqual([
+      { waId: "3EB0F1", deMim: true, em: new Date(1793000000 * 1000), sha256: sha(1), lottie: false },
+      { waId: "3EB0F2", deMim: false, em: new Date(1792000000 * 1000), sha256: sha(2), lottie: true },
+    ]);
+    expect(chamadas.map((x) => x.body)).toEqual([1, 2].map((page) => ({ where: { messageType: "stickerMessage" }, page, offset: 200 })));
+    const falha = evolution({ "POST chat/findMessages/omni-abc123": [{ status: 500, body: {} }] });
+    await expect(falha.c.figurinhasDasMensagens("omni-abc123")).rejects.toBeInstanceOf(WhatsAppError);
+  });
 });
 
 describe("corte de texto sem partir emoji (03/12/2026)", () => {

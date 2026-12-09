@@ -46,6 +46,14 @@ RUN node /tmp/omni-reenvio/patch-reenvio-midia.mjs \
     && node --check /evolution/node_modules/baileys/lib/Socket/messages-send.js \
     && node /tmp/omni-reenvio/reenvio-midia.test.mjs \
     && rm -r /tmp/omni-reenvio
+# Mídia antiga, de verdade: o pedido de reenvio ao celular não saía (o código do erro vem em output.statusCode; 403 de fora) e saía com a chave em base64 lida como vazia (erro 3 do celular).
+COPY patch-reenvio-pedido.mjs reenvio-pedido.test.mjs /tmp/omni-pedido/
+RUN node /tmp/omni-pedido/patch-reenvio-pedido.mjs \
+    && node --check /evolution/node_modules/baileys/lib/Utils/messages.js \
+    && node --check /evolution/node_modules/baileys/lib/Utils/messages-media.js \
+    && node -e 'import("/evolution/node_modules/baileys/lib/index.js").then(() => console.log("BAILEYS_MODULE_LOAD_OK"))' \
+    && node /tmp/omni-pedido/reenvio-pedido.test.mjs \
+    && rm -r /tmp/omni-pedido
 # Status: o Omni liga o readStatus (sem ele o status@broadcast nem chega); a leitura automática sai e o status não pede a foto de status@broadcast (60 s de espera na fila do número).
 COPY patch-status.mjs status.test.mjs /tmp/omni-status/
 RUN node /tmp/omni-status/patch-status.mjs \
@@ -68,6 +76,7 @@ LABEL com.filtrovali.patch-contatos="evolution-contact-names-2"
 LABEL com.filtrovali.patch-lid="evolution-lid-mapping-2"
 LABEL com.filtrovali.patch-ligacoes="historico-ligacoes-1"
 LABEL com.filtrovali.patch-reenvio-midia="baileys-media-retry-timeout-1"
+LABEL com.filtrovali.patch-reenvio-pedido="baileys-media-retry-request-1"
 LABEL com.filtrovali.app="omni"
 # Trava do Omni: não sobe sem chave geral forte nem sem senha do banco (o compose
 # de produção não pode exigir as variáveis fora do perfil "whatsapp").

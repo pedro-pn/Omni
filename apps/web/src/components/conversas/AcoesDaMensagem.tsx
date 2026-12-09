@@ -147,6 +147,7 @@ function useReagir() {
 /** Seta do menu (ao passar o mouse) + menu; o botão direito no balão abre o mesmo menu. */
 export function MenuDaMensagem({ m, children }: { m: MensagemWhatsApp; children: ReactNode }) {
   const a = useAcoes();
+  const qc = useQueryClient();
   const [pos, setPos] = useState<{ x: number; y: number } | null>(null);
   const [emojis, setEmojis] = useState(false);
   const [contato, setContato] = useState(false);
@@ -208,7 +209,13 @@ export function MenuDaMensagem({ m, children }: { m: MensagemWhatsApp; children:
       ? {
           rotulo: "Adicionar às minhas figurinhas",
           icone: Sticker,
-          fazer: () => acao.mutate(() => guardarFigurinha({ data: { mensagemId: m.id } }).then(() => a.aviso("Figurinha guardada nas suas."))),
+          fazer: () =>
+            acao.mutate(() =>
+              guardarFigurinha({ data: { mensagemId: m.id } }).then(() => {
+                void qc.invalidateQueries({ queryKey: ["whatsapp", "figurinhas"] });
+                a.aviso("Figurinha guardada nas suas.");
+              }),
+            ),
         }
       : null,
     // Responder em particular (como no WhatsApp): abre a conversa com quem escreveu, já citando.

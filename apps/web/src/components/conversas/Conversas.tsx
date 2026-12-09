@@ -115,6 +115,7 @@ import { ImagemComPrevia } from "../comum/ImagemComPrevia.tsx";
 import { NovoGrupo, useAbrirDados } from "./DadosDaConversa.tsx";
 import { PreviaDoLink, primeiroLink, TextoComLinks } from "./Links.tsx";
 import { horaSP, quandoCurto, separadorDoDia } from "../../lib/datas-sp.ts";
+import { blocosDaConversa } from "../../lib/sequencias.ts";
 import { favoritarConversa, fixarConversa, mensagensFavoritas, salvarContatoWhatsApp } from "../../lib/whatsapp-acoes-fns.ts";
 import { corDoAutor, FotoDoAutor } from "./AutorDoGrupo.tsx";
 import {
@@ -1157,14 +1158,6 @@ function LinhaDeChamada({ m }: { m: MensagemWhatsApp }) {
   );
 }
 
-/** Grupo: a mensagem abre uma sequência (mostra nome e foto) se a anterior é de outra pessoa, de outro dia ou não é mensagem. */
-function inicioDaSequencia(itens: Array<{ k: string; m?: MensagemWhatsApp }>, i: number, novoDia: boolean): boolean {
-  const atual = itens[i]?.m;
-  const antes = itens[i - 1]?.m;
-  if (novoDia || !atual || !antes || antes.chamada || antes.deMim !== atual.deMim) return true;
-  return (antes.autorId ?? antes.autor) !== (atual.autorId ?? atual.autor);
-}
-
 /** Marcação clicada: abre (ou cria) a conversa com a pessoa no mesmo número. */
 async function abrirConversaDaMencao(numberId: string, m: Mencao) {
   if (!m.telefone) return;
@@ -1179,16 +1172,14 @@ async function abrirConversaDaMencao(numberId: string, m: Mencao) {
 function Balao({
   m,
   grupo,
-  chatId,
   numberId,
   inicio = true,
 }: {
   m: MensagemWhatsApp;
   grupo: boolean;
-  chatId?: string;
   /** Número da conversa (marcação clicada abre a conversa com a pessoa nele). */
   numberId?: string;
-  /** Primeira de uma sequência da mesma pessoa (grupo: nome e foto). */ inicio?: boolean;
+  /** Primeira de uma sequência da mesma pessoa (grupo: o nome; a foto fica ao lado da sequência). */ inicio?: boolean;
 }) {
   if (m.chamada) return <LinhaDeChamada m={m} />;
   const comAutor = grupo && !m.deMim;
@@ -1211,11 +1202,10 @@ function Balao({
     ) : null;
   return (
     <div
-      className={`group/linha flex gap-2 ${m.deMim ? "justify-end" : "justify-start"} ${comAutor && !inicio ? "pl-10" : ""} ${m.pendente ? "motion-safe:animate-[omni-entrar_160ms_ease-out]" : ""} ${selecionando && m.waId ? "cursor-pointer" : ""} ${marcada ? "rounded-md bg-azul/10" : ""}`}
+      className={`group/linha flex gap-2 ${m.deMim ? "justify-end" : "justify-start"} ${m.pendente ? "motion-safe:animate-[omni-entrar_160ms_ease-out]" : ""} ${selecionando && m.waId ? "cursor-pointer" : ""} ${marcada ? "rounded-md bg-azul/10" : ""}`}
       onClick={selecionando && m.waId ? () => acoes?.alternarSelecao(m) : undefined}
     >
       {selecionando && m.waId && <input type="checkbox" readOnly checked={marcada} aria-label="Selecionar mensagem" className={`mt-2 ${m.deMim ? "order-first mr-auto" : ""}`} />}
-      {comAutor && inicio && chatId && <FotoDoAutor chatId={chatId} autorId={m.autorId} nome={m.autor} />}
       <div className={`flex max-w-[80%] flex-col ${m.deMim ? "items-end" : "items-start"}`}>
       <MenuDaMensagem m={m}>
       <div
@@ -1487,7 +1477,6 @@ export function PainelConversa({
     })),
     { aoLerTudo: () => (conversa.naoLidas > 0 || conversa.marcadaNaoLida ? lerTudo() : undefined) },
   );
-  let dia = "";
   return (
     <ProvedorDeAcoes value={acoes}>
     <div className="relative flex min-h-0 flex-1 flex-col" {...soltar.props}>
@@ -1653,27 +1642,56 @@ export function PainelConversa({
             </button>
           </div>
         )}
-        {itens?.map((item, i) => {
-          const em = new Date(item.em);
-          const d = separadorDoDia(em);
-          const novoDia = d !== dia;
-          dia = d;
-          return (
-            <div key={item.id} data-msg={item.id}>
-              {novoDia && (
-                <p className="my-3 text-center">
-                  <span className="rounded-full bg-superficie px-2.5 py-0.5 text-xs text-muted shadow-sm">{d}</span>
-                </p>
-              )}
-              {rolagem.divisor?.id === item.id && <AvisoNaoLidas n={rolagem.divisor.n} />}
-              {item.k === "wa" ? (
-                <Balao m={item.m} grupo={conversa.grupo} chatId={conversa.id} numberId={conversa.numero.id} inicio={inicioDaSequencia(itens, i, novoDia)} />
+        {itens &&
+          blocosDaConversa(itens, { grupo: conversa.grupo, divisor: rolagem.divisor?.id ?? null, diaDe: separadorDoDia }).map(({ autor, itens: doBloco }) => {
+            const [primeiro, ...resto] = doBloco;
+            const item = primeiro!.item;
+            const cabeca = (
+              <>
+                {primeiro!.novoDia && (
+                  <p className="my-3 text-center">
+                    <span className="rounded-full bg-superficie px-2.5 py-0.5 text-xs text-muted shadow-sm">{primeiro!.dia}</span>
+                  </p>
+                )}
+                {rolagem.divisor?.id === item.id && <AvisoNaoLidas n={rolagem.divisor.n} />}
+              </>
+            );
+            const balao = (x: (typeof itens)[number], inicio: boolean) =>
+              x.k === "wa" ? (
+                <Balao m={x.m} grupo={conversa.grupo} numberId={conversa.numero.id} inicio={inicio} />
               ) : (
-                <CartaoEmail e={item.e} onAbrir={(id) => contato?.onAbrirEmail(id)} />
-              )}
-            </div>
-          );
-        })}
+                <CartaoEmail e={x.e} onAbrir={(id) => contato?.onAbrirEmail(id)} />
+              );
+            if (!autor)
+              return (
+                <div key={item.id} data-msg={item.id}>
+                  {cabeca}
+                  {balao(item, true)}
+                </div>
+              );
+            // Grupo: a sequência da mesma pessoa num bloco, com a foto ao lado acompanhando a rolagem
+            // até a última mensagem dela (lib/sequencias.ts).
+            return (
+              <div key={item.id} data-msg={item.id}>
+                {cabeca}
+                <div className="flex gap-2">
+                  <div className="w-8 shrink-0">
+                    <div className="sticky top-2">
+                      <FotoDoAutor chatId={conversa.id} autorId={autor.id} nome={autor.nome} />
+                    </div>
+                  </div>
+                  <div className="min-w-0 flex-1 space-y-2">
+                    {balao(item, true)}
+                    {resto.map((x) => (
+                      <div key={x.item.id} data-msg={x.item.id}>
+                        {balao(x.item, false)}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            );
+          })}
       </div>
       <SetaParaBaixo visivel={!rolagem.noFim || rolagem.naoLidasAbaixo > 0} naoLidas={rolagem.naoLidasAbaixo} onClick={rolagem.descer} />
       </div>

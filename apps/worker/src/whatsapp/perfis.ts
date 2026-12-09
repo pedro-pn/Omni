@@ -13,6 +13,7 @@ import { and, eq, isNull, sql } from "drizzle-orm";
  * A foto não é baixada: guarda-se o endereço no WhatsApp, lido pelo servidor
  * do Omni quando alguém que vê o número abre a lista (/api/whatsapp/foto).
  *
+ * Nome mudou: aviso `omni_whatsapp` com o `numberId` (sem `chatId`), que o web repassa só ao dono.
  * Número que acabou de conectar (`numberId` + `todosOsGrupos`, job whatsapp-ao-conectar, 0106): só
  * ele, e os grupos ainda sem nome pegam o nome numa leitura só de todos os grupos — sem isso, um
  * número com 100 grupos levava horas mostrando "Grupo" (20 por rodada de 30 min).
@@ -31,6 +32,7 @@ export async function atualizarPerfis(
     .where(and(eq(schema.whatsappNumbers.status, "conectado"), opcoes.numberId ? eq(schema.whatsappNumbers.id, opcoes.numberId) : undefined));
   for (const n of numeros) {
     r.numeros += 1;
+    const antes = r.atualizadas;
     let lista;
     try {
       const [conversas, contatos] = await Promise.all([fonte.conversas(n.instanceName), fonte.contatos(n.instanceName)]);
@@ -99,6 +101,9 @@ export async function atualizarPerfis(
         if (x?.mudou) r.atualizadas += 1;
       }
     }
+    // Nomes novos (08/12/2026): a tela do dono recarrega as listas na hora (evento whatsapp-nomes),
+    // sem esperar a recarga de 1 min — quem acabou de conectar vê os nomes chegando.
+    if (r.atualizadas > antes) await db.execute(sql`SELECT pg_notify('omni_whatsapp', ${JSON.stringify({ numberId: n.id, nomes: true })})`);
   }
   return r;
 }

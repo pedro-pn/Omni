@@ -240,8 +240,12 @@ omni-stg --profile whatsapp ps
 docker ps --format '{{.Names}}\t{{.Ports}}' | grep evolution   # nenhuma porta publicada
 ```
 
-Só com um **número de teste** (um número fica num sistema só: pareá-lo aqui o tira da produção) e com as
-quatro `WHATSAPP_*` e `EVOLUTION_POSTGRES_PASSWORD` preenchidas no `.env.staging` (vazias por padrão).
+Só com um **número de teste** (um número fica num sistema só: pareá-lo aqui o tira da produção) e com o
+bloco do WhatsApp do `.env.staging` todo preenchido (vazio por padrão; valores fixos e segredos no comentário
+do `deploy/staging.env.example`): as quatro `WHATSAPP_*` da Evolution, `EVOLUTION_POSTGRES_PASSWORD` e a ponte
+de ações (`WHATSAPP_ACOES_URL`/`WHATSAPP_ACOES_TOKEN`, sem ela não há agenda do celular, figurinhas do celular,
+status nem etiquetas). `CHAMADA_PONTE` fica vazia enquanto as chamadas estão desligadas. Depois de publicar, a
+primeira subida da Evolution é à mão, pelo comando acima (o `publicar.sh` só atualiza a que já roda).
 Depois: entre com a conta dona do número de teste, abra **Conversas** e leia o QR code (nunca um número que esteja no Prisma). Detalhes: `docs/integracoes/whatsapp-evolution.md`.
 
 **Chamadas no staging** (perfil `chamadas`, junto do `whatsapp`; variáveis no fim de `deploy/staging.env.example`, com `CHAMADA_MODO=teste` e a lista dos números da equipe):

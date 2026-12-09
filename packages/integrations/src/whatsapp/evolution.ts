@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 import { segundosDoAudio } from "./duracao-audio.ts";
-import { WhatsAppError, type ChaveDaMensagem, type ConfigWebhook, type EstadoConexao, type ProdutoDoCatalogo, type WhatsApp } from "./tipos.ts";
+import { WhatsAppError, type ChaveDaMensagem, type ConfigWebhook, type EstadoConexao, type FigurinhaNaMensagem, type ProdutoDoCatalogo, type WhatsApp } from "./tipos.ts";
 
 /**
  * Evolution API 2.3.7 (Baileys, pareamento por QR code) — a Evolution própria
@@ -378,6 +378,47 @@ export class EvolutionClient implements WhatsApp {
    * de antes de o Omni guardar a duração. `jids`: o endereço da conversa e o @lid (remoteJid ou
    * remoteJidAlt na Evolution). Até `maxPaginas` páginas de 200 por endereço, das mais novas.
    */
+  /**
+   * As figurinhas das mensagens guardadas na Evolution — o histórico do pareamento e as que chegaram
+   * depois —, das mais novas: id da mensagem, se fui eu que mandei, quando e o SHA-256 do arquivo (o
+   * mesmo que identifica a favorita do celular). Sem baixar arquivo. Até `maxPaginas` páginas de 200.
+   */
+  async figurinhasDasMensagens(instancia: string, maxPaginas = 25): Promise<FigurinhaNaMensagem[]> {
+    const r: FigurinhaNaMensagem[] = [];
+    const base64 = (v: unknown) =>
+      typeof v === "string" ? v : v && typeof v === "object" ? Buffer.from(Object.values(v as Record<string, number>)).toString("base64") : null;
+    for (let pagina = 1; pagina <= maxPaginas; pagina += 1) {
+      const resposta = await this.chamar("POST", "chat/findMessages", instancia, { where: { messageType: "stickerMessage" }, page: pagina, offset: 200 });
+      if (resposta.status !== 200) this.falha("chat/findMessages", resposta.status);
+      const m = z
+        .object({
+          messages: z.object({
+            pages: z.number(),
+            records: z.array(
+              z
+                .object({
+                  key: z.object({ id: z.string(), fromMe: z.boolean().nullable().optional() }).loose(),
+                  messageTimestamp: z.union([z.number(), z.string()]).nullable().optional(),
+                  message: z.record(z.string(), z.unknown()).nullable().optional(),
+                })
+                .loose(),
+            ),
+          }),
+        })
+        .safeParse(resposta.dados);
+      if (!m.success) throw new WhatsAppError("Resposta inesperada da Evolution", 502);
+      for (const x of m.data.messages.records) {
+        const fig = x.message?.stickerMessage as Record<string, unknown> | undefined;
+        const sha256 = base64(fig?.fileSha256);
+        const segundos = Number(x.messageTimestamp);
+        if (!fig || !sha256 || !/^[A-Za-z0-9+/]{43}=$/.test(sha256) || !Number.isFinite(segundos) || !/^[A-Za-z0-9]{6,128}$/.test(x.key.id)) continue;
+        r.push({ waId: x.key.id, deMim: x.key.fromMe === true, em: new Date(segundos * 1000), sha256, lottie: fig.isLottie === true || /was|lottie/i.test(String(fig.mimetype ?? "")) });
+      }
+      if (pagina >= m.data.messages.pages) break;
+    }
+    return r;
+  }
+
   async duracoesDosAudios(instancia: string, jids: string[], maxPaginas = 5): Promise<Map<string, number>> {
     const r = new Map<string, number>();
     for (const jid of new Set(jids)) {
