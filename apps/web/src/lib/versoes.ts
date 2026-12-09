@@ -30,6 +30,7 @@ export const VERSOES: Versao[] = [
       "Qualquer tipo de arquivo sai pelo WhatsApp do Omni (ZIP, RAR, 7z, DWG, APK…), como documento.",
     ],
     correcoes: [
+      "Marcar com @ e o nome completo: a lista continua aberta depois do espaço do nome, e \"@Nome\" escrito sem escolher na lista também marca a pessoa no WhatsApp.",
       "Status postado para uma agenda grande sai na hora e aparece em Meu status.",
       "ZIP enviado do Windows não é mais recusado.",
       "Encaminhar mensagem de voz e arquivos de qualquer tipo.",
