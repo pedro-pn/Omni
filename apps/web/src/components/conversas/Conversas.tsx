@@ -91,9 +91,10 @@ import {
 } from "../../lib/whatsapp-aparelho.ts";
 import {
   conectarMeuWhatsApp,
-  meuWhatsApp,
   type MeuWhatsApp,
 } from "../../lib/meu-whatsapp-fns.ts";
+import { reconectando } from "../../lib/whatsapp-conexao.ts";
+import { useMeuWhatsApp } from "./useMeuWhatsApp.ts";
 import {
   AbasOrganizacao,
   filtrarPorAba,
@@ -149,7 +150,7 @@ export { quandoCurto };
 /** Com o Omni aberto, baixa para este aparelho o histórico do WhatsApp da pessoa (continua de onde parou). */
 export function useSincronizarHistoricoDoWhatsApp(personId: string) {
   const qc = useQueryClient();
-  const meu = useQuery({ queryKey: ["whatsapp", "meu"], queryFn: () => meuWhatsApp(), staleTime: 30_000 });
+  const meu = useMeuWhatsApp();
   const n = meu.data?.disponivel ? meu.data.numero : null;
   const numberId = n && n.status !== "removido" && n.status !== "criado" ? n.id : null;
   useEffect(() => {
@@ -601,15 +602,14 @@ export function ListaConversas({
   // e as que mantém arquivadas (menu ⋮, não voltam), numa linha no topo da lista.
   const [verArquivadas, setVerArquivadas] = useState(false);
   const [mostrarQr, setMostrarQr] = useState(false);
-  const meu = useQuery({
-    queryKey: ["whatsapp", "meu"],
-    queryFn: () => meuWhatsApp(),
-    staleTime: 30_000,
-  });
+  const meu = useMeuWhatsApp();
+  // Queda de segundos (a Evolution reconecta sozinha): "Reconectando…", não "desconectado" (09/12/2026).
+  const voltando = Boolean(meu.data?.disponivel && meu.data.numero?.reconectando);
   const precisaConectar = Boolean(
     meu.data?.disponivel &&
     meu.data.podeConectar &&
-    meu.data.numero?.status !== "conectado",
+    meu.data.numero?.status !== "conectado" &&
+    !voltando,
   );
   const termo = busca.trim().toLowerCase();
   // Contatos salvos na busca (como no WhatsApp Web): começar a conversa com quem ainda não está na lista.
@@ -704,6 +704,12 @@ export function ListaConversas({
       <BarraDoWhatsApp numero={meu.data?.numero ?? null} onSelecionar={onSelecionar} onFavoritas={() => setVerFavoritas(true)} />
       {!termo && !verArquivadas && <AbasOrganizacao tipo="conversa" aba={aba} onAba={setAba} semArquivadas filtros={filtros} />}
       <ul className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden" {...soltarSoNasLinhas}>
+        {voltando && (
+          <li role="status" className="flex items-center gap-2 border-b border-linha bg-superficie-2 px-4 py-2 text-sm text-muted">
+            <LoaderCircle size={16} aria-hidden className="shrink-0 animate-spin text-floresta-texto" />
+            Reconectando ao WhatsApp… leva só alguns segundos.
+          </li>
+        )}
         {precisaConectar && (
           <li className="border-b border-linha bg-superficie-2">
             {mostrarQr ? (

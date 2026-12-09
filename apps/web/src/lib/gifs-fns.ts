@@ -38,7 +38,15 @@ const giphyGif = z
   })
   .loose();
 
-export type GifNaTela = { id: string; titulo: string; previa: string };
+/** `mp4`: o vídeo que sai no WhatsApp (endereço do GIPHY, só para devolver ao enviar; a tela não o abre). */
+export type GifNaTela = { id: string; titulo: string; previa: string; mp4?: string };
+
+/** Só mídia do GIPHY (o servidor baixa com as travas de rede). */
+const MP4_DO_GIPHY = /^https:\/\/media\d*\.giphy\.com\//;
+const mp4De = (g: z.infer<typeof giphyGif>) => {
+  const u = g.images.fixed_width?.mp4 ?? g.images.original_mp4?.mp4;
+  return u && MP4_DO_GIPHY.test(u) ? u : undefined;
+};
 
 async function giphy(caminho: string, parametros: Record<string, string>): Promise<unknown> {
   const chave = getEnv().GIPHY_API_KEY;
@@ -70,19 +78,26 @@ export const buscarGifs = createServerFn({ method: "GET" })
         const g = giphyGif.safeParse(x);
         if (!g.success) return [];
         const previa = g.data.images.fixed_width_small?.webp ?? g.data.images.fixed_width_small?.url ?? g.data.images.fixed_width?.webp;
-        return previa ? [{ id: g.data.id, titulo: g.data.title ?? "GIF", previa: enderecoDoProxy(segredo, previa) }] : [];
+        const mp4 = mp4De(g.data);
+        return previa ? [{ id: g.data.id, titulo: g.data.title ?? "GIF", previa: enderecoDoProxy(segredo, previa), ...(mp4 ? { mp4 } : {}) }] : [];
       }),
     };
   });
 
-/** Manda o GIF na conversa (o MP4 do GIPHY, baixado pelo servidor com as travas de rede). */
+/**
+ * Manda o GIF na conversa (o MP4 do GIPHY, baixado pelo servidor com as travas de rede). Com o
+ * endereço que a busca trouxe, não consulta o GIPHY de novo (09/12/2026: uma ida a menos no envio).
+ */
 export const enviarGif = createServerFn({ method: "POST" })
-  .validator(z.object({ chatId: z.uuid(), id: z.string().regex(/^[A-Za-z0-9]{1,40}$/) }))
+  .validator(z.object({ chatId: z.uuid(), id: z.string().regex(/^[A-Za-z0-9]{1,40}$/), mp4: z.string().max(2000).regex(MP4_DO_GIPHY).optional() }))
   .handler(async ({ data }): Promise<{ modo: "ensaio" | "real" }> => {
     const personId = await pessoa();
-    const g = giphyGif.safeParse((z.object({ data: z.unknown() }).safeParse(await giphy(data.id, {})).data ?? { data: null }).data);
-    const mp4 = g.success ? (g.data.images.fixed_width?.mp4 ?? g.data.images.original_mp4?.mp4) : undefined;
-    if (!mp4 || !/^https:\/\/media\d*\.giphy\.com\//.test(mp4)) throw new ErroParaTela("Este GIF não pode ser enviado.");
+    let mp4 = data.mp4;
+    if (!mp4) {
+      const g = giphyGif.safeParse((z.object({ data: z.unknown() }).safeParse(await giphy(data.id, {})).data ?? { data: null }).data);
+      mp4 = g.success ? mp4De(g.data) : undefined;
+    }
+    if (!mp4) throw new ErroParaTela("Este GIF não pode ser enviado.");
     let video: Buffer;
     try {
       video = (await buscarComTravas(mp4, { aceita: (t) => t === "video/mp4", maxBytes: 16 * 1024 * 1024, accept: "video/mp4" })).conteudo;

@@ -48,6 +48,22 @@ const ESTADO_NA_CONVERSA = { digitando: 'composing', gravando: 'recording', paus
 const MAX_RECIBOS = 20_000;
 const semAparelho = (j) => String(j ?? '').replace(/:\d+@/, '@');
 
+// O que a ponte manda numa conversa entra na conversa de quem mandou (09/12/2026). O Baileys da
+// Evolution roda com emitOwnEvents desligado (a Evolution guarda o que ela mesma manda): o que sai
+// pelo socket da ponte não voltava como messages.upsert, a Evolution não guardava nem avisava o
+// Omni, e o GIF (e a mensagem na conversa temporária, o arquivo grande) saía para o contato mas
+// não aparecia no chat de quem mandou — nem abria a mídia, que o Omni lê da Evolution. Emite o
+// que o Baileys emitiria com emitOwnEvents ('append'), como a Evolution faz com a resposta
+// automática das chamadas; ela guarda, manda ao webhook e acompanha os recibos.
+export function avisarQueSaiu(sock, msg) {
+  if (!msg?.key?.id || !msg.message) return;
+  try {
+    sock.ev?.emit?.('messages.upsert', { messages: [msg], type: 'append' });
+  } catch {
+    // Só o registro no Omni depende disto: a mensagem já saiu.
+  }
+}
+
 // Os destinatários de um status (o meu e a revogação dele): os contatos da lista, de 250 em 250, e o
 // meu número no primeiro lote, como faz o celular — o Baileys manda a chave do status aos aparelhos de
 // quem está na lista (menos este); sem o meu número, o celular e o WhatsApp Web do dono recebiam o
@@ -757,6 +773,7 @@ export class PonteDeAcoes {
           : undefined;
         const r = await l.sock.sendMessage(jid, conteudo, { ephemeralExpiration: exp, ...(quoted ? { quoted } : {}) });
         if (!r?.key?.id) throw Object.assign(new Error('falhou'), { status: 502 });
+        avisarQueSaiu(l.sock, r);
         return { id: r.key.id, jid: r.key.remoteJid };
       }
       case 'gif': {
@@ -770,6 +787,7 @@ export class PonteDeAcoes {
         const legenda = typeof corpo.legenda === 'string' && corpo.legenda.trim() ? corpo.legenda.trim().slice(0, 1024) : undefined;
         const r = await l.sock.sendMessage(jid, { video: dados, gifPlayback: true, mimetype: 'video/mp4', caption: legenda }, exp ? { ephemeralExpiration: exp } : {});
         if (!r?.key?.id) throw Object.assign(new Error('falhou'), { status: 502 });
+        avisarQueSaiu(l.sock, r);
         return { id: r.key.id, jid: r.key.remoteJid };
       }
       case 'status': {
@@ -1021,6 +1039,7 @@ export class PonteDeAcoes {
       if (recebidos !== tamanho) throw Object.assign(new Error('incompleto'), { status: 400 });
       const r = await l.sock.sendMessage(jid, { document: { url: caminho }, mimetype, fileName: nome, caption: legenda }, exp ? { ephemeralExpiration: exp } : {});
       if (!r?.key?.id) throw Object.assign(new Error('falhou'), { status: 502 });
+      avisarQueSaiu(l.sock, r);
       return { id: r.key.id, jid: r.key.remoteJid };
     } finally {
       await fsp.rm(caminho, { force: true });
