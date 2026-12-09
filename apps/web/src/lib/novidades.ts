@@ -31,7 +31,7 @@ export const NOVIDADES: Novidade[] = [
   {
     id: "selecionar-arrastando",
     titulo: "Selecione mensagens arrastando",
-    texto: "Clique numa mensagem e arraste até outra: as do caminho ficam selecionadas, para encaminhar, copiar, favoritar ou apagar de uma vez. Perto da borda, a conversa rola sozinha.",
+    texto: "Clique numa mensagem e arraste até outra: as do caminho ficam selecionadas, para encaminhar, copiar, favoritar ou apagar de uma vez. Perto da borda, a conversa rola sozinha; Esc desfaz a seleção.",
     imagem: {
       src: "/novidades/selecionar-arrastando.gif",
       largura: 720,

@@ -384,7 +384,8 @@ export function AudioComVelocidade({ src, deMim, m }: { src: string; deMim: bool
         }}
         aria-label="Posição no áudio"
         aria-valuetext={`${formatarDuracao(atual)} de ${formatarDuracao(total)}`}
-        className={`h-1 min-w-0 flex-1 cursor-pointer disabled:cursor-default ${deMim ? "accent-white" : naoOuvido ? "accent-contador" : "accent-floresta"}`}
+        // Altura de verdade (h-5): com h-1 o Firefox corta a bolinha e o anel dela na caixa do campo; a linha segue fina.
+        className={`h-5 min-w-0 flex-1 cursor-pointer disabled:cursor-default ${deMim ? "accent-white" : naoOuvido ? "accent-contador" : "accent-floresta"}`}
       />
       <span className={`flex w-12 shrink-0 items-center justify-end gap-1 text-xs tabular-nums ${sub}`}>
         {naoOuvido && <span className="size-1.5 shrink-0 rounded-full bg-contador" title="Não ouvido" aria-hidden />}

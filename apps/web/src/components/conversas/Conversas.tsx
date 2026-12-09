@@ -1356,6 +1356,18 @@ export function PainelConversa({
   const [selecionadas, setSelecionadas] = useState<Set<string> | null>(null);
   // Clicar numa mensagem e arrastar até outra seleciona as do caminho (como num gerenciador de arquivos).
   const arrastar = useArrastarParaSelecionar({ ativo: aba === "mensagens", selecionadas, definir: setSelecionadas });
+  // Esc desfaz a seleção, como no WhatsApp Web — depois do que estiver por cima dela: diálogo, menu da
+  // mensagem ou a caixa de escrever, que trata o Esc dela (sair da edição) antes.
+  useEffect(() => {
+    if (!selecionadas) return;
+    const esc = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented || document.querySelector("dialog[open], [role='menu']")) return;
+      e.preventDefault();
+      setSelecionadas(null);
+    };
+    window.addEventListener("keydown", esc);
+    return () => window.removeEventListener("keydown", esc);
+  }, [selecionadas]);
   const [avisoAcao, setAvisoAcao] = useState<string | null>(null);
   useEffect(() => {
     // "Responder em particular" (mensagem do grupo): a conversa abre já respondendo.

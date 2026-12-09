@@ -419,7 +419,7 @@ export function BarraDeSelecao({ fechar }: { fechar: () => void }) {
   const botao = "flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-sm font-medium hover:bg-superficie-2 disabled:opacity-50";
   return (
     <div className="flex items-center gap-2 border-b border-linha bg-superficie px-4 py-2">
-      <button type="button" onClick={fechar} aria-label="Cancelar a seleção" className="rounded p-1 hover:bg-superficie-2">
+      <button type="button" onClick={fechar} aria-label="Cancelar a seleção" title="Cancelar a seleção (Esc)" className="rounded p-1 hover:bg-superficie-2">
         <X size={18} aria-hidden />
       </button>
       <span className="flex-1 text-sm font-medium">

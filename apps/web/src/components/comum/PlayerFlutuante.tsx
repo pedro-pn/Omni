@@ -125,7 +125,8 @@ export function PlayerFlutuante() {
           onChange={(e) => posicionar(Number(e.target.value))}
           aria-label="Posição no áudio"
           aria-valuetext={`${formatarDuracao(p.atual)} de ${formatarDuracao(total)}`}
-          className="mt-1 block h-1 w-full cursor-pointer accent-floresta disabled:cursor-default"
+          // Caixa alta o bastante para a bolinha (o Firefox corta o que passa dela); a margem negativa mantém a altura do balão.
+          className="-mb-2 -mt-1 block h-5 w-full cursor-pointer accent-floresta disabled:cursor-default"
         />
       </div>
       <div className="flex shrink-0 flex-col items-center gap-0.5">

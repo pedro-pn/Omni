@@ -26,13 +26,14 @@ export const VERSOES: Versao[] = [
       "Figurinhas com pastas, as Recentes e as favoritas do celular.",
       "Ao conectar o WhatsApp, nomes, fotos e contatos aparecem na hora.",
       "Novidades juntas num diálogo só, o botão Novidades no trilho e esta página Sobre o Omni.",
-      "Selecionar mensagens arrastando: clique numa mensagem e arraste até outra.",
+      "Selecionar mensagens arrastando: clique numa mensagem e arraste até outra. Esc desfaz a seleção.",
       "Qualquer tipo de arquivo sai pelo WhatsApp do Omni (ZIP, RAR, 7z, DWG, APK…), como documento.",
     ],
     correcoes: [
       "Status postado para uma agenda grande sai na hora e aparece em Meu status.",
       "ZIP enviado do Windows não é mais recusado.",
       "Encaminhar mensagem de voz e arquivos de qualquer tipo.",
+      "A bolinha da barra do áudio aparece inteira no Firefox.",
     ],
   },
   {
