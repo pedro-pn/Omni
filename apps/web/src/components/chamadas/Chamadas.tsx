@@ -5,7 +5,9 @@ import { MessageCircle, Mic, MicOff, Pause, Phone, PhoneCall, PhoneIncoming, Pho
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { acaoChamada, painelChamadas, type PainelChamadas } from "../../lib/chamadas-fns.ts";
+import { tipoDoErro } from "../../lib/erro-de-rota.ts";
 import { acompanharLigacaoFeita, type LigacaoAcompanhada } from "../../lib/fim-da-ligacao.ts";
+import { suspeitarForaDoAr } from "../../lib/servidor-fora-do-ar.ts";
 import { chamandoOContato, tocarTomDeChamada } from "../../lib/tom-de-chamada.ts";
 import { CampoDeLigar } from "./CampoDeLigar.tsx";
 import { ItemDeLigacao } from "./ItemDeLigacao.tsx";
@@ -158,6 +160,9 @@ export function Chamadas({
   const estado = linhaPossivel ? live.data : undefined;
   const chamada = estado?.call ?? null;
   const conectado = estado?.connection.state === "conectado";
+  // Para a renovação (que não recria o intervalo a cada mudança) saber se há ligação agora.
+  const emLigacao = useRef(false);
+  emLigacao.current = Boolean(chamada && chamada.state !== "encerrada");
   useEffect(() => aoMudarLinha?.(conectado), [conectado, aoMudarLinha]);
 
   const pararAudio = useCallback(() => {
@@ -180,13 +185,17 @@ export function Chamadas({
     reproducao.current = null;
   }, []);
 
-  // Renovação da sessão de controle (independente das atualizações do áudio).
+  // Renovação da sessão de controle (independente das atualizações do áudio). Sem ligação, uma falha
+  // não vira aviso vermelho: no deploy o web e o serviço de voz reiniciam por instantes, a renovação
+  // seguinte já volta e o balão "O Omni está sendo atualizado" explica (09/12/2026).
   useEffect(() => {
     if (!linhaPossivel) return;
     const t = window.setInterval(() => {
       void acaoChamada({ data: { numberId, action: "status" } })
         .then((s) => qc.setQueryData(["chamadas", personId, "linha", numberId], s))
-        .catch(() => {
+        .catch((e: unknown) => {
+          if (tipoDoErro(e) !== "outro") suspeitarForaDoAr();
+          if (!emLigacao.current && !audio.current) return;
           pararAudio();
           setErro("Não foi possível renovar sua sessão de chamadas.");
         });

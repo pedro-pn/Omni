@@ -4,6 +4,7 @@ import { createRootRouteWithContext, HeadContent, Link, Outlet, Scripts } from "
 import type { ReactNode } from "react";
 
 import { CamadaChamadas } from "../components/chamadas/CamadaChamadas.tsx";
+import { AvisoForaDoAr } from "../components/comum/AvisoForaDoAr.tsx";
 import { AvisoNovaVersao } from "../components/comum/AvisoNovaVersao.tsx";
 import { Confirmacoes } from "../components/comum/Confirmacao.tsx";
 import { PlayerFlutuante } from "../components/comum/PlayerFlutuante.tsx";
@@ -67,7 +68,8 @@ function RootComponent() {
       </CamadaChamadas>
       {/* O áudio que está tocando segue com a pessoa por todas as telas (09/12/2026). */}
       <PlayerFlutuante />
-      {/* Depois de um deploy, a tela aberta avisa e oferece Atualizar. */}
+      {/* Durante um deploy, o balão discreto "O Omni está sendo atualizado"; depois, Atualizar. */}
+      <AvisoForaDoAr />
       <AvisoNovaVersao />
       {/* Confirmações e avisos com o visual do Omni (no lugar do confirm/alert do navegador). */}
       <Confirmacoes />

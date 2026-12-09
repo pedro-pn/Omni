@@ -5,6 +5,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { receberPresenca, type EstadoPresenca } from "../../lib/presenca.ts";
 import { marcarEnvio, type FaseDoEnvio } from "../../lib/rascunhos.ts";
 import { recargasAgrupadas } from "../../lib/recarga-agrupada.ts";
+import { esperaParaReabrir, quandoResponder, suspeitarForaDoAr } from "../../lib/servidor-fora-do-ar.ts";
 import { getMe } from "../../lib/session-fns.ts";
 import { Chamadas } from "./Chamadas.tsx";
 
@@ -42,12 +43,40 @@ function useEventosAoVivo(ativo: boolean) {
     window.addEventListener("omni-receber-ligacoes", aoMudar);
     return () => window.removeEventListener("omni-receber-ligacoes", aoMudar);
   }, []);
+  // Reabrir o tempo real que fechou de vez (deploy) e quantas vezes seguidas ele fechou sem abrir.
+  const [abertura, setAbertura] = useState(0);
+  const quedasSeguidas = useRef(0);
   useEffect(() => {
     if (!ativo || typeof EventSource === "undefined") return;
     const fonte = new EventSource(receber ? "/api/eventos?receber=1" : "/api/eventos");
     // Rajadas de eventos do WhatsApp: uma recarga por lista, sem cancelar a que está no servidor.
     const listas = recargasAgrupadas(queryClient, { espera: 1000, maximo: 4000 });
     const conversaAberta = recargasAgrupadas(queryClient, { espera: 250, maximo: 1000 });
+    // Caiu (deploy, rede): o navegador tenta de novo sozinho, mas a página de manutenção (503) fecha a
+    // conexão de vez e o tempo real parava até recarregar a página. Confere se o Omni saiu do ar (o balão
+    // "O Omni está sendo atualizado"), reabre quando ele responder e, ao reabrir, recarrega as listas
+    // com o que chegou no meio (09/12/2026).
+    let caiu = abertura > 0;
+    let desistir: (() => void) | undefined;
+    fonte.addEventListener("open", () => {
+      quedasSeguidas.current = 0;
+      if (!caiu) return;
+      caiu = false;
+      listas.pedir(["whatsapp", "conversas"]);
+      listas.pedir(["whatsapp", "missao"]);
+      for (const queryKey of [["whatsapp", "mensagens"], ["mensagens"], ["canais"], ["nao-lidas"], ["chamadas"], ["caixa"], ["unica"], ["avisos"], ["tarefas"]])
+        void queryClient.invalidateQueries({ queryKey });
+    });
+    fonte.addEventListener("error", () => {
+      caiu = true;
+      suspeitarForaDoAr();
+      if (fonte.readyState !== EventSource.CLOSED || desistir) return;
+      const espera = esperaParaReabrir(quedasSeguidas.current++);
+      desistir = quandoResponder(() => {
+        const t = window.setTimeout(() => setAbertura((n) => n + 1), espera);
+        desistir = () => window.clearTimeout(t);
+      });
+    });
     fonte.addEventListener("mensagem", (e) => {
       try {
         const { missionId, channel } = JSON.parse((e as MessageEvent<string>).data) as { missionId: string; channel: string };
@@ -107,11 +136,12 @@ function useEventosAoVivo(ativo: boolean) {
       void queryClient.invalidateQueries({ queryKey: ["tarefas"] });
     });
     return () => {
+      desistir?.();
       fonte.close();
       listas.encerrar();
       conversaAberta.encerrar();
     };
-  }, [ativo, queryClient, receber]);
+  }, [ativo, queryClient, receber, abertura]);
 }
 
 export function CamadaChamadas({ children }: { children: ReactNode }) {

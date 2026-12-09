@@ -39,6 +39,8 @@ export const VERSOES: Versao[] = [
       "O GIF enviado aparece também na sua conversa, não só na de quem recebe.",
       "Figurinhas e GIFs entram na conversa no toque, sem esperar o WhatsApp.",
       "A foto ou o vídeo do seu status postado pelo Omni abre no Omni, e não só no celular.",
+      "Enquanto o Omni é atualizado, aparece um balão discreto avisando, no lugar do erro vermelho no canto da tela.",
+      "Depois de uma atualização do Omni, mensagens e avisos voltam a chegar na hora, sem recarregar a página.",
     ],
   },
   {
