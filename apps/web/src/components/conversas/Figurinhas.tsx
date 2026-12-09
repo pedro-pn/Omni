@@ -16,11 +16,12 @@ import {
   type Atualizacao,
   type Figurinhas,
 } from "../../lib/figurinhas-fns.ts";
-import { buscarGifs, enviarGif } from "../../lib/gifs-fns.ts";
+import { buscarGifs, enviarGif, type GifNaTela } from "../../lib/gifs-fns.ts";
+import type { MensagemWhatsApp } from "../../lib/conversas-fns.ts";
 import { ouvirAtalho } from "../../lib/whatsapp-tela.ts";
 import { Carregando } from "../comum/Carregando.tsx";
 import { FaixaRolavel } from "../comum/FaixaRolavel.tsx";
-import { confirmar } from "../comum/Confirmacao.tsx";
+import { avisar, confirmar } from "../comum/Confirmacao.tsx";
 
 /**
  * Figurinhas na caixa de escrever (08/12/2026): em "Minhas", as Recentes (as 8 últimas que a pessoa
@@ -107,11 +108,34 @@ export function BotaoFigurinhas({ chatId, comAtalho = false }: { chatId: string;
     };
   }, [aberto]);
   const gifsLigados = useQuery({ queryKey: ["whatsapp", "gifs", ""], queryFn: () => buscarGifs({ data: { termo: "" } }), enabled: aberto, staleTime: 5 * 60_000, retry: false });
-  const aoEnviar = () => {
+  // Como o texto na caixa (09/12/2026): a figurinha e o GIF entram na conversa no toque, com o
+  // relógio, e o painel fecha na hora; o envio segue por trás. Antes, o painel esperava o WhatsApp
+  // confirmar (subir a mídia, alguns segundos) e o Omni parecia lento. Se der erro, o balão sai.
+  const enviarNaHora = async (previa: Pick<MensagemWhatsApp, "tipo" | "midia" | "arquivo">, enviar: () => Promise<unknown>, falhou: string) => {
     setAberto(false);
-    void qc.invalidateQueries({ queryKey: ["whatsapp", "mensagens", chatId] });
-    void qc.invalidateQueries({ queryKey: ["whatsapp", "conversas"] });
+    const chave = ["whatsapp", "mensagens", chatId];
+    const pendente: MensagemWhatsApp = { id: `pendente-${crypto.randomUUID()}`, deMim: true, autor: null, status: null, pendente: true, em: new Date().toISOString(), texto: null, citada: null, ...previa };
+    await qc.cancelQueries({ queryKey: chave });
+    qc.setQueryData<MensagemWhatsApp[]>(chave, (atual) => [...(atual ?? []), pendente]);
+    try {
+      await enviar();
+    } catch (e) {
+      qc.setQueryData<MensagemWhatsApp[]>(chave, (atual) => (atual ?? []).filter((m) => m.id !== pendente.id));
+      void avisar(erroDe(e, falhou));
+    } finally {
+      void qc.invalidateQueries({ queryKey: chave });
+      void qc.invalidateQueries({ queryKey: ["whatsapp", "conversas"] });
+    }
   };
+  const enviarGifNaHora = (g: GifNaTela) =>
+    void enviarNaHora({ tipo: "imagem", midia: g.previa, arquivo: null }, () => enviarGif({ data: { chatId, id: g.id, ...(g.mp4 ? { mp4: g.mp4 } : {}) } }), "O GIF não saiu.");
+  const enviarFigurinhaNaHora = (id: string) =>
+    void enviarNaHora(
+      { tipo: "figurinha", midia: urlDa(id), arquivo: null },
+      // Vai para o começo das Recentes (o servidor marca quando foi usada).
+      () => enviarFigurinha({ data: { chatId, id } }).then(() => qc.invalidateQueries({ queryKey: CHAVE })),
+      "A figurinha não saiu.",
+    );
   return (
     <div ref={caixa} className="relative">
       <button
@@ -140,14 +164,14 @@ export function BotaoFigurinhas({ chatId, comAtalho = false }: { chatId: string;
               ))}
             </div>
           )}
-          {aba === "gifs" && gifsLigados.data?.disponivel ? <PainelDeGifs chatId={chatId} aoEnviar={aoEnviar} /> : <PainelDeFigurinhas chatId={chatId} aoEnviar={aoEnviar} />}
+          {aba === "gifs" && gifsLigados.data?.disponivel ? <PainelDeGifs aoEscolher={enviarGifNaHora} /> : <PainelDeFigurinhas aoEscolher={enviarFigurinhaNaHora} />}
         </div>
       )}
     </div>
   );
 }
 
-function PainelDeGifs({ chatId, aoEnviar }: { chatId: string; aoEnviar: () => void }) {
+function PainelDeGifs({ aoEscolher }: { aoEscolher: (g: GifNaTela) => void }) {
   // GIFs (GIPHY): a busca espera a pessoa parar de digitar.
   const [termo, setTermo] = useState("");
   const [termoBuscado, setTermoBuscado] = useState("");
@@ -156,14 +180,8 @@ function PainelDeGifs({ chatId, aoEnviar }: { chatId: string; aoEnviar: () => vo
     return () => clearTimeout(t);
   }, [termo]);
   const gifs = useQuery({ queryKey: ["whatsapp", "gifs", termoBuscado], queryFn: () => buscarGifs({ data: { termo: termoBuscado } }), staleTime: 5 * 60_000 });
-  const enviar = useMutation({ mutationFn: (id: string) => enviarGif({ data: { chatId, id } }), onSuccess: aoEnviar });
   return (
     <div className="p-1.5">
-      {enviar.isError && (
-        <p role="alert" className="px-1 pb-1.5 text-xs text-vermelho">
-          {erroDe(enviar.error, "O GIF não saiu.")}
-        </p>
-      )}
       <input
         autoFocus
         type="search"
@@ -180,7 +198,7 @@ function PainelDeGifs({ chatId, aoEnviar }: { chatId: string; aoEnviar: () => vo
           <p className="col-span-3 p-2 text-sm text-vermelho">{erroDe(gifs.error, "Não foi possível buscar os GIFs.")}</p>
         ) : gifs.data.gifs.length ? (
           gifs.data.gifs.map((g) => (
-            <button key={g.id} type="button" disabled={enviar.isPending} onClick={() => enviar.mutate(g.id)} aria-label={`Mandar o GIF ${g.titulo}`} className="aspect-square overflow-hidden rounded-md bg-superficie-2 disabled:opacity-50">
+            <button key={g.id} type="button" onClick={() => aoEscolher(g)} aria-label={`Mandar o GIF ${g.titulo}`} className="aspect-square overflow-hidden rounded-md bg-superficie-2">
               <img src={g.previa} alt="" loading="lazy" className="size-full object-cover" />
             </button>
           ))
@@ -193,7 +211,7 @@ function PainelDeGifs({ chatId, aoEnviar }: { chatId: string; aoEnviar: () => vo
   );
 }
 
-function PainelDeFigurinhas({ chatId, aoEnviar }: { chatId: string; aoEnviar: () => void }) {
+function PainelDeFigurinhas({ aoEscolher }: { aoEscolher: (id: string) => void }) {
   const qc = useQueryClient();
   const q = useQuery({ queryKey: CHAVE, queryFn: () => minhasFigurinhas(), staleTime: 30_000 });
   const recarregar = () => void qc.invalidateQueries({ queryKey: CHAVE });
@@ -231,7 +249,6 @@ function PainelDeFigurinhas({ chatId, aoEnviar }: { chatId: string; aoEnviar: ()
     atualizarDoCelular(false);
   }, [atualizarDoCelular]);
 
-  const enviar = useMutation({ mutationFn: (id: string) => enviarFigurinha({ data: { chatId, id } }), onSuccess: () => (recarregar(), aoEnviar()) });
   const criar = useMutation({
     mutationFn: async (f: File) => guardarFigurinha({ data: { imagem: await paraFigurinha(f), pastaId: pasta?.id ?? null } }),
     onSuccess: recarregar,
@@ -256,7 +273,6 @@ function PainelDeFigurinhas({ chatId, aoEnviar }: { chatId: string; aoEnviar: ()
   });
 
   const erro = [
-    [enviar, "A figurinha não saiu."],
     [criar, "Não foi possível criar a figurinha."],
     [mexer, "Não foi possível mudar a figurinha."],
     [nomear, "Não foi possível salvar a pasta."],
@@ -271,7 +287,7 @@ function PainelDeFigurinhas({ chatId, aoEnviar }: { chatId: string; aoEnviar: ()
       mexer.mutate(() => capaDaPasta({ data: { pastaId: pasta.id, figurinhaId: item.id } }));
       return;
     }
-    if (!enviar.isPending) enviar.mutate(item.id);
+    aoEscolher(item.id);
   };
   const abrirMenu = (item: Item, e: EventoDoMouse) => {
     e.preventDefault();
@@ -413,7 +429,7 @@ function PainelDeFigurinhas({ chatId, aoEnviar }: { chatId: string; aoEnviar: ()
                 <div className={grade}>
                   {d!.recentes.map((r) => {
                     const item = { id: r.id, guardada: r.guardada, pastaId: minhas.find((m) => m.id === r.id)?.pastaId ?? null };
-                    return <ItemDaGrade key={r.id} item={item} ocupado={enviar.isPending} onTocar={tocar} onMenu={abrirMenu} />;
+                    return <ItemDaGrade key={r.id} item={item} onTocar={tocar} onMenu={abrirMenu} />;
                   })}
                 </div>
               </section>
@@ -450,7 +466,7 @@ function PainelDeFigurinhas({ chatId, aoEnviar }: { chatId: string; aoEnviar: ()
                   {criar.isPending ? <Carregando tamanho="sm" /> : <Plus size={24} aria-label="Criar figurinha" />}
                 </button>
                 {daVista.map((m) => (
-                  <ItemDaGrade key={m.id} item={{ id: m.id, guardada: true, pastaId: m.pastaId }} ocupado={enviar.isPending} capa={pasta?.capaId === m.id} onTocar={tocar} onMenu={abrirMenu} />
+                  <ItemDaGrade key={m.id} item={{ id: m.id, guardada: true, pastaId: m.pastaId }} capa={pasta?.capaId === m.id} onTocar={tocar} onMenu={abrirMenu} />
                 ))}
               </div>
               {!daVista.length && (
@@ -493,14 +509,13 @@ function PainelDeFigurinhas({ chatId, aoEnviar }: { chatId: string; aoEnviar: ()
   );
 }
 
-function ItemDaGrade({ item, ocupado, capa = false, onTocar, onMenu }: { item: Item; ocupado: boolean; capa?: boolean; onTocar: (i: Item) => void; onMenu: (i: Item, e: EventoDoMouse) => void }) {
+function ItemDaGrade({ item, capa = false, onTocar, onMenu }: { item: Item; capa?: boolean; onTocar: (i: Item) => void; onMenu: (i: Item, e: EventoDoMouse) => void }) {
   return (
     <div className="group relative" onContextMenu={(e) => onMenu(item, e)}>
       <button
         type="button"
-        disabled={ocupado}
         onClick={() => onTocar(item)}
-        className={`flex aspect-square w-full items-center justify-center rounded-md p-1 hover:bg-superficie-2 disabled:opacity-50 ${capa ? "ring-2 ring-floresta" : ""}`}
+        className={`flex aspect-square w-full items-center justify-center rounded-md p-1 hover:bg-superficie-2 ${capa ? "ring-2 ring-floresta" : ""}`}
         aria-label="Mandar esta figurinha"
       >
         <img src={urlDa(item.id)} alt="" loading="lazy" className="max-h-full max-w-full object-contain" />

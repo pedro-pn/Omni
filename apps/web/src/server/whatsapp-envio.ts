@@ -6,6 +6,7 @@ import { createReadStream } from "node:fs";
 
 import { MAX_ARQUIVO_WHATSAPP } from "../lib/arquivo-grande.ts";
 import { ErroParaTela } from "../lib/erros.ts";
+import { ESPERA_DO_ENVIO_MS, reconectando } from "../lib/whatsapp-conexao.ts";
 import { getPool } from "./db.ts";
 import { getEnv } from "./env.ts";
 import { getPonteDeAcoes, getWhatsApp } from "./whatsapp.ts";
@@ -144,7 +145,28 @@ async function avisarEnvio(personId: string, chatId: string, fase: "inicio" | "e
     .catch(() => undefined);
 }
 
+/**
+ * O número caiu há pouco e a Evolution está reconectando (lib/whatsapp-conexao.ts): espera a volta
+ * (até ESPERA_DO_ENVIO_MS) em vez de recusar o envio. Conectado, desconectado de fato ou passado o
+ * tempo, segue: o registro em whatsapp_outbox confere de novo (RLS) e recusa se não conectou.
+ */
+async function esperarReconexao(personId: string, chatId: string): Promise<void> {
+  const limite = Date.now() + ESPERA_DO_ENVIO_MS;
+  for (;;) {
+    const [n] = await withPerson(getPool(), personId, (db) =>
+      db
+        .select({ status: schema.whatsappNumbers.status, desde: schema.whatsappNumbers.statusAt, telefone: schema.whatsappNumbers.phone })
+        .from(schema.whatsappChats)
+        .innerJoin(schema.whatsappNumbers, eq(schema.whatsappNumbers.id, schema.whatsappChats.numberId))
+        .where(eq(schema.whatsappChats.id, chatId)),
+    );
+    if (!reconectando(n) || Date.now() >= limite) return;
+    await new Promise((r) => setTimeout(r, 1_000));
+  }
+}
+
 async function registrarSaida(personId: string, chatId: string, texto: string, modo: "ensaio" | "real", arquivo: { nome: string; mimetype: string; tamanho: number } | null) {
+  await esperarReconexao(personId, chatId);
   const r = await registrarNaSaida(personId, chatId, texto, modo, arquivo);
   // Em ensaio a mensagem não sai (nem volta pelo webhook): a conversa fica no alto só um instante.
   await avisarEnvio(personId, chatId, modo === "ensaio" ? "enviada" : "inicio");
@@ -201,6 +223,7 @@ export async function conferirConversaParaArquivo(personId: string, chatId: stri
   const modo = getEnv().WHATSAPP_ENVIO;
   if (modo === "desligado") throw new ErroParaTela("O envio pelo WhatsApp está desligado neste ambiente.");
   if (modo === "real" && !getPonteDeAcoes()) throw new ErroParaTela("Arquivos acima de 16 MB ainda não saem por este ambiente.");
+  await esperarReconexao(personId, chatId);
   const [c] = await withPerson(getPool(), personId, (db) =>
     db
       .select({ jid: schema.whatsappChats.jid, telefone: schema.whatsappChats.phone, grupo: schema.whatsappChats.isGroup, status: schema.whatsappNumbers.status, responde: sql<boolean>`app.ve_numero_whatsapp(${schema.whatsappNumbers.id})` })

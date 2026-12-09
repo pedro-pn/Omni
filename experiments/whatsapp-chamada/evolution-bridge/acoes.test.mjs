@@ -602,10 +602,15 @@ test('apagar um status que ainda está saindo: os lotes que faltam não saem, e 
 test('gif: vídeo com gifPlayback (e a expiração na conversa temporária); recusa o que não é', async () => {
   const p = new PonteDeAcoes({ token: TOKEN, escutar: false });
   const s = sessao('5547900000001');
+  // O Baileys devolve a mensagem inteira; a ponte a emite para a Evolution guardar e avisar o Omni.
+  s.sock.sendMessage = async (jid, m, o) => (s.chamadas.push(['send', jid, m, o]), { key: { id: 'NOVA1', remoteJid: jid, fromMe: true }, message: { videoMessage: { gifPlayback: true } } });
+  const emitidas = [];
+  s.sock.ev.on('messages.upsert', (u) => emitidas.push(u));
   p.attach(s.sock);
   const mp4 = Buffer.from('mp4-falso').toString('base64');
   const r = await p.executar({ telefone: '5547900000001', acao: 'gif', jid: '120363000000000001@g.us', base64: mp4, legenda: 'kkk' });
   assert.deepEqual(r, { id: 'NOVA1', jid: '120363000000000001@g.us' });
+  assert.deepEqual(emitidas, [{ messages: [{ key: { id: 'NOVA1', remoteJid: '120363000000000001@g.us', fromMe: true }, message: { videoMessage: { gifPlayback: true } } }], type: 'append' }]);
   const [envio] = s.chamadas.filter((c) => c[0] === 'send');
   assert.equal(envio[2].gifPlayback, true);
   assert.equal(envio[2].caption, 'kkk');

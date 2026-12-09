@@ -9,6 +9,7 @@ import { getPool } from "../server/db.ts";
 import { personIdFromRequest } from "../server/session.ts";
 import { getWhatsApp } from "../server/whatsapp.ts";
 import { ErroParaTela } from "./erros.ts";
+import { reconectando } from "./whatsapp-conexao.ts";
 import { exigirModulo } from "../server/modulos.ts";
 
 /**
@@ -22,7 +23,14 @@ export type MeuWhatsApp = {
   disponivel: boolean;
   /** Pessoa sem perfil não conecta (o acesso ainda não foi liberado). */
   podeConectar: boolean;
-  numero: { id: string; status: "criado" | "conectando" | "conectado" | "desconectado" | "removido"; telefone: string | null; erro: string | null } | null;
+  numero: {
+    id: string;
+    status: "criado" | "conectando" | "conectado" | "desconectado" | "removido";
+    /** Caiu há pouco e a Evolution está reconectando (lib/whatsapp-conexao.ts): a tela mostra "Reconectando…". */
+    reconectando: boolean;
+    telefone: string | null;
+    erro: string | null;
+  } | null;
 };
 
 async function pessoa(): Promise<string> {
@@ -52,7 +60,7 @@ export const meuWhatsApp = createServerFn({ method: "GET" }).handler(async (): P
   return {
     disponivel: Boolean(getWhatsApp()) && liberado,
     podeConectar: temPerfil,
-    numero: numero ? { id: numero.id, status: numero.status, telefone: numero.phone, erro: numero.lastError } : null,
+    numero: numero ? { id: numero.id, status: numero.status, reconectando: reconectando({ status: numero.status, desde: numero.statusAt, telefone: numero.phone }), telefone: numero.phone, erro: numero.lastError } : null,
   };
 });
 

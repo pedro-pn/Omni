@@ -47,6 +47,7 @@ const botaoVerde = "inline-flex items-center gap-1.5 rounded-md bg-floresta px-3
 const botaoVermelho = "inline-flex items-center gap-1.5 rounded-md bg-vermelho px-3 py-2 text-sm font-medium text-white hover:opacity-90 disabled:opacity-40";
 const campo = "rounded-md border border-linha bg-superficie px-3 py-2 text-sm";
 const DESCONECTADO = "Seu WhatsApp está desconectado do Omni. Conecte de novo pelo QR code para ligar e receber ligações.";
+const RECONECTANDO = "O WhatsApp está reconectando. Tente de novo em alguns segundos.";
 const ESTADO: Record<string, string> = {
   conectado: "Pronto para ligar e receber",
   desconectado: "Desconectado",
@@ -114,7 +115,8 @@ export function Chamadas({
   aoMudarLinha?: (pronta: boolean) => void;
 }) {
   const qc = useQueryClient();
-  const painel = useQuery({ queryKey: ["chamadas", personId, "painel"], queryFn: () => painelChamadas(), refetchInterval: 30_000 });
+  // Reconectando (queda de segundos): confere logo, para sair do "Reconectando…" quando voltar.
+  const painel = useQuery({ queryKey: ["chamadas", personId, "painel"], queryFn: () => painelChamadas(), refetchInterval: (q) => (q.state.data?.numeros.some((n) => n.reconectando) ? 5_000 : 30_000) });
   const p = painel.data;
   const [numberId, setNumberId] = useState("");
   // Gravar vem marcado (decisão de 24/11/2026); a pessoa ainda confirma que avisa os participantes.
@@ -138,6 +140,7 @@ export function Chamadas({
   // Número desconectado do Omni (o WhatsApp tirou o aparelho, por exemplo): sem linha, ligação ou
   // reconexão automática, e a tela diz o que fazer em vez do texto técnico da ponte (07/12/2026).
   const whatsappConectado = numero?.status === "conectado";
+  const whatsappReconectando = !whatsappConectado && !!numero?.reconectando;
   const linhaPossivel = !!numberId && !!p?.configurado && !!numero?.telefone && whatsappConectado;
   useEffect(() => {
     if (p && !p.numeros.some((n) => n.id === numberId)) setNumberId(p.numeros.find((n) => n.telefone)?.id ?? p.numeros[0]?.id ?? "");
@@ -316,7 +319,7 @@ export function Chamadas({
       if (!p || !alvoNumero) return;
       if (alvoNumero.status !== "conectado") {
         setNumberId(alvo);
-        setErro(DESCONECTADO);
+        setErro(alvoNumero.reconectando ? RECONECTANDO : DESCONECTADO);
         return;
       }
       if (chamada) {
@@ -658,7 +661,12 @@ export function Chamadas({
                           {numero?.rotulo} · {formatarTelefone(numero?.telefone) ?? "não pareado"}
                         </p>
                       )}
-                      {numero?.telefone && !whatsappConectado ? (
+                      {numero?.telefone && whatsappReconectando ? (
+                        <p className="mt-1 flex items-center gap-1.5 text-sm text-muted" role="status">
+                          <span className="inline-block size-2 animate-pulse rounded-full bg-muted" aria-hidden />
+                          Reconectando ao WhatsApp…
+                        </p>
+                      ) : numero?.telefone && !whatsappConectado ? (
                         <p className="mt-1 flex items-center gap-1.5 text-sm text-muted">
                           <span className="inline-block size-2 rounded-full bg-vermelho" aria-hidden />
                           WhatsApp desconectado do Omni
@@ -676,7 +684,7 @@ export function Chamadas({
                       Receber ligações no Omni
                     </label>
                   </div>
-                  {numero?.telefone && !whatsappConectado && (
+                  {numero?.telefone && !whatsappConectado && !whatsappReconectando && (
                     <p className="rounded-lg bg-superficie-2 p-3 text-sm" role="status">
                       {DESCONECTADO}{" "}
                       <Link to="/conta/whatsapp" className="font-medium text-floresta-texto underline underline-offset-2">

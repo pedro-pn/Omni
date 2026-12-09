@@ -22,7 +22,7 @@ import {
   telefonesParaAgenda,
   type ContatoUnico,
 } from "../../lib/caixa-unica.ts";
-import { meuWhatsApp } from "../../lib/meu-whatsapp-fns.ts";
+import { useMeuWhatsApp } from "../conversas/useMeuWhatsApp.ts";
 import { silenciadaAgora } from "../conversas/ControleDaConversa.tsx";
 import { SugestoesDeVinculo } from "./Sugestoes.tsx";
 import { AvisoNaoLidas, SetaParaBaixo, useRolagemDoChat } from "../comum/RolagemDoChat.tsx";
@@ -205,7 +205,7 @@ export function ListaUnica({
   /** Abrir uma conversa pelo id (nova conversa, novo grupo, mensagem favorita). */
   onAbrirConversa: (chatId: string) => void;
 }) {
-  const meu = useQuery({ queryKey: ["whatsapp", "meu"], queryFn: () => meuWhatsApp(), staleTime: 30_000, enabled: comWhatsApp });
+  const meu = useMeuWhatsApp(comWhatsApp);
   const [verFavoritas, setVerFavoritas] = useState(false);
   // Só não lidas (como o filtro da aba WhatsApp): o item aberto fica até sair dele; na busca, vale tudo.
   const [soNaoLidas, setSoNaoLidas] = useSoNaoLidas("tudo");

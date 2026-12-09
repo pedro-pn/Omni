@@ -34,6 +34,10 @@ export const VERSOES: Versao[] = [
       "ZIP enviado do Windows não é mais recusado.",
       "Encaminhar mensagem de voz e arquivos de qualquer tipo.",
       "A bolinha da barra do áudio aparece inteira no Firefox.",
+      "Quando o WhatsApp cai por alguns segundos, o Omni mostra \"Reconectando…\" e volta sozinho, sem dizer que está desconectado.",
+      "Mensagem enviada durante uma reconexão do WhatsApp espera ele voltar e sai, em vez de dar erro.",
+      "O GIF enviado aparece também na sua conversa, não só na de quem recebe.",
+      "Figurinhas e GIFs entram na conversa no toque, sem esperar o WhatsApp.",
     ],
   },
   {

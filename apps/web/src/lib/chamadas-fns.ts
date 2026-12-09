@@ -11,6 +11,7 @@ import { chamadasConfiguradas, controlarLinha, idTarefaDaChamada, servicoChamada
 import { ErroParaTela } from "./erros.ts";
 import { resultadoDaLigacaoFeita } from "./fim-da-ligacao.ts";
 import { juntarParaLigar } from "./ligar-busca.ts";
+import { reconectando } from "./whatsapp-conexao.ts";
 import { exigirModulo } from "../server/modulos.ts";
 
 /** Resumo pela IA (0038): só o que quem já ouve a gravação vê (RLS de whatsapp_calls). */
@@ -67,8 +68,11 @@ async function pessoa() {
 export const painelChamadas = createServerFn({ method: "GET" }).handler(async () => {
   const me = await pessoa();
   return withPerson(getPool(), me, async db => {
-    const numeros = await db.select({ id: schema.whatsappNumbers.id, rotulo: schema.whatsappNumbers.label, telefone: schema.whatsappNumbers.phone, status: schema.whatsappNumbers.status })
-      .from(schema.whatsappNumbers).where(and(eq(schema.whatsappNumbers.ownerPersonId, me), ne(schema.whatsappNumbers.status, "removido")));
+    // Reconectando (queda de segundos, lib/whatsapp-conexao.ts): "Reconectando…", não "desconectado".
+    const numeros = (
+      await db.select({ id: schema.whatsappNumbers.id, rotulo: schema.whatsappNumbers.label, telefone: schema.whatsappNumbers.phone, status: schema.whatsappNumbers.status, desde: schema.whatsappNumbers.statusAt })
+        .from(schema.whatsappNumbers).where(and(eq(schema.whatsappNumbers.ownerPersonId, me), ne(schema.whatsappNumbers.status, "removido")))
+    ).map(({ desde, ...n }) => ({ ...n, reconectando: reconectando({ ...n, desde }) }));
     const [permission] = await db.select().from(schema.whatsappCallPermissions).where(eq(schema.whatsappCallPermissions.personId, me));
     const history = await db.select().from(schema.whatsappCalls).orderBy(desc(schema.whatsappCalls.createdAt)).limit(100);
     // Ligações do celular (0108; RLS: só as dos meus números).
