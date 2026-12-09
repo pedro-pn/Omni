@@ -1,6 +1,7 @@
 import { RefreshCw } from "lucide-react";
 import { useEffect, useState } from "react";
 
+import { SERVIDOR_VOLTOU, useEstadoDoServidor } from "../../lib/servidor-fora-do-ar.ts";
 import { haVersaoNova, SEM_VERSAO } from "../../lib/versao.ts";
 
 const MINHA = typeof __OMNI_VERSAO__ === "string" ? __OMNI_VERSAO__ : SEM_VERSAO;
@@ -9,11 +10,14 @@ const INTERVALO_MS = 2 * 60_000;
 /**
  * "Nova versão do Omni disponível" (01/12/2026), como no Foco e no filtroAPP: depois de um deploy, a
  * tela que já estava aberta avisa e oferece Atualizar. Confere a versão do servidor (/api/saude) a cada
- * 2 minutos, ao voltar para a aba e quando um pedaço do JS antigo não existe mais (vite:preloadError).
+ * 2 minutos, ao voltar para a aba, quando o Omni volta depois do balão "O Omni está sendo atualizado"
+ * (AvisoForaDoAr) e quando um pedaço do JS antigo não existe mais (vite:preloadError).
  */
 export function AvisoNovaVersao() {
   const [disponivel, setDisponivel] = useState(false);
   const [depois, setDepois] = useState(false);
+  // Enquanto o Omni não responde, o balão de atualização fica no mesmo lugar: este espera.
+  const foraDoAr = useEstadoDoServidor() !== "no-ar";
   useEffect(() => {
     if (MINHA === SEM_VERSAO) return;
     let vivo = true;
@@ -33,16 +37,18 @@ export function AvisoNovaVersao() {
     const t = window.setInterval(() => void conferir(), INTERVALO_MS);
     document.addEventListener("visibilitychange", aoVoltar);
     window.addEventListener("focus", aoVoltar);
+    window.addEventListener(SERVIDOR_VOLTOU, aoVoltar);
     window.addEventListener("vite:preloadError", pedacoSumiu);
     return () => {
       vivo = false;
       window.clearInterval(t);
       document.removeEventListener("visibilitychange", aoVoltar);
       window.removeEventListener("focus", aoVoltar);
+      window.removeEventListener(SERVIDOR_VOLTOU, aoVoltar);
       window.removeEventListener("vite:preloadError", pedacoSumiu);
     };
   }, []);
-  if (!disponivel) return null;
+  if (!disponivel || foraDoAr) return null;
   // No celular fica no alto (embaixo estão a barra de navegação e a caixa de escrever); na tela larga,
   // no canto de baixo à esquerda, logo depois do trilho (a caixa de escrever fica à direita).
   const lugar = "fixed z-40 left-3 right-3 top-[max(0.75rem,env(safe-area-inset-top))] md:right-auto md:left-20 md:top-auto md:bottom-4";
