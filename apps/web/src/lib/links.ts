@@ -1,3 +1,5 @@
+import { telefonesEscritos } from "@omni/core";
+
 /**
  * Links no texto das mensagens (01/12/2026), como o WhatsApp: com https:// ou www. e também o domínio
  * sozinho ("app.filtrovali.com.br", "exemplo.com/pagina") pela terminação. Ficam de fora o e-mail
@@ -19,7 +21,12 @@ const LINK = new RegExp(`(${COM_PREFIXO})|(${DOMINIO})`, "gi");
 // Antes do domínio sozinho: nada de letra, @ (e-mail), ponto, hífen ou barra (meio de outro texto).
 const ANTES_PROIBIDO = /[\w@./-]/;
 
-export type PedacoDeTexto = { texto: string; href?: string };
+export type PedacoDeTexto = {
+  texto: string;
+  href?: string;
+  /** Telefone escrito no texto: só dígitos, com o DDI (toque abre a conversa no WhatsApp). */
+  telefone?: string;
+};
 
 /** O endereço que o link abre: https:// quando não veio com o protocolo. */
 export function hrefDoLink(bruto: string): string {
@@ -41,6 +48,35 @@ export function pedacosDeLinks(texto: string): PedacoDeTexto[] {
     ultimo = inicio + achado.length;
   }
   if (ultimo < texto.length) r.push({ texto: texto.slice(ultimo) });
+  return r;
+}
+
+/**
+ * O texto em pedaços: texto puro, links e telefones (09/12/2026). O link vale mais: o número dentro
+ * dele ("wa.me/5547…", "site.com/47999990000") fica no link. `dddPadrao`: o DDD de quem escreveu,
+ * para o número escrito sem DDD (telefonesEscritos, @omni/core).
+ */
+export function pedacosDoTexto(texto: string, opcoes: { dddPadrao?: string | null } = {}): PedacoDeTexto[] {
+  const r: PedacoDeTexto[] = [];
+  // Os telefones do texto inteiro (o que vem antes e depois conta); cada pedaço fica com os dele.
+  const telefones = telefonesEscritos(texto, opcoes);
+  let pos = 0;
+  for (const p of pedacosDeLinks(texto)) {
+    const inicioDoPedaco = pos;
+    pos += p.texto.length;
+    if (p.href) {
+      r.push(p);
+      continue;
+    }
+    let ultimo = inicioDoPedaco;
+    for (const t of telefones) {
+      if (t.inicio < inicioDoPedaco || t.fim > pos) continue;
+      if (t.inicio > ultimo) r.push({ texto: texto.slice(ultimo, t.inicio) });
+      r.push({ texto: texto.slice(t.inicio, t.fim), telefone: t.telefone });
+      ultimo = t.fim;
+    }
+    if (ultimo < pos) r.push({ texto: texto.slice(ultimo, pos) });
+  }
   return r;
 }
 

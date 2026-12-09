@@ -1,4 +1,4 @@
-import { formatarTelefone } from "@omni/core";
+import { formatarTelefone, telefoneDigitado } from "@omni/core";
 import { schema, withPerson } from "@omni/db";
 import { lerMensagemEvolution, WhatsAppError, type EventoWhatsApp } from "@omni/integrations/whatsapp";
 import { createServerFn } from "@tanstack/react-start";
@@ -174,11 +174,12 @@ export const contatosDoWhatsApp = createServerFn({ method: "POST" })
     return juntarContatosDoWhatsApp(lista, agenda);
   });
 
-/** Telefone digitado → só dígitos com DDI (sem DDI e com 10 ou 11 dígitos, é do Brasil). */
+/**
+ * Telefone digitado → só dígitos com DDI (sem DDI e com 10 ou 11 dígitos, é do Brasil; "+" ou "00",
+ * de qualquer país; "0" na frente, discagem nacional — regras em telefoneDigitado, @omni/core).
+ */
 export function telefoneComDdi(digitado: string): string | null {
-  const d = digitado.replace(/\D/g, "").replace(/^00/, "");
-  const comDdi = d.length === 10 || d.length === 11 ? `55${d}` : d;
-  return /^\d{12,15}$/.test(comDdi) ? comDdi : null;
+  return telefoneDigitado(digitado);
 }
 
 /** Abre (ou acha) a conversa com um contato ou um número digitado, conferindo no WhatsApp. */

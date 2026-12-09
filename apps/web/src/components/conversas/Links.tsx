@@ -1,15 +1,18 @@
+import { formatarTelefone } from "@omni/core";
 import { useQuery } from "@tanstack/react-query";
-import { Fragment, useRef } from "react";
+import { Fragment, useRef, useState } from "react";
 
 import { previaDeLink } from "../../lib/conversas-fns.ts";
 import { useJaApareceu } from "../../lib/ja-apareceu.ts";
-import { pedacosDeLinks } from "../../lib/links.ts";
+import { pedacosDoTexto } from "../../lib/links.ts";
 import type { Mencao } from "../../lib/nomes-whatsapp.ts";
 import { filaComRitmo, Ritmo } from "../../lib/ritmo.ts";
 
 /**
  * Links nas mensagens do WhatsApp: clicáveis (abrem em outra aba) e, o primeiro, com prévia, como no
- * WhatsApp Web — também o domínio sozinho, sem https:// nem www. (regras em lib/links.ts).
+ * WhatsApp Web — também o domínio sozinho, sem https:// nem www. (regras em lib/links.ts). Telefones
+ * escritos de qualquer jeito também (09/12/2026; telefonesEscritos em @omni/core): o toque abre a
+ * conversa com o número, se ele tiver WhatsApp.
  */
 export { primeiroLink } from "../../lib/links.ts";
 
@@ -37,19 +40,25 @@ export function TextoComLinks({
   deMim,
   mencoes,
   onMencao,
+  onTelefone,
+  dddPadrao,
 }: {
   texto: string;
   deMim: boolean;
   mencoes?: Mencao[];
   /** Clique numa marcação com telefone: abrir a conversa com a pessoa. */
   onMencao?: (m: Mencao) => void;
+  /** Clique num telefone escrito no texto (dígitos com DDI): abrir a conversa com ele. Sem isto, o número fica como texto. */
+  onTelefone?: (telefone: string) => Promise<void>;
+  /** DDD de quem escreveu, para o número escrito sem DDD. */
+  dddPadrao?: string | null;
 }) {
   return (
     <p className="whitespace-pre-wrap break-words">
       {pedacosComMencoes(texto, mencoes).map((p, j) =>
         typeof p === "string" ? (
           <Fragment key={j}>
-            <ComLinks texto={p} deMim={deMim} />
+            <ComLinks texto={p} deMim={deMim} onTelefone={onTelefone} dddPadrao={dddPadrao} />
           </Fragment>
         ) : p.telefone && onMencao ? (
           <button
@@ -74,11 +83,23 @@ export function TextoComLinks({
   );
 }
 
-function ComLinks({ texto, deMim }: { texto: string; deMim: boolean }) {
+function ComLinks({
+  texto,
+  deMim,
+  onTelefone,
+  dddPadrao,
+}: {
+  texto: string;
+  deMim: boolean;
+  onTelefone?: (telefone: string) => Promise<void>;
+  dddPadrao?: string | null;
+}) {
   return (
     <>
-      {pedacosDeLinks(texto).map((p, i) =>
-        p.href ? (
+      {pedacosDoTexto(texto, { dddPadrao }).map((p, i) =>
+        p.telefone && onTelefone ? (
+          <TelefoneNoTexto key={i} texto={p.texto} telefone={p.telefone} deMim={deMim} onAbrir={onTelefone} />
+        ) : p.href ? (
           <a
             key={i}
             href={p.href}
@@ -93,6 +114,29 @@ function ComLinks({ texto, deMim }: { texto: string; deMim: boolean }) {
         ),
       )}
     </>
+  );
+}
+
+/** Telefone no texto: o toque confere no WhatsApp e abre a conversa (ou avisa que o número não tem WhatsApp). */
+function TelefoneNoTexto({ texto, telefone, deMim, onAbrir }: { texto: string; telefone: string; deMim: boolean; onAbrir: (telefone: string) => Promise<void> }) {
+  const [abrindo, setAbrindo] = useState(false);
+  return (
+    <button
+      type="button"
+      // Dentro do parágrafo, como o link: quebra junto com o texto e não vira um bloco.
+      className={`inline cursor-pointer break-all text-left underline underline-offset-2 ${deMim ? "text-white" : "text-azul"} ${abrindo ? "cursor-wait opacity-60" : ""}`}
+      title={`Conversar com ${formatarTelefone(telefone) ?? `+${telefone}`} no WhatsApp`}
+      aria-busy={abrindo || undefined}
+      disabled={abrindo}
+      onClick={(e) => {
+        // Não seleciona a mensagem nem abre o menu dela.
+        e.stopPropagation();
+        setAbrindo(true);
+        void onAbrir(telefone).finally(() => setAbrindo(false));
+      }}
+    >
+      {texto}
+    </button>
   );
 }
 
