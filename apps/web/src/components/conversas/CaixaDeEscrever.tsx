@@ -46,6 +46,8 @@ const MAX_BYTES = MAX_ARQUIVO_DIRETO;
 export type AnexarNaCaixa = MutableRefObject<((arquivos: File[]) => void) | null>;
 
 /** `legendas`: uma por arquivo (a do primeiro é o texto da caixa), como no WhatsApp. */
+/** No envio com "@Nome" escrito à mão, quanto se espera pela lista de participantes do grupo. */
+const ESPERA_PARTICIPANTES_MS = 4000;
 type Envio = { texto: string; arquivos: File[]; legendas: string[]; citada?: MensagemWhatsApp | null; mencoes: MencaoEscrita[] };
 type FalhaDoEnvio = Error & { restantes?: File[]; primeiroFalhou?: boolean };
 
@@ -260,21 +262,28 @@ export function CaixaDeEscrever({
     });
   }, [conversa.id]);
   // Participantes do grupo para o "@" (os mesmos dos dados da conversa).
-  const dados = useQuery({
-    queryKey: ["whatsapp", "dados", conversa.id],
-    queryFn: () => dadosDaConversa({ data: { chatId: conversa.id } }),
-    enabled: conversa.grupo && consulta !== null,
-    staleTime: 5 * 60_000,
-  });
-  const aoVivo = dados.data?.grupoInfo?.participantes ?? [];
-  const paraMarcar: ParaMarcar[] = aoVivo.length
-    ? aoVivo.filter((p) => !p.eu).map((p) => ({ jid: p.jid, nome: p.nome, perfil: p.perfil, telefone: p.telefone }))
-    : conhecidos;
+  const consultaDados = { queryKey: ["whatsapp", "dados", conversa.id], queryFn: () => dadosDaConversa({ data: { chatId: conversa.id } }), staleTime: 5 * 60_000 };
+  const dados = useQuery({ ...consultaDados, enabled: conversa.grupo && consulta !== null });
+  type Dados = Awaited<ReturnType<typeof dadosDaConversa>>;
+  const participantesDe = (d: Dados | null | undefined): ParaMarcar[] => {
+    const aoVivo = d?.grupoInfo?.participantes ?? [];
+    return aoVivo.length ? aoVivo.filter((p) => !p.eu).map((p) => ({ jid: p.jid, nome: p.nome, perfil: p.perfil, telefone: p.telefone })) : conhecidos;
+  };
+  const paraMarcar = participantesDe(dados.data);
+  // Ao enviar, "@Nome" escrito sem escolher na lista também marca (mencoes-escrever.ts): busca os
+  // participantes, sem segurar o envio mais que alguns segundos (sem eles, vale quem já escreveu no grupo).
+  const participantesParaEnviar = async (): Promise<ParaMarcar[]> =>
+    participantesDe(
+      await Promise.race([
+        qc.fetchQuery(consultaDados).catch(() => null),
+        new Promise<null>((ok) => setTimeout(() => ok(null), ESPERA_PARTICIPANTES_MS)),
+      ]),
+    );
   const sugestoes =
     consulta !== null ? [...(TODOS.nome.startsWith(consulta.toLowerCase()) ? [TODOS] : []), ...filtrarParaMarcar(paraMarcar, consulta)].slice(0, 8) : [];
   const conferirMencao = (t: string, cursor: number) => {
     if (!conversa.grupo) return;
-    const c = consultaDeMencao(t.slice(0, cursor));
+    const c = consultaDeMencao(t.slice(0, cursor), mencoes.map((m) => m.rotulo));
     setConsulta(c);
     if (c !== consulta) setDestaque(0);
   };
@@ -395,7 +404,8 @@ export function CaixaDeEscrever({
     },
     mutationFn: async ({ texto, arquivos, legendas, citada, mencoes }: Envio) => {
       if (!arquivos.length) {
-        const final = textoParaEnviar(texto, mencoes);
+        let final = textoParaEnviar(texto, mencoes);
+        if (conversa.grupo && /(^|\s)@\p{L}/u.test(final.texto)) final = textoParaEnviar(texto, mencoes, await participantesParaEnviar());
         return enviarMensagemWhatsApp({
           data: {
             chatId: conversa.id,
