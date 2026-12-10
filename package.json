@@ -36,12 +36,12 @@
     "foco:importar": "npm run foco:importar -w @omni/worker --"
   },
   "devDependencies": {
-    "@types/node": "^24.10.0",
-    "playwright": "^1.64.1",
-    "typescript": "~5.9.3",
-    "vitest": "^5.0.5"
+    "@types/node": "^24.19.4",
+    "playwright": "^1.65.2",
+    "typescript": "~7.0.2",
+    "vitest": "^5.1.2"
   },
   "dependencies": {
-    "@azure/msal-node": "7.1.2"
+    "@azure/msal-node": "7.2.4"
   }
 }

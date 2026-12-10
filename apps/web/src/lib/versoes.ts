@@ -31,6 +31,7 @@ export const VERSOES: Versao[] = [
       "Telefones nas mensagens viram link, escritos de qualquer jeito: com +55, com DDD entre parênteses, com 0 na frente, corridos ou sem DDD. Clique no número para abrir a conversa com ele, se tiver WhatsApp.",
     ],
     correcoes: [
+      "Marcar com @ e o nome completo: a lista continua aberta depois do espaço do nome, e \"@Nome\" escrito sem escolher na lista também marca a pessoa no WhatsApp.",
       "Status postado para uma agenda grande sai na hora e aparece em Meu status.",
       "ZIP enviado do Windows não é mais recusado.",
       "Encaminhar mensagem de voz e arquivos de qualquer tipo.",

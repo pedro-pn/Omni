@@ -9,12 +9,23 @@ updates:
     groups:
       menores:
         update-types: [minor, patch]
+    ignore:
+      # @types/node acompanha o Node do runtime (Dockerfile e .nvmrc): a major sobe junto, à mão.
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: github-actions
     directory: /
     schedule: { interval: monthly }
   - package-ecosystem: docker
     directory: /
     schedule: { interval: monthly }
+    ignore:
+      # Node só em versão LTS (par), junto com .nvmrc, engines e @types/node: a major sobe à mão.
+      - dependency-name: node
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: gomod
     directory: /experiments/whatsapp-chamada
     schedule: { interval: monthly }
+    ignore:
+      # Fork sem versões publicadas: a tag v0.0.0 é mais antiga que o commit usado (perde NewShadowClient).
+      - dependency-name: github.com/polymorfa/hypermeow
