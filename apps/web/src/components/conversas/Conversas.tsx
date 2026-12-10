@@ -1,4 +1,4 @@
-import { formatarTelefone } from "@omni/core";
+import { dddDoTelefone, formatarTelefone } from "@omni/core";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Archive,
@@ -67,7 +67,6 @@ import {
 import { listMissoes } from "../../lib/missions-fns.ts";
 import { abrirConversaNova, contatosDoWhatsApp, telefoneComDdi } from "../../lib/whatsapp-aparelho-fns.ts";
 import { contatoBate, contatosParaABusca, semAcento } from "../../lib/contatos-whatsapp.ts";
-import type { Mencao } from "../../lib/nomes-whatsapp.ts";
 import { PreviaDaConversa, usePresencaDoAlto, usePresencaNaConversa } from "./Presenca.tsx";
 import { comRascunhosNoLugar, useHorasDosRascunhos } from "../../lib/rascunhos.ts";
 import { nomeDaImagem, pedirEdicaoDaImagem } from "../../lib/editar-imagem.ts";
@@ -1165,31 +1164,51 @@ function LinhaDeChamada({ m }: { m: MensagemWhatsApp }) {
 }
 
 /** Marcação clicada: abre (ou cria) a conversa com a pessoa no mesmo número. */
-async function abrirConversaDaMencao(numberId: string, m: Mencao) {
-  if (!m.telefone) return;
+/**
+ * Marcação ou telefone escrito na mensagem: abre a conversa com o número (o servidor confere se ele
+ * tem WhatsApp; sem, avisa). `telefone`: dígitos com o DDI — o "+" na frente não deixa o DDI de
+ * outro país virar DDD do Brasil.
+ */
+async function abrirConversaComTelefone(numberId: string, telefone: string) {
   try {
-    const r = await abrirConversaNova({ data: { numberId, telefone: m.telefone, nome: null } });
+    const r = await abrirConversaNova({ data: { numberId, telefone: `+${telefone}`, nome: null } });
     window.dispatchEvent(new CustomEvent("omni:abrir-conversa", { detail: r.chatId }));
   } catch (e) {
     void avisar(e instanceof Error && e.message ? e.message : "Não deu para abrir a conversa. Tente de novo.");
   }
 }
 
+/** Telefone de um endereço do WhatsApp (o @lid não tem). */
+const telefoneDoJid = (jid: string | null | undefined) => /^(\d{8,15})@s\.whatsapp\.net$/.exec(jid ?? "")?.[1] ?? null;
+
 function Balao({
   m,
   grupo,
   numberId,
+  meuTelefone = null,
   inicio = true,
 }: {
   m: MensagemWhatsApp;
   grupo: boolean;
-  /** Número da conversa (marcação clicada abre a conversa com a pessoa nele). */
+  /** Meu número em que abre a conversa da marcação ou do telefone clicado; sem ele, ficam como texto. */
   numberId?: string;
+  /** Telefone do meu número (o DDD do número escrito sem DDD). */
+  meuTelefone?: string | null;
   /** Primeira de uma sequência da mesma pessoa (grupo: o nome; a foto fica ao lado da sequência). */ inicio?: boolean;
 }) {
   if (m.chamada) return <LinhaDeChamada m={m} />;
   const comAutor = grupo && !m.deMim;
   const acoes = useAcoes();
+  // Número escrito sem DDD: o DDD de quem escreveu (eu, o contato ou o autor no grupo); sem ele, o meu.
+  const conversaDoBalao = acoes?.conversa;
+  const telefoneDeQuemEscreveu = m.deMim
+    ? conversaDoBalao?.podeResponder
+      ? meuTelefone
+      : null
+    : grupo
+      ? telefoneDoJid(m.autorId)
+      : (conversaDoBalao?.telefone ?? null);
+  const dddPadrao = dddDoTelefone(telefoneDeQuemEscreveu) ?? dddDoTelefone(meuTelefone);
   const selecionando = Boolean(acoes?.selecionadas);
   const marcada = Boolean(m.waId && acoes?.selecionadas?.has(m.waId));
   const favorita = Boolean(m.waId && acoes?.detalhes?.favoritas.includes(m.waId));
@@ -1263,7 +1282,11 @@ function Balao({
             texto={m.texto}
             deMim={m.deMim && !m.ensaio}
             mencoes={m.mencoes}
-            onMencao={numberId ? (x) => void abrirConversaDaMencao(numberId, x) : undefined}
+            onMencao={numberId ? (x) => {
+                    if (x.telefone) void abrirConversaComTelefone(numberId, x.telefone);
+                  } : undefined}
+            onTelefone={numberId ? (t) => abrirConversaComTelefone(numberId, t) : undefined}
+            dddPadrao={dddPadrao}
           />
         )}
         <p
@@ -1318,6 +1341,12 @@ export function PainelConversa({
   const concluir = useConcluirConversa();
   const abrirDados = useAbrirDados();
   const fundo = useFundoDaConversa(conversa.id);
+  // Marcação ou telefone clicado nas mensagens abre a conversa no meu número: o desta conversa, se
+  // é meu; senão (grupo visto pela missão), o meu, se houver.
+  const meu = useMeuWhatsApp();
+  const meuNumero = meu.data?.disponivel ? meu.data.numero : null;
+  const numeroParaConversar = conversa.podeResponder ? conversa.numero.id : meuNumero?.id;
+  const meuTelefone = meuNumero?.telefone ?? null;
   // Ligações com o contato (conversa com pessoa, com número): aba à parte.
   const temLigacoes = !conversa.grupo && Boolean(conversa.telefone);
   const [aba, setAba] = useState<"mensagens" | "ligacoes">("mensagens");
@@ -1681,7 +1710,7 @@ export function PainelConversa({
             );
             const balao = (x: (typeof itens)[number], inicio: boolean) =>
               x.k === "wa" ? (
-                <Balao m={x.m} grupo={conversa.grupo} numberId={conversa.numero.id} inicio={inicio} />
+                <Balao m={x.m} grupo={conversa.grupo} numberId={numeroParaConversar} meuTelefone={meuTelefone} inicio={inicio} />
               ) : (
                 <CartaoEmail e={x.e} onAbrir={(id) => contato?.onAbrirEmail(id)} />
               );

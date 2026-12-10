@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { linksDoTexto, pedacosDeLinks, primeiroLink } from "./links.ts";
+import { linksDoTexto, pedacosDeLinks, pedacosDoTexto, primeiroLink } from "./links.ts";
 
 const links = (t: string) => linksDoTexto(t).map((l) => [l.texto, l.href]);
 
@@ -42,5 +42,29 @@ describe("links no texto das mensagens", () => {
     const longo = `https://exemplo.com/${"a".repeat(2100)}`;
     expect(primeiroLink(`veja ${longo}`)).toBeNull();
     expect(links(`veja ${longo}`)).toHaveLength(1);
+  });
+});
+
+describe("telefones no texto das mensagens", () => {
+  it("vira pedaço com o número completo; o resto do texto fica como veio", () => {
+    expect(pedacosDoTexto("Liga no (47) 99999-0000, por favor")).toEqual([
+      { texto: "Liga no " },
+      { texto: "(47) 99999-0000", telefone: "5547999990000" },
+      { texto: ", por favor" },
+    ]);
+    expect(pedacosDoTexto("sem número")).toEqual([{ texto: "sem número" }]);
+  });
+
+  it("número dentro de link fica no link", () => {
+    expect(pedacosDoTexto("https://wa.me/5547999990000 ou 47 98888-7777")).toEqual([
+      { texto: "https://wa.me/5547999990000", href: "https://wa.me/5547999990000" },
+      { texto: " ou " },
+      { texto: "47 98888-7777", telefone: "5547988887777" },
+    ]);
+  });
+
+  it("sem DDD, com o DDD de quem escreveu", () => {
+    expect(pedacosDoTexto("cel 99999-0000", { dddPadrao: "11" })).toEqual([{ texto: "cel " }, { texto: "99999-0000", telefone: "5511999990000" }]);
+    expect(pedacosDoTexto("cel 99999-0000")).toEqual([{ texto: "cel 99999-0000" }]);
   });
 });

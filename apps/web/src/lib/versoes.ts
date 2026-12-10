@@ -28,6 +28,7 @@ export const VERSOES: Versao[] = [
       "Novidades juntas num diálogo só, o botão Novidades no trilho e esta página Sobre o Omni.",
       "Selecionar mensagens arrastando: clique numa mensagem e arraste até outra. Esc desfaz a seleção.",
       "Qualquer tipo de arquivo sai pelo WhatsApp do Omni (ZIP, RAR, 7z, DWG, APK…), como documento.",
+      "Telefones nas mensagens viram link, escritos de qualquer jeito: com +55, com DDD entre parênteses, com 0 na frente, corridos ou sem DDD. Clique no número para abrir a conversa com ele, se tiver WhatsApp.",
     ],
     correcoes: [
       "Marcar com @ e o nome completo: a lista continua aberta depois do espaço do nome, e \"@Nome\" escrito sem escolher na lista também marca a pessoa no WhatsApp.",
@@ -42,6 +43,8 @@ export const VERSOES: Versao[] = [
       "A foto ou o vídeo do seu status postado pelo Omni abre no Omni, e não só no celular.",
       "Enquanto o Omni é atualizado, aparece um balão discreto avisando, no lugar do erro vermelho no canto da tela.",
       "Depois de uma atualização do Omni, mensagens e avisos voltam a chegar na hora, sem recarregar a página.",
+      "Nova conversa aceita número de outro país com + (ex.: +1 555 234-5678) e número com 0 na frente (047 99999-0000).",
+      "Clicar numa pessoa marcada num grupo visto pela missão abre a conversa no seu WhatsApp.",
     ],
   },
   {
