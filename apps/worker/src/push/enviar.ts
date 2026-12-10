@@ -1,6 +1,7 @@
 import { schema, type Db } from "@omni/db";
 import { eq, inArray, sql } from "drizzle-orm";
-import webpush from "web-push";
+// web-push 4 é ESM e só tem exports nomeados (sem default).
+import * as webpush from "web-push";
 
 /**
  * Notificações no celular/computador (Web Push, PWA). O conteúdo vai cifrado
