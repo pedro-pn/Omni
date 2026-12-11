@@ -29,7 +29,7 @@ import { AbrirDadosContexto, PainelDeBusca, PainelDeDados } from "../conversas/D
 import { DialogoAtalhos } from "../conversas/Atalhos.tsx";
 import { ListaDeStatus, ProvedorDeStatus, useStatusDoWhatsApp } from "../conversas/Status.tsx";
 import { acaoDoAtalho, vizinhaNaLista, type AcaoDeAtalho } from "../../lib/atalhos.ts";
-import { avisarAtalho, ordemDaLista, ouvirAtalho } from "../../lib/whatsapp-tela.ts";
+import { avisarAtalho, ordemDaLista, ouvirAtalho, ouvirEnvioNaConversa } from "../../lib/whatsapp-tela.ts";
 import { iconeComBarraAntiga } from "../../lib/tela-iphone.ts";
 import { etapaResumo, tituloMissao, type Modulo } from "@omni/core";
 import { Carregando } from "../comum/Carregando.tsx";
@@ -63,6 +63,9 @@ export function AppShell({ me }: { me: Me }) {
   const [contatoUnico, setContatoUnico] = useState<string | null>(null);
   const [notificacoesAbertas, setNotificacoesAbertas] = useState(false);
   const [busca, setBusca] = useState("");
+  // Achou o contato pela busca, abriu e mandou a mensagem (11/12/2026): a busca se limpa e a lista
+  // volta inteira, com a conversa no alto. A conversa aberta continua aberta.
+  useEffect(() => ouvirEnvioNaConversa(() => setBusca("")), []);
   const [missaoId, setMissaoId] = useState<string | null>(null);
   // Missão aberta pela lista "Tudo" (02/12/2026): abre ali mesmo, sem trocar para WhatsApp › Missões.
   // Guarda o item da lista para ele seguir no mesmo lugar depois de lido (como a conversa aberta no

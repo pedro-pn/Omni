@@ -7,6 +7,7 @@ import { createPortal } from "react-dom";
 import { coordenadasDoTexto } from "../../lib/coordenadas.ts";
 import { enviarContatoNaConversa, enviarEnqueteWhatsApp, enviarLocalizacaoWhatsApp, type ConversaResumo } from "../../lib/conversas-fns.ts";
 import { contatosDoWhatsApp } from "../../lib/whatsapp-aparelho-fns.ts";
+import { avisarEnvioNaConversa } from "../../lib/whatsapp-tela.ts";
 import { Avatar, fotoDoContato } from "./Avatar.tsx";
 
 /**
@@ -23,6 +24,7 @@ function useEnviado(chatId: string, fechar: () => void) {
   return () => {
     void qc.invalidateQueries({ queryKey: ["whatsapp", "mensagens", chatId] });
     void qc.invalidateQueries({ queryKey: ["whatsapp", "conversas"] });
+    avisarEnvioNaConversa(chatId);
     fechar();
   };
 }

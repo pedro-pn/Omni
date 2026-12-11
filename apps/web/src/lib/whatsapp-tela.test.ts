@@ -1,6 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { anexarDepoisDeAbrir, anexosEsperando, anexosPendentes, VALIDADE_ANEXOS_MS } from "./whatsapp-tela.ts";
+import { anexarDepoisDeAbrir, anexosEsperando, anexosPendentes, avisarEnvioNaConversa, ouvirEnvioNaConversa, VALIDADE_ANEXOS_MS } from "./whatsapp-tela.ts";
 
 const arquivo = (nome: string) => new File(["x"], nome, { type: "image/jpeg" });
 
@@ -32,5 +32,19 @@ describe("arquivos soltos sobre uma conversa da lista", () => {
   it("soltar sem arquivo (pasta, texto) não faz nada", () => {
     anexarDepoisDeAbrir("a", [], 1_000);
     expect(anexosEsperando("a", 1_000)).toBe(false);
+  });
+});
+
+describe("mensagem enviada desta aba (a busca da lista se limpa)", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("quem ouve recebe a conversa, e para de receber ao sair", () => {
+    vi.stubGlobal("window", new EventTarget());
+    const recebidas: string[] = [];
+    const sair = ouvirEnvioNaConversa((id) => recebidas.push(id));
+    avisarEnvioNaConversa("a");
+    sair();
+    avisarEnvioNaConversa("b");
+    expect(recebidas).toEqual(["a"]);
   });
 });

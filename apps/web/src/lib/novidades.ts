@@ -29,6 +29,20 @@ const ATE_16_12 = "2026-12-16T00:00:00-03:00";
 
 export const NOVIDADES: Novidade[] = [
   {
+    id: "contatos-do-cliente",
+    titulo: "Contatos do cliente na missão",
+    texto: "Abra uma missão e toque em Contatos: as pessoas do cliente, do Prisma e dos e-mails e grupos da missão, com Conversar no WhatsApp e E-mail. Marque vários para mandar um e-mail para todos ou a mesma mensagem no WhatsApp para até 5 que já conversam com você.",
+    imagem: {
+      src: "/novidades/contatos-do-cliente.gif",
+      largura: 720,
+      altura: 476,
+      alt: "Numa missão aberta no grupo do WhatsApp, um toque na aba Contatos mostra os contatos do cliente, cada um com o papel, telefone, e-mail e os botões Conversar e E-mail; marcados três, aparecem E-mail para 2 e WhatsApp para 2.",
+    },
+    // De 11/12 a 17/12/2026: até a meia-noite de 18/12 em Brasília.
+    ate: "2026-12-18T00:00:00-03:00",
+    modulo: "missoes",
+  },
+  {
     id: "selecionar-arrastando",
     titulo: "Selecione mensagens arrastando",
     texto: "Clique numa mensagem e arraste até outra: as do caminho ficam selecionadas, para encaminhar, copiar, favoritar ou apagar de uma vez. Perto da borda, a conversa rola sozinha; Esc desfaz a seleção.",
