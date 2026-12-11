@@ -20,6 +20,7 @@ export const VERSOES: Versao[] = [
     novidades: [
       "Aba Contatos na missão: cada contato do cliente, do Prisma e dos e-mails e grupos da missão, com Conversar no WhatsApp e E-mail.",
       "Marque vários contatos para mandar um e-mail para todos, ou a mesma mensagem e arquivos no WhatsApp para até 5 que já conversam com você.",
+      "Um aviso de novidade mostra onde ficam os contatos do cliente na missão.",
     ],
     correcoes: ["Achou o contato pela busca e mandou a mensagem: a busca se limpa sozinha e a lista volta inteira."],
   },
