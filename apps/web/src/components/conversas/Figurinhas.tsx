@@ -18,7 +18,7 @@ import {
 } from "../../lib/figurinhas-fns.ts";
 import { buscarGifs, enviarGif, type GifNaTela } from "../../lib/gifs-fns.ts";
 import type { MensagemWhatsApp } from "../../lib/conversas-fns.ts";
-import { ouvirAtalho } from "../../lib/whatsapp-tela.ts";
+import { avisarEnvioNaConversa, ouvirAtalho } from "../../lib/whatsapp-tela.ts";
 import { Carregando } from "../comum/Carregando.tsx";
 import { FaixaRolavel } from "../comum/FaixaRolavel.tsx";
 import { avisar, confirmar } from "../comum/Confirmacao.tsx";
@@ -113,6 +113,7 @@ export function BotaoFigurinhas({ chatId, comAtalho = false }: { chatId: string;
   // confirmar (subir a mídia, alguns segundos) e o Omni parecia lento. Se der erro, o balão sai.
   const enviarNaHora = async (previa: Pick<MensagemWhatsApp, "tipo" | "midia" | "arquivo">, enviar: () => Promise<unknown>, falhou: string) => {
     setAberto(false);
+    avisarEnvioNaConversa(chatId);
     const chave = ["whatsapp", "mensagens", chatId];
     const pendente: MensagemWhatsApp = { id: `pendente-${crypto.randomUUID()}`, deMim: true, autor: null, status: null, pendente: true, em: new Date().toISOString(), texto: null, citada: null, ...previa };
     await qc.cancelQueries({ queryKey: chave });

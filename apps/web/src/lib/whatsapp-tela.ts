@@ -90,3 +90,23 @@ export function ouvirAtalho(fazer: (acao: string) => void): () => void {
   window.addEventListener("omni:atalho", f);
   return () => window.removeEventListener("omni:atalho", f);
 }
+
+/**
+ * Mensagem enviada desta aba numa conversa (11/12/2026): achou o contato pela busca da lista, abriu e
+ * mandou a mensagem — a busca se limpa e a lista volta inteira, com a conversa no alto. Só esta aba:
+ * o aviso `whatsapp-envio` do servidor chega a todas as abas da pessoa, e a busca de outra aba fica.
+ */
+const EVENTO_ENVIO = "omni:mensagem-enviada";
+
+export function avisarEnvioNaConversa(chatId: string) {
+  if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent(EVENTO_ENVIO, { detail: chatId }));
+}
+
+export function ouvirEnvioNaConversa(fazer: (chatId: string) => void): () => void {
+  const f = (e: Event) => {
+    const d = (e as CustomEvent<unknown>).detail;
+    if (typeof d === "string") fazer(d);
+  };
+  window.addEventListener(EVENTO_ENVIO, f);
+  return () => window.removeEventListener(EVENTO_ENVIO, f);
+}

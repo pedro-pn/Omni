@@ -24,7 +24,7 @@ import { EVENTO_EDITAR_IMAGEM, IMAGEM_EDITAVEL, type PedidoDeEdicao } from "../.
 import { avisar } from "../comum/Confirmacao.tsx";
 import { colarAcrescenta, nomearColados, selecionadoDepoisDeTirar } from "../../lib/anexos.ts";
 import { PreviaDosAnexos } from "./PreviaDosAnexos.tsx";
-import { anexosPendentes, ouvirAnexos } from "../../lib/whatsapp-tela.ts";
+import { anexosPendentes, avisarEnvioNaConversa, ouvirAnexos } from "../../lib/whatsapp-tela.ts";
 
 // O editor de imagem só carrega quando alguém abre (é grande).
 const EditorDeImagem = lazy(() => import("./EditorDeImagem.tsx").then((m) => ({ default: m.EditorDeImagem })));
@@ -286,6 +286,7 @@ export function CaixaDeEscrever({
       if (!r.ok) throw new Error(corpo.erro ?? "Não foi possível enviar o áudio.");
       return corpo;
     },
+    onMutate: () => avisarEnvioNaConversa(conversa.id),
     onSuccess: () => void qc.invalidateQueries({ queryKey: ["whatsapp", "mensagens", conversa.id] }),
   });
   // No teto de tempo, envia o que gravou.
@@ -305,6 +306,7 @@ export function CaixaDeEscrever({
       // A conversa fica no alto da lista até a mensagem nova chegar (não volta ao lugar do rascunho).
       setTextoLocal("");
       guardarRascunho(conversa.id, "", { enviado: true });
+      avisarEnvioNaConversa(conversa.id);
       setMencoes([]);
       setConsulta(null);
       onResposta?.();
@@ -480,6 +482,7 @@ export function CaixaDeEscrever({
       }
     },
     onMutate: async (v) => {
+      avisarEnvioNaConversa(conversa.id);
       await qc.cancelQueries({ queryKey: chaveMensagens });
       const pendente: MensagemWhatsApp = {
         deMim: true,
