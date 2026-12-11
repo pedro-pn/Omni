@@ -212,6 +212,9 @@ describe("Omni de ponta a ponta", () => {
     expect(await abas.getByRole("button", { name: /Gerencial/ }).count()).toBe(0);
     await abas.getByRole("button", { name: /Interno/ }).click();
     await page.waitForTimeout(800);
+    // Contatos do cliente (0120): sem Prisma nem participantes, abre vazia e sem erro.
+    await abas.getByRole("button", { name: /Contatos/ }).click();
+    await page.getByRole("main").getByText(/Faltou alguém\?/).waitFor();
     expect(erros).toEqual([]);
   });
 

@@ -779,6 +779,9 @@ export const prismaDeals = pgTable("prisma_deals", {
   status: text("status"),
   companyId: text("company_id"),
   prismaMissionId: text("prisma_mission_id"),
+  /** 0120: contato principal e pessoas da oportunidade (`[{contactId, roles}]`). */
+  contactId: text("contact_id"),
+  stakeholders: jsonb("stakeholders").$type<Array<{ contactId: string; roles: string[] }>>().notNull().default(sql`'[]'::jsonb`),
   deletedAt: timestamp("deleted_at", { withTimezone: true }),
   prismaUpdatedAt: timestamp("prisma_updated_at", { withTimezone: true }),
   syncedAt: timestamp("synced_at", { withTimezone: true }).notNull().defaultNow(),
@@ -791,6 +794,22 @@ export const prismaMissions = pgTable("prisma_missions", {
   status: text("status"),
   companyIds: text("company_ids").array().notNull().default(sql`'{}'`),
   dealIds: text("deal_ids").array().notNull().default(sql`'{}'`),
+  /** 0120: participantes do cliente enviados pelo Omni (`[{contactId, companyId}]`). */
+  participants: jsonb("participants").$type<Array<{ contactId: string; companyId: string | null }>>().notNull().default(sql`'[]'::jsonb`),
+  deletedAt: timestamp("deleted_at", { withTimezone: true }),
+  prismaUpdatedAt: timestamp("prisma_updated_at", { withTimezone: true }),
+  syncedAt: timestamp("synced_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** 0120: só os contatos citados pelas missões do Omni (aba Contatos; a tela usa app.contatos_do_cliente). */
+export const prismaContacts = pgTable("prisma_contacts", {
+  id: text("id").primaryKey(),
+  canonicalId: text("canonical_id"),
+  name: text("name"),
+  title: text("title"),
+  companyId: text("company_id"),
+  emails: text("emails").array().notNull().default(sql`'{}'`),
+  phones: text("phones").array().notNull().default(sql`'{}'`),
   deletedAt: timestamp("deleted_at", { withTimezone: true }),
   prismaUpdatedAt: timestamp("prisma_updated_at", { withTimezone: true }),
   syncedAt: timestamp("synced_at", { withTimezone: true }).notNull().defaultNow(),

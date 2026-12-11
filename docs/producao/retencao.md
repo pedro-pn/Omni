@@ -44,6 +44,7 @@ as que já estavam inativas em 26/11/2026 receberam a última atualização vind
 | Tarefas de projetos, comentários e histórico | mantidos (são do projeto) | — |
 | Assinatura de e-mail do Outlook (`email_signatures.signature_html` e `email_signature_images`, 0117: HTML e imagens, que podem ter a foto da pessoa) | enquanto a conta está ativa | apaga ao desativar a pessoa (gatilho em `people`); o texto da assinatura fica com a conta, como antes |
 | Registro de incidentes (`incidentes`, E21) | mantido (no mínimo 5 anos, Resolução CD/ANPD nº 15/2024; sem nomes no texto) | — |
+| Contatos do cliente copiados do Prisma (`prisma_contacts`, 0120: nome, cargo, empresa, e-mails e telefones) | enquanto uma missão do Omni cita o contato (contato ou pessoa de uma oportunidade da missão, participante) | o worker `prisma-comercial` apaga a cópia na rodada em que deixa de ser citada; excluído no Prisma fica só a marca, sem os dados; `aplicar_retencao` é a rede (`contatos_prisma`) |
 
 **Arquivos no SharePoint:** a função não apaga direto. Ela põe o drive e o item de cada arquivo
 vencido em `arquivos_para_apagar`, na mesma transação, e o job `retencao` apaga de vez

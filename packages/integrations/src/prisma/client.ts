@@ -221,6 +221,17 @@ export class PrismaClient {
     return { itens, highWatermark };
   }
 
+  /** Um registro pelo id (só o token `reader`); null quando não existe ou não é visível (404). */
+  async obter(recurso: PrismaRecurso, id: string): Promise<Record<string, unknown> | null> {
+    try {
+      const r = z.object({ data: z.record(z.string(), z.unknown()) }).parse(await this.request(`/${recurso}/${encodeURIComponent(id)}`));
+      return r.data;
+    } catch (error) {
+      if (error instanceof PrismaError && error.status === 404) return null;
+      throw error;
+    }
+  }
+
   /**
    * Uma página do feed de eventos a partir do cursor (decimal em texto; "0" = início).
    * `nextCursor` é o último lido; sem eventos novos, volta o mesmo cursor.

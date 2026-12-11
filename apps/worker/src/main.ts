@@ -67,7 +67,8 @@ import { ehFalhaPassageira, FALHAS_PASSAGEIRAS_PARA_AVISAR } from "@omni/core";
  *   ia-descargas        2 min   confirmações de descarga ao filtroAPP conforme FILTROAPP_ESCRITA
  *   tarefas-lembretes   1 min   lembretes das tarefas no sino
  *   prisma-comercial   10 min   Prisma: empresas, oportunidades, missões e pastas do SharePoint (eventos +
- *                               updated_since; completo 1×/dia), só leitura com o `reader`
+ *                               updated_since; completo 1×/dia) e os contatos citados pelas missões do
+ *                               Omni (aba Contatos, até 60 por rodada), só leitura com o `reader`
  *   outlook-emails      5 min   e-mails das caixas cadastradas que se ligam a missões (Graph, delta); na hora, com o aviso do Graph
  *   graph-avisos       30 min  assinaturas de aviso do Graph (e-mail novo na Entrada), com EMAIL_AVISO_IMEDIATO=ligado
  *   entra-pessoas       1 h     quem está atribuído ao app "Omni" no Entra → Pessoas; quem sai é desativado

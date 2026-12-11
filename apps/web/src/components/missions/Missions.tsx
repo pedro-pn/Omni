@@ -14,6 +14,7 @@ import {
   BarChart3,
   CalendarClock,
   ClipboardList,
+  Contact,
   FileText,
   FolderOpen,
   Layers,
@@ -43,6 +44,7 @@ import {
 import { TarefasDaMissao } from "../tarefas/TarefasDaMissao.tsx";
 import { AlertasDaMissao } from "./AlertasMissao.tsx";
 import { ArquivosDaMissao } from "./ArquivosMissao.tsx";
+import { ContatosDaMissao } from "./ContatosMissao.tsx";
 import { Canal } from "./Canal.tsx";
 import { GestaoDaMissao, useGestaoMissao } from "./GestaoMissao.tsx";
 import { ReunioesDaMissao, useReunioesDaMissao } from "./ReunioesMissao.tsx";
@@ -294,6 +296,7 @@ function Campo({ rotulo, valor }: { rotulo: string; valor: string }) {
 // o Gerencial é uma subaba do Interno; a aba E-mails saiu.
 type Aba =
   | "whatsapp"
+  | "contatos"
   | "resumo"
   | "tudo"
   | "interno"
@@ -305,6 +308,7 @@ type Aba =
   | "gestao";
 const ABAS_VALIDAS: Aba[] = [
   "whatsapp",
+  "contatos",
   "resumo",
   "tudo",
   "interno",
@@ -565,6 +569,8 @@ export function MissionDetail({
     n?: number;
   }> = [
     ...(comWhatsApp ? [{ id: "whatsapp" as const, rotulo: "WhatsApp", icone: MessageCircle }] : []),
+    // Contatos do cliente (Prisma e participantes): para quem vê o Interno (mesma regra no banco).
+    ...(interno?.acesso ? [{ id: "contatos" as const, rotulo: "Contatos", icone: Contact }] : []),
     { id: "resumo", rotulo: "Resumo" },
     { id: "tudo", rotulo: "Tudo", icone: Layers },
     // Interno com o Gerencial dentro (subaba): o contador soma os dois.
@@ -675,6 +681,8 @@ export function MissionDetail({
         <TarefasDaMissao key={missao.id} missionId={missao.id} meuId={meuId} />
       ) : aba === "whatsapp" && comWhatsApp ? (
         <WhatsAppDaMissao key={missao.id} missionId={missao.id} />
+      ) : aba === "contatos" && interno?.acesso ? (
+        <ContatosDaMissao key={missao.id} missionId={missao.id} missionCode={missao.code} />
       ) : aba === "reunioes" && reunioes.data?.podeVer ? (
         <ReunioesDaMissao key={missao.id} missionId={missao.id} />
       ) : aba === "rdos" ? (

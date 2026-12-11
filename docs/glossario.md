@@ -48,6 +48,7 @@ quando a tabela ou a coluna está em inglês, ela vem entre parênteses.
 | Termo | O que é |
 |---|---|
 | **filtroAPP** | Sistema operacional da Filtrovali (missões, RDOs, qualidade, efetivo, custos). O Omni lê pela API de integrações e escreve só pelos modos de escrita. |
+| **Contatos do cliente** (aba Contatos da missão; `prisma_contacts`, 0120) | As pessoas do cliente de uma missão: o contato e as pessoas das oportunidades da missão no Prisma (com os papéis: comprador, decisor…), os participantes enviados ao Prisma e os participantes do lado do cliente achados nos e-mails e nos grupos. Junta só pelo mesmo e-mail ou telefone. |
 | **Prisma (Prisma CRM)** | CRM: empresas, contatos, oportunidades, número da missão e pastas comerciais do SharePoint. |
 | **Foco** | App de tarefas que o Omni absorveu (módulo Tarefas, API `/api/v1` compatível). |
 | **Entra (Entra ID)** | Diretório da Microsoft: login, MFA e quem pode entrar (atribuição ao app "Omni"). |

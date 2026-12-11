@@ -66,6 +66,8 @@ SELECT * FROM email_signature_extractions WHERE lower(address) = lower(:email);
 SELECT * FROM contact_phone_hints WHERE lower(address) = lower(:email) OR phone = :tel;
 -- Participantes das missões (nome, cargo, empresa preenchidos à mão)
 SELECT mission_id, nome, cargo, empresa, lado, updated_at FROM mission_participant_notes WHERE lower(chave) IN (lower(:email), :tel);
+-- Contatos do cliente copiados do Prisma (0120; a verdade é do Prisma, telefone em E.164)
+SELECT id, name, title, emails, phones, synced_at FROM prisma_contacts WHERE lower(:email) = ANY (emails) OR '+' || :tel = ANY (phones);
 -- E-mails ligados a missões e cabeçalhos das caixas pessoais (quantidade e período)
 SELECT count(*), min(received_at), max(received_at) FROM mail_messages
  WHERE lower(from_address) = lower(:email) OR to_recipients::text ILIKE '%' || :email || '%' OR cc_recipients::text ILIKE '%' || :email || '%';

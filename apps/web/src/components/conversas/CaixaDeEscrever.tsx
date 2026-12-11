@@ -18,8 +18,8 @@ import { NOME_TEMPORARIAS } from "./ControleDaConversa.tsx";
 import { MenuDeAnexar } from "./EnviarEspecial.tsx";
 import { useContaComercial } from "./Comercial.tsx";
 import { consultaDeResposta, filtrarRespostas, inserirResposta, type RespostaRapida } from "../../lib/comercial.ts";
-import { fotoEmPe } from "../../lib/foto-em-pe.ts";
-import { MAX_ARQUIVO_DIRETO, MAX_ARQUIVO_WHATSAPP, porcentagem, vaiEmPartes } from "../../lib/arquivo-grande.ts";
+import { MAX_ARQUIVO_DIRETO, MAX_ARQUIVO_WHATSAPP, vaiEmPartes } from "../../lib/arquivo-grande.ts";
+import { enviarArquivo } from "../../lib/enviar-arquivo-whatsapp.ts";
 import { EVENTO_EDITAR_IMAGEM, IMAGEM_EDITAVEL, type PedidoDeEdicao } from "../../lib/editar-imagem.ts";
 import { avisar } from "../comum/Confirmacao.tsx";
 import { colarAcrescenta, nomearColados, selecionadoDepoisDeTirar } from "../../lib/anexos.ts";
@@ -56,67 +56,6 @@ function tipoDoArquivo(f: File): MensagemWhatsApp["tipo"] {
   // Acima de 16 MB sai como documento (arquivo-grande.ts).
   if (vaiEmPartes(f.size)) return "documento";
   return comoSaiNoWhatsApp(mimetypeDoArquivo(f.type, f.name));
-}
-
-async function enviarArquivo(chatId: string, original: File, legenda: string, aoProgredir?: (pct: number) => void) {
-  // Acima de 16 MB: em partes, como documento (que guarda o EXIF; não precisa girar a foto).
-  if (vaiEmPartes(original.size)) return enviarEmPartes(chatId, original, legenda, aoProgredir);
-  // Foto do celular com a marca de giro no EXIF: vai já em pé (a Evolution apaga o EXIF).
-  const arquivo = await fotoEmPe(original);
-  if (arquivo.size > MAX_BYTES) return enviarEmPartes(chatId, arquivo, legenda, aoProgredir);
-  const form = new FormData();
-  form.set("chatId", chatId);
-  form.set("legenda", legenda);
-  form.set("arquivo", arquivo);
-  const r = await fetch("/api/whatsapp/arquivo", { method: "POST", body: form });
-  const corpo = (await r.json().catch(() => ({}))) as { erro?: string };
-  if (!r.ok) throw new Error(corpo.erro ?? `Não foi possível enviar ${arquivo.name}.`);
-}
-
-type RespostaDoEnvio = { erro?: string; id?: string; parte?: number; recebidos?: number };
-const lerResposta = (r: Response) => r.json().catch(() => ({})) as Promise<RespostaDoEnvio>;
-
-/**
- * Arquivo acima de 16 MB, até 500 MB (02/12/2026): sobe em partes de 8 MB, em ordem; se uma parte
- * falha, o servidor diz de onde continuar e ela vai de novo (até 3 vezes seguidas). Com tudo lá, o
- * servidor manda como documento. Desistiu ou deu erro: o que subiu é apagado.
- */
-async function enviarEmPartes(chatId: string, arquivo: File, legenda: string, aoProgredir?: (pct: number) => void) {
-  if (arquivo.size > MAX_ARQUIVO_WHATSAPP) throw new Error(`${arquivo.name}: grande demais (até 500 MB).`);
-  const inicio = await fetch("/api/whatsapp/arquivo-grande", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ chatId, nome: arquivo.name, mimetype: arquivo.type, tamanho: arquivo.size, legenda }),
-  });
-  const comeco = await lerResposta(inicio);
-  if (!inicio.ok || !comeco.id || !comeco.parte) throw new Error(comeco.erro ?? `Não foi possível enviar ${arquivo.name}.`);
-  const endereco = `/api/whatsapp/arquivo-grande/${comeco.id}`;
-  try {
-    let feito = 0;
-    let falhas = 0;
-    aoProgredir?.(0);
-    while (feito < arquivo.size) {
-      const r = await fetch(`${endereco}?inicio=${feito}`, { method: "PUT", body: arquivo.slice(feito, Math.min(arquivo.size, feito + comeco.parte)) }).catch(() => null);
-      const c = r ? await lerResposta(r) : {};
-      if (r?.ok && typeof c.recebidos === "number") {
-        feito = c.recebidos;
-        falhas = 0;
-        aoProgredir?.(porcentagem(feito, arquivo.size));
-        continue;
-      }
-      // Rede que caiu ou parte que não chegou inteira: continua de onde o servidor parou.
-      const daPraContinuar = !r || ((r.status === 400 || r.status === 409) && typeof c.recebidos === "number");
-      if (!daPraContinuar || ++falhas > 3) throw new Error(c.erro ?? `${arquivo.name} não subiu inteiro. Tente de novo.`);
-      if (typeof c.recebidos === "number") feito = c.recebidos;
-      await new Promise((ok) => setTimeout(ok, 1000 * falhas));
-    }
-    const fim = await fetch(endereco, { method: "POST" });
-    const c = await lerResposta(fim);
-    if (!fim.ok) throw new Error(c.erro ?? `Não foi possível enviar ${arquivo.name}.`);
-  } catch (error) {
-    void fetch(endereco, { method: "DELETE" }).catch(() => {});
-    throw error;
-  }
 }
 
 export function CaixaDeEscrever({
