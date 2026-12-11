@@ -16,6 +16,14 @@ export type Versao = {
 
 export const VERSOES: Versao[] = [
   {
+    numero: "2026.12.11",
+    novidades: [
+      "Aba Contatos na missão: cada contato do cliente, do Prisma e dos e-mails e grupos da missão, com Conversar no WhatsApp e E-mail.",
+      "Marque vários contatos para mandar um e-mail para todos, ou a mesma mensagem e arquivos no WhatsApp para até 5 que já conversam com você.",
+    ],
+    correcoes: [],
+  },
+  {
     numero: "2026.12.09",
     novidades: [
       "Responder com o botão do meio do mouse: clique com a rodinha sobre a mensagem.",

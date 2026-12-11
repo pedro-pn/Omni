@@ -84,6 +84,7 @@ describe.skipIf(!available)("retenção", () => {
     expect(contagem).toHaveProperty("imagens_de_fundo");
     expect(contagem).toHaveProperty("pastas_de_figurinhas");
     expect(contagem).toHaveProperty("novidades_vistas");
+    expect(contagem).toHaveProperty("contatos_prisma");
     expect(await estado()).toEqual(antes);
 
     const r = (await worker.query("SELECT app.aplicar_retencao(true) AS r")).rows[0].r;

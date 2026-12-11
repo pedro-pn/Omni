@@ -107,6 +107,17 @@ describe("PrismaClient (leitura)", () => {
     expect(new URL(chamadas[0]!.url).searchParams.get("cursor")).toBe("6");
   });
 
+  it("lê um registro pelo id; 404 vira null", async () => {
+    const { fetchImpl, chamadas } = respostas([
+      { status: 200, body: { data: { id: "c 1", name: "Ana" }, requestId: "r" } },
+      { status: 404, body: { error: { code: "not_found" } } },
+    ]);
+    const client = new PrismaClient({ token: READER, environment: "sandbox", fetch: fetchImpl, sleep: async () => {} });
+    expect(await client.obter("contacts", "c 1")).toEqual({ id: "c 1", name: "Ana" });
+    expect(await client.obter("contacts", "c2")).toBeNull();
+    expect(chamadas[0]!.url).toBe("https://prismacrm.filtrovali.com.br/api/omni/v1/sandbox/contacts/c%201");
+  });
+
   it("no 429 espera o Retry-After", async () => {
     const esperas: number[] = [];
     const { fetchImpl } = respostas([

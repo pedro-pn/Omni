@@ -50,7 +50,7 @@
 - [ ] Spec 038 (PDF dos relatórios) publicada no filtroAPP: feito em 11/11/2026.
 
 ## 4. Prisma CRM (`infra/omni/README.md` do Prisma)
-- [ ] Ativar a produção da API do Omni no Prisma (pronta e desligada): o desenvolvedor do Prisma cadastra o hash, roda o `enable-production.sql` e entrega o segredo por canal privado.
+- [x] Ativar a produção da API do Omni no Prisma: feito em 12/11/2026 (reader de produção criado, `enable-production.sql` rodado, callback de produção cadastrado; segredo entregue por canal privado).
 - [ ] `PRISMA_OMNI_ENVIRONMENT=production` e `PRISMA_OMNI_READER_TOKEN` de produção (worker e web).
 - [ ] Depois de subir: cada pessoa conecta de novo a conta do Prisma pelo menu do perfil (as conexões do sandbox não valem na produção).
 - [ ] O cliente PKCE de produção do Prisma deve aceitar o retorno `https://omni.filtrovali.com.br/integracoes/prisma/retorno`.

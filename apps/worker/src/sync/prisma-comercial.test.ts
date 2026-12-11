@@ -4,7 +4,7 @@ import { eq, inArray, like, sql } from "drizzle-orm";
 import pg from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
-import { aplicarEvento, ligarMissoes, syncPrismaComercial, type FontePrisma } from "./prisma-comercial.ts";
+import { aplicarEvento, ligarMissoes, pessoasDaOportunidade, syncPrismaComercial, type FontePrisma } from "./prisma-comercial.ts";
 
 /** Prisma → Omni (pastas do SharePoint) no banco real (omni_test), com fixtures sintéticas. Ids `pc-*` e missões 74xx são deste arquivo. */
 
@@ -37,12 +37,16 @@ const pasta = (folderId: string, source: "opportunity" | "mission" = "opportunit
 const T0 = "2026-11-03T12:00:00.000Z";
 const T1 = "2026-11-03T13:00:00.000Z";
 
-type Dados = Record<"companies" | "deals" | "missions", Record<string, unknown>[]>;
+type Dados = Record<"companies" | "deals" | "missions", Record<string, unknown>[]> & { contacts?: Record<string, unknown>[] };
 function fonte(dados: Dados, eventos: EventoPrisma[], chamadas: string[] = []): FontePrisma {
   return {
+    obter: async (recurso: PrismaRecurso, id: string) => {
+      chamadas.push(`${recurso}/${id}`);
+      return (dados[recurso as keyof Dados] ?? []).find((x) => x.id === id) ?? null;
+    },
     listar: async (recurso: PrismaRecurso, filtros: { updatedSince?: Date } = {}) => {
       chamadas.push(`${recurso}${filtros.updatedSince ? "+desde" : ""}`);
-      return { itens: dados[recurso as keyof Dados] ?? [], highWatermark: "10" };
+      return { itens: (dados[recurso as keyof Dados] as Record<string, unknown>[] | undefined) ?? [], highWatermark: "10" };
     },
     eventos: async (cursor: string) => {
       chamadas.push(`eventos@${cursor}`);
@@ -80,7 +84,7 @@ describe.skipIf(!available)("Prisma → Omni: pastas do SharePoint", () => {
   beforeEach(async () => {
     await owner.query("DELETE FROM missions WHERE code IN ('7401', '7402', '7403')");
     await owner.query("DELETE FROM sharepoint_folder_refs WHERE owner_id LIKE 'pc-%'");
-    for (const t of ["prisma_deals", "prisma_missions", "prisma_companies"]) await owner.query(`DELETE FROM ${t} WHERE id LIKE 'pc-%'`);
+    for (const t of ["prisma_deals", "prisma_missions", "prisma_companies", "prisma_contacts"]) await owner.query(`DELETE FROM ${t} WHERE id LIKE 'pc-%'`);
     await owner.query("DELETE FROM sync_state WHERE source = 'prisma'");
     missao = (
       await owner.query<{ id: string }>(
@@ -198,6 +202,75 @@ describe.skipIf(!available)("Prisma → Omni: pastas do SharePoint", () => {
     expect(vivos).toHaveLength(2); // continua guardada, marcada como excluída
     const [d2] = await db().select().from(schema.prismaDeals).where(like(schema.prismaDeals.id, "pc-d2"));
     expect(d2?.deletedAt).not.toBeNull();
+  });
+
+  it("pessoas da oportunidade: um item por contato, papéis juntos (roles ou o role antigo)", () => {
+    expect(
+      pessoasDaOportunidade([
+        { contactId: "k1", roles: ["buyer"] },
+        { contactId: "k1", role: "decision_maker" },
+        { contactId: " ", roles: ["buyer"] },
+        { contactId: "k2", role: null, roles: [] },
+      ]),
+    ).toEqual([
+      { contactId: "k1", roles: ["buyer", "decision_maker"] },
+      { contactId: "k2", roles: [] },
+    ]);
+  });
+
+  it("contatos: copia só os citados pelas missões do Omni, segue o principal, eventos atualizam e o que sai da lista some", async () => {
+    const contato = (id: string, extra: Record<string, unknown> = {}) => ({
+      id,
+      name: `Contato ${id}`,
+      title: "Comprador",
+      companyId: "pc-c1",
+      emails: [` ${id}@Cliente.example `, "invalido"],
+      phones: ["+5547999990001", "abc"],
+      updatedAt: T0,
+      deletedAt: null,
+      ...extra,
+    });
+    const dados = base();
+    dados.deals[0] = { ...dados.deals[0], contactId: "pc-k1", stakeholders: [{ contactId: "pc-k2", roles: ["buyer"] }, { contactId: "pc-k2", role: "decision_maker" }] };
+    // Oportunidade sem missão: o contato dela não é copiado.
+    dados.deals[1] = { ...dados.deals[1], contactId: "pc-k9" };
+    dados.missions[0] = { ...dados.missions[0], participants: [{ contactId: "pc-k3", companyId: "pc-c1" }] };
+    // pc-k2 foi consolidado em pc-k4; pc-k3 não existe mais (404).
+    dados.contacts = [contato("pc-k1"), contato("pc-k2", { canonicalId: "pc-k4" }), contato("pc-k4"), contato("pc-k9")];
+    const chamadas: string[] = [];
+    const r = await syncPrismaComercial(db(), fonte(dados, [], chamadas), { now: () => new Date(T1) });
+    expect(r.contatos).toEqual({ lidos: 4, removidos: 0 });
+    expect(chamadas.filter((c) => c.startsWith("contacts/"))).toEqual(["contacts/pc-k1", "contacts/pc-k2", "contacts/pc-k3", "contacts/pc-k4"]);
+    const guardados = async () =>
+      (await owner.query("SELECT id, canonical_id, name, emails, phones, deleted_at IS NOT NULL AS excluido FROM prisma_contacts WHERE id LIKE 'pc-%' ORDER BY id")).rows;
+    expect(await guardados()).toEqual([
+      { id: "pc-k1", canonical_id: null, name: "Contato pc-k1", emails: ["pc-k1@cliente.example"], phones: ["+5547999990001"], excluido: false },
+      { id: "pc-k2", canonical_id: "pc-k4", name: "Contato pc-k2", emails: ["pc-k2@cliente.example"], phones: ["+5547999990001"], excluido: false },
+      { id: "pc-k3", canonical_id: null, name: null, emails: [], phones: [], excluido: true },
+      { id: "pc-k4", canonical_id: null, name: "Contato pc-k4", emails: ["pc-k4@cliente.example"], phones: ["+5547999990001"], excluido: false },
+    ]);
+    const [d1] = await db().select().from(schema.prismaDeals).where(eq(schema.prismaDeals.id, "pc-d1"));
+    expect(d1).toMatchObject({ contactId: "pc-k1", stakeholders: [{ contactId: "pc-k2", roles: ["buyer", "decision_maker"] }] });
+
+    // Rodada seguinte: nada a ler (vale por 7 dias).
+    chamadas.length = 0;
+    expect((await syncPrismaComercial(db(), fonte(dados, [], chamadas), { now: () => new Date(T1) })).contatos.lidos).toBe(0);
+
+    // Evento de um contato guardado atualiza; de um que o Omni não guarda, é ignorado.
+    const agora = new Date(T1);
+    expect((await aplicarEvento(db(), evento(30, "contacts.updated", "pc-k1", { ...contato("pc-k1"), name: "Ana Cliente", updatedAt: T1 }), agora)).aplicado).toBe(true);
+    expect((await aplicarEvento(db(), evento(31, "contacts.updated", "pc-k9", { ...contato("pc-k9"), updatedAt: T1 }), agora)).aplicado).toBe(false);
+    expect((await owner.query("SELECT name FROM prisma_contacts WHERE id = 'pc-k1'")).rows[0].name).toBe("Ana Cliente");
+    expect((await owner.query("SELECT count(*)::int AS n FROM prisma_contacts WHERE id = 'pc-k9'")).rows[0].n).toBe(0);
+    // Exclusão no Prisma: fica a marca, sem os dados.
+    await aplicarEvento(db(), evento(32, "contacts.deleted", "pc-k1", { id: "pc-k1", deletedAt: "2026-11-03T14:00:00.000Z" }), agora);
+    expect((await owner.query("SELECT name, emails, deleted_at IS NOT NULL AS excluido FROM prisma_contacts WHERE id = 'pc-k1'")).rows[0]).toEqual({ name: null, emails: [], excluido: true });
+
+    // A oportunidade perde as pessoas: na rodada seguinte, pc-k2 e o principal pc-k4 saem.
+    await aplicarEvento(db(), evento(33, "deals.updated", "pc-d1", { ...dados.deals[0], stakeholders: [], updatedAt: "2026-11-03T15:00:00.000Z" }), agora);
+    const r3 = await syncPrismaComercial(db(), fonte(dados, [], []), { now: () => new Date(T1) });
+    expect(r3.contatos.removidos).toBe(2);
+    expect((await guardados()).map((x) => x.id)).toEqual(["pc-k1", "pc-k3"]);
   });
 
   it("vínculo oficial do filtroAPP tem prioridade sobre o número e troca o vínculo em conflito", async () => {

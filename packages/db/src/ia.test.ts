@@ -249,6 +249,50 @@ describe.skipIf(!available)("permissões da IA", () => {
     await owner.query("DELETE FROM prisma_mission_links WHERE mission_id = $1", [missionId]);
   });
 
+  it("contatos do cliente (0120): só quem vê o Interno; o consolidado aparece pelo principal; excluído e a tabela, nunca", async () => {
+    const [pm, emp] = [`pm-k-${tag}`, `emp-k-${tag}`];
+    const k = (n: string) => `k${n}-${tag}`;
+    await owner.query("DELETE FROM prisma_mission_links WHERE mission_id = $1", [missionId]);
+    await owner.query("INSERT INTO prisma_companies (id, name) VALUES ($1, 'Cliente IA') ON CONFLICT (id) DO NOTHING", [emp]);
+    await owner.query("INSERT INTO prisma_missions (id, company_ids, deal_ids, participants) VALUES ($1, ARRAY[$2], ARRAY[$3], $4) ON CONFLICT (id) DO NOTHING", [
+      pm,
+      emp,
+      `d1-${tag}`,
+      JSON.stringify([{ contactId: k("3"), companyId: emp }]),
+    ]);
+    // d1 pela lista da missão, d2 pelo vínculo da oportunidade; d3 é de outra missão.
+    await owner.query(
+      `INSERT INTO prisma_deals (id, company_id, prisma_mission_id, contact_id, stakeholders) VALUES
+         ($1, $4, NULL, $5, $6), ($2, $4, $7, $8, '[]'), ($3, $4, 'outra', $9, '[]')`,
+      [`d1-${tag}`, `d2-${tag}`, `d3-${tag}`, emp, k("1"), JSON.stringify([{ contactId: k("2"), roles: ["buyer"] }]), pm, k("4"), k("9")],
+    );
+    await owner.query("INSERT INTO prisma_mission_links (prisma_mission_id, mission_id, method) VALUES ($1, $2, 'numero')", [pm, missionId]);
+    await owner.query(
+      `INSERT INTO prisma_contacts (id, canonical_id, name, title, company_id, emails, phones, deleted_at) VALUES
+         ($1, NULL, 'Ana', 'Compras', $6, '{ana@cliente-ia.com.br}', '{+5547999990001}', NULL),
+         ($2, $5, 'Ana (duplicada)', NULL, $6, '{}', '{}', NULL),
+         ($3, NULL, NULL, NULL, NULL, '{}', '{}', now()),
+         ($4, NULL, 'Bruno', NULL, $6, '{}', '{+5547988887777}', NULL),
+         ($5, NULL, 'Bia', 'Gerente', $6, '{bia@cliente-ia.com.br}', '{}', NULL)`,
+      [k("1"), k("2"), k("3"), k("4"), k("5"), emp],
+    );
+    const contatos = (quem: string) =>
+      withPerson(app, quem, (db) => db.execute(sql`SELECT * FROM app.contatos_do_cliente(${missionId}::uuid) ORDER BY contact_id, origem`)).then((r) => r.rows);
+    expect(await contatos(lider)).toEqual([
+      { contact_id: k("1"), nome: "Ana", cargo: "Compras", empresa: "Cliente IA", emails: ["ana@cliente-ia.com.br"], telefones: ["+5547999990001"], origem: "oportunidade", papeis: [] },
+      { contact_id: k("4"), nome: "Bruno", cargo: null, empresa: "Cliente IA", emails: [], telefones: ["+5547988887777"], origem: "oportunidade", papeis: [] },
+      { contact_id: k("5"), nome: "Bia", cargo: "Gerente", empresa: "Cliente IA", emails: ["bia@cliente-ia.com.br"], telefones: [], origem: "pessoa", papeis: ["buyer"] },
+    ]);
+    expect(await contatos(fora)).toEqual([]);
+    await falha(withPerson(app, lider, (db) => db.execute(sql`SELECT * FROM prisma_contacts`)), /permission denied/);
+    // O worker sabe quais guardar: os citados e o principal do consolidado (k9 é de outra missão).
+    const ids = (await owner.query<{ id: string }>("SELECT id FROM app.prisma_contatos_citados_ids() WHERE id LIKE $1 ORDER BY id", [`%-${tag}`])).rows.map((r) => r.id);
+    expect(ids).toEqual([k("1"), k("2"), k("3"), k("4"), k("5")]);
+    await owner.query("DELETE FROM prisma_mission_links WHERE mission_id = $1", [missionId]);
+    await owner.query("DELETE FROM prisma_contacts WHERE id LIKE $1", [`%-${tag}`]);
+    await owner.query("DELETE FROM prisma_deals WHERE id LIKE $1", [`%-${tag}`]);
+  });
+
   it("quem ocupa a função endereçada pela IA vê o Interno; deixou a função, perde", async () => {
     const medidor = await pessoa("medidor", "operacao");
     const { rows } = await owner.query<{ id: string }>(

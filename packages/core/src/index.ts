@@ -29,6 +29,7 @@ export * from "./termos.ts";
 export * from "./riscos.ts";
 export * from "./contatos.ts";
 export * from "./telefones-escritos.ts";
+export * from "./contatos-cliente.ts";
 export * from "./modulos.ts";
 export * from "./erros.ts";
 export * from "./limites.ts";
