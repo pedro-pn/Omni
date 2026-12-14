@@ -37,3 +37,13 @@ export function intervaloDeConferencia(n: { status: EstadoDoNumero["status"]; re
   if (!n || n.status === "conectado" || n.status === "removido" || n.status === "criado") return false;
   return n.reconectando ? CONFERIR_RECONEXAO_MS : CONFERIR_DESCONECTADO_MS;
 }
+
+/**
+ * Responder pelo número de uma conversa (14/12/2026): só o dono e nunca por um número removido — as
+ * conversas dele ficam só para leitura (o envio exige número conectado, 0028). Quem pareou de novo
+ * tem o mesmo grupo da missão no número antigo e no novo, com a mesma última mensagem; o antigo
+ * contava como "posso responder", a missão às vezes abria nele e o envio era recusado.
+ */
+export function respondePeloNumero(dono: boolean, status: EstadoDoNumero["status"]): boolean {
+  return dono && status !== "removido";
+}
