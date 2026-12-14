@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { CONFERIR_DESCONECTADO_MS, CONFERIR_RECONEXAO_MS, intervaloDeConferencia, JANELA_RECONEXAO_MS, reconectando } from "./whatsapp-conexao.ts";
+import { CONFERIR_DESCONECTADO_MS, CONFERIR_RECONEXAO_MS, intervaloDeConferencia, JANELA_RECONEXAO_MS, reconectando, respondePeloNumero } from "./whatsapp-conexao.ts";
 
 const agora = Date.parse("2026-12-09T15:00:00Z");
 const ha = (ms: number) => new Date(agora - ms).toISOString();
@@ -41,5 +41,21 @@ describe("intervaloDeConferencia", () => {
     expect(intervaloDeConferencia({ status: "conectando", reconectando: true })).toBe(CONFERIR_RECONEXAO_MS);
     expect(intervaloDeConferencia({ status: "conectando", reconectando: false })).toBe(CONFERIR_DESCONECTADO_MS);
     expect(intervaloDeConferencia({ status: "desconectado", reconectando: false })).toBe(CONFERIR_DESCONECTADO_MS);
+  });
+});
+
+describe("respondePeloNumero", () => {
+  it("o dono responde pelo número, mesmo caído (o envio espera ou avisa)", () => {
+    expect(respondePeloNumero(true, "conectado")).toBe(true);
+    expect(respondePeloNumero(true, "conectando")).toBe(true);
+    expect(respondePeloNumero(true, "desconectado")).toBe(true);
+  });
+
+  it("número removido fica só para leitura, mesmo para o dono", () => {
+    expect(respondePeloNumero(true, "removido")).toBe(false);
+  });
+
+  it("quem não é dono não responde", () => {
+    expect(respondePeloNumero(false, "conectado")).toBe(false);
   });
 });

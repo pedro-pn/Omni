@@ -20,6 +20,7 @@ import { mencoesDasMensagens, previasComNomes } from "../server/mencoes.ts";
 import { ErroParaTela } from "./erros.ts";
 import { resumoDaChamada } from "./chamadas-fns.ts";
 import { exigirModulo } from "../server/modulos.ts";
+import { respondePeloNumero } from "./whatsapp-conexao.ts";
 
 /**
  * Conversas do WhatsApp (Fase 7): o que chegou pelo webhook da Evolution (e o
@@ -134,7 +135,7 @@ async function resumir(db: Db, filtro: ReturnType<typeof and> | undefined, limit
   const c = schema.whatsappChats;
   const n = schema.whatsappNumbers;
   const brutas = await db
-    .select({ c, numero: { id: n.id, rotulo: n.label }, agendaLida: n.contactsSyncedAt })
+    .select({ c, numero: { id: n.id, rotulo: n.label }, situacao: n.status, agendaLida: n.contactsSyncedAt })
     .from(c)
     .innerJoin(n, eq(n.id, c.numberId))
     .where(and(isNotNull(c.lastMessageAt), filtro))
@@ -152,7 +153,12 @@ async function resumir(db: Db, filtro: ReturnType<typeof and> | undefined, limit
         ).rows.map((r) => [r.id, r])
       : [],
   );
-  const linhas = brutas.map((l) => ({ ...l, podeResponder: permissoes.get(l.numero.id)?.responder ?? false, podeLigar: permissoes.get(l.numero.id)?.ligar ?? false }));
+  // Número removido: as conversas dele ficam só para leitura (o mesmo grupo da missão no número novo é o que responde).
+  const linhas = brutas.map((l) => ({
+    ...l,
+    podeResponder: respondePeloNumero(permissoes.get(l.numero.id)?.responder ?? false, l.situacao),
+    podeLigar: permissoes.get(l.numero.id)?.ligar ?? false,
+  }));
   const ids = linhas.map((l) => l.c.id);
   const ligacoes = ids.length
     ? await db

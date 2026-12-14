@@ -16,6 +16,13 @@ export type Versao = {
 
 export const VERSOES: Versao[] = [
   {
+    numero: "2026.12.14",
+    novidades: [],
+    correcoes: [
+      "Quem conectou o WhatsApp de novo não conseguia enviar no grupo de algumas missões (\"Você não pode responder por este número\"): a missão abre agora no grupo do número conectado.",
+    ],
+  },
+  {
     numero: "2026.12.11",
     novidades: [
       "Aba Contatos na missão: cada contato do cliente, do Prisma e dos e-mails e grupos da missão, com Conversar no WhatsApp e E-mail.",
