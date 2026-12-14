@@ -268,20 +268,28 @@ export const marcarEmailsDoContato = createServerFn({ method: "POST" })
 
 const enderecos = z.array(z.email("E-mail inválido.").transform((e) => e.trim().toLowerCase())).max(50);
 
-/** Novo e-mail ou resposta no mesmo fio, da própria caixa; registrado em mail_outbox (sem missão). */
+/**
+ * Novo e-mail, resposta no mesmo fio ou encaminhamento (o original citado e os anexos dele vão
+ * junto, como no Outlook; a mensagem pode ficar em branco), da própria caixa; registrado em
+ * mail_outbox (sem missão).
+ */
 export const enviarDaMinhaCaixa = createServerFn({ method: "POST" })
   .validator(
-    z.object({
-      para: enderecos.min(1, "Informe ao menos um destinatário."),
-      cc: enderecos.default([]),
-      cco: enderecos.default([]),
-      assunto: z.string().trim().min(1, "Informe o assunto.").max(300),
-      texto: z.string().trim().min(1, "Escreva a mensagem.").max(20000),
-      responderA: ID_GRAPH.optional(),
-      anexos: anexosSchema,
-      /** Sem a assinatura só neste e-mail. */
-      semAssinatura: z.boolean().default(false),
-    }),
+    z
+      .object({
+        para: enderecos.min(1, "Informe ao menos um destinatário."),
+        cc: enderecos.default([]),
+        cco: enderecos.default([]),
+        assunto: z.string().trim().min(1, "Informe o assunto.").max(300),
+        texto: z.string().trim().max(20000),
+        responderA: ID_GRAPH.optional(),
+        encaminhar: ID_GRAPH.optional(),
+        anexos: anexosSchema,
+        /** Sem a assinatura só neste e-mail. */
+        semAssinatura: z.boolean().default(false),
+      })
+      .refine((d) => d.texto || d.encaminhar, { message: "Escreva a mensagem.", path: ["texto"] })
+      .refine((d) => !(d.responderA && d.encaminhar), { message: "Responda ou encaminhe, não os dois.", path: ["encaminhar"] }),
   )
   .handler(async ({ data }): Promise<{ modo: "ensaio" | "real" }> => {
     const personId = await pessoa();
@@ -312,7 +320,8 @@ export const enviarDaMinhaCaixa = createServerFn({ method: "POST" })
     }
     try {
       const e = { para: data.para, cc: data.cc, cco: data.cco, texto: preparo.corpo.texto, anexos: preparo.anexos };
-      if (data.responderA) await graph!.responderEmail(preparo.de, data.responderA, { ...e, html: preparo.corpo.html });
+      if (data.encaminhar) await graph!.encaminharEmail(preparo.de, data.encaminhar, { ...e, html: preparo.corpo.html, assunto: data.assunto });
+      else if (data.responderA) await graph!.responderEmail(preparo.de, data.responderA, { ...e, html: preparo.corpo.html });
       else await graph!.enviarEmail(preparo.de, { ...e, html: preparo.corpo.documento, assunto: data.assunto });
       await concluir("enviado");
       return { modo };

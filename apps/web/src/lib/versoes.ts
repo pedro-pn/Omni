@@ -17,7 +17,7 @@ export type Versao = {
 export const VERSOES: Versao[] = [
   {
     numero: "2026.12.14",
-    novidades: [],
+    novidades: ["Encaminhar e-mail: ao abrir um e-mail, o botão Encaminhar manda o e-mail com os anexos dele para quem você escolher, com a sua mensagem em cima."],
     correcoes: [
       "Quem conectou o WhatsApp de novo não conseguia enviar no grupo de algumas missões (\"Você não pode responder por este número\"): a missão abre agora no grupo do número conectado.",
       "Quem conectou o WhatsApp de novo via as conversas repetidas, também as do número antigo: agora aparece só a do número conectado.",
