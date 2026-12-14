@@ -1,12 +1,13 @@
 import type { MotivoVinculo } from "@omni/core";
 import { schema, withPerson } from "@omni/db";
-import { GraphError } from "@omni/integrations/graph";
+import { GraphError, type EnderecoDaEmpresa } from "@omni/integrations/graph";
 import { createServerFn } from "@tanstack/react-start";
 import { getRequest } from "@tanstack/react-start/server";
 import { and, asc, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 
 import { getPool } from "../server/db.ts";
+import { enderecosDaEmpresa } from "../server/enderecos-da-empresa.ts";
 import { getEnv } from "../server/env.ts";
 import { imagensEmbutidas, nomeEEndereco } from "../server/email-graph.ts";
 import { limparHtmlEmail, politicaDoQuadro } from "../server/email-html.ts";
@@ -224,6 +225,50 @@ export const contextoEnvio = createServerFn({ method: "GET" }).handler(async ():
     const html = Boolean(a?.html);
     return { caixa: c?.caixa ?? null, modo: getEnv().EMAIL_ENVIO, assinatura: a?.s ?? "", assinaturaHtml: html, assinaturaBytes: html ? (b?.n ?? 0) : 0, pessoas };
   });
+});
+
+/**
+ * Sugestões para Para, Cc e Cco (como o Outlook): a lista de endereços da empresa (pessoas e grupos
+ * com e-mail, lida do Microsoft 365; sem ela, as pessoas do Omni) e quem a pessoa já pôs em Para ou
+ * Cc nos e-mails que enviou (cabeçalhos dos Enviados guardados no Omni, 0067; só os dela, RLS), do
+ * mais frequente para o menos. Sem o módulo E-mail, nada.
+ */
+export type DestinatariosSugeridos = {
+  enviados: { email: string; nome: string | null; vezes: number }[];
+  empresa: EnderecoDaEmpresa[];
+};
+export const destinatariosSugeridos = createServerFn({ method: "GET" }).handler(async (): Promise<DestinatariosSugeridos> => {
+  const personId = await pessoa();
+  const doBanco = await withPerson(getPool(), personId, async (db) => {
+    const [m] = (await db.execute<{ ok: boolean }>(sql`SELECT app.modulo_liberado('emails') AS ok`)).rows;
+    if (!m?.ok) return null;
+    const enviados = (
+      await db.execute<{ email: string; nome: string | null; vezes: number }>(sql`
+        SELECT lower(btrim(r->>'endereco')) AS email,
+               (array_agg(nullif(btrim(r->>'nome'), '') ORDER BY coalesce(i.sent_at, i.received_at) DESC NULLS LAST)
+                  FILTER (WHERE nullif(btrim(r->>'nome'), '') IS NOT NULL))[1] AS nome,
+               count(*)::int AS vezes
+          FROM mail_items i
+          CROSS JOIN LATERAL jsonb_array_elements(i.to_recipients || i.cc_recipients) AS r
+         WHERE i.owner_person_id = ${personId}
+           AND i.folder = 'sentitems'
+           AND r->>'endereco' LIKE '%_@_%'
+           AND r->>'endereco' NOT LIKE '%.invalid'
+         GROUP BY 1
+         ORDER BY count(*) DESC, max(coalesce(i.sent_at, i.received_at)) DESC NULLS LAST
+         LIMIT 2000`)
+    ).rows;
+    const pessoas = await db
+      .select({ nome: schema.people.displayName, email: schema.people.email })
+      .from(schema.people)
+      .where(and(eq(schema.people.active, true), sql`${schema.people.email} NOT LIKE '%.invalid'`));
+    return { enviados, pessoas };
+  });
+  if (!doBanco) return { enviados: [], empresa: [] };
+  const empresa =
+    (await enderecosDaEmpresa()) ??
+    doBanco.pessoas.map((p) => ({ email: String(p.email).toLowerCase(), nome: p.nome || null, grupo: false, cargo: null, ativa: true }));
+  return { enviados: doBanco.enviados, empresa };
 });
 
 /** Assinatura em texto. Troca também a do Outlook, se havia (o HTML e as imagens saem). */

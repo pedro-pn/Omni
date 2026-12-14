@@ -17,6 +17,7 @@ import {
 } from "../../lib/emails-fns.ts";
 import { Carregando } from "../comum/Carregando.tsx";
 import { AssinaturaDoEmail } from "../emails/AssinaturaDoEmail.tsx";
+import { CampoDeDestinatarios, useDestinatarios } from "../emails/CampoDeDestinatarios.tsx";
 
 /**
  * Aba E-mails da missão (Fase 4; INSTRUCOES §6.9): e-mails das caixas
@@ -127,6 +128,8 @@ export function Escrever({
 }) {
   const idLista = `sugestoes-${missionId ?? "caixa"}`;
   const ctx = useContextoEnvio();
+  // Para, Cc e Cco sugerem como o Outlook: quem já recebeu e-mail seu, os contatos da missão e a empresa.
+  const destinatarios = useDestinatarios(sugestoes);
   const [r, setR] = useState(inicial);
   const [mostrarCc, setMostrarCc] = useState(Boolean(inicial.cc || inicial.cco));
   const [incluirAssinatura, setIncluirAssinatura] = useState(true);
@@ -214,11 +217,6 @@ export function Escrever({
       }}
       className="space-y-2 rounded-lg border border-linha bg-superficie p-3"
     >
-      <datalist id={idLista}>
-        {sugestoes.map((x) => (
-          <option key={x} value={x} />
-        ))}
-      </datalist>
       {ctx.data.modo !== "real" && (
         <p className="rounded-md bg-superficie-2 px-2 py-1.5 text-xs text-muted">
           {ctx.data.modo === "ensaio"
@@ -227,20 +225,11 @@ export function Escrever({
         </p>
       )}
       <p className="text-xs text-muted">De: {ctx.data.caixa}</p>
-      <label className="block text-sm">
-        <span className="text-muted">Para</span>
-        <input value={r.para} onChange={(e) => setR({ ...r, para: e.target.value })} list={idLista} required className={campo} placeholder="nome@cliente.com.br, outro@…" />
-      </label>
+      <CampoDeDestinatarios rotulo="Para" valor={r.para} onMudar={(v) => setR((x) => ({ ...x, para: v }))} destinatarios={destinatarios} obrigatorio className={campo} placeholder="Nome ou e-mail" />
       {mostrarCc ? (
         <>
-          <label className="block text-sm">
-            <span className="text-muted">Cc</span>
-            <input value={r.cc} onChange={(e) => setR({ ...r, cc: e.target.value })} list={idLista} className={campo} />
-          </label>
-          <label className="block text-sm">
-            <span className="text-muted">Cco</span>
-            <input value={r.cco} onChange={(e) => setR({ ...r, cco: e.target.value })} list={idLista} className={campo} />
-          </label>
+          <CampoDeDestinatarios rotulo="Cc" valor={r.cc} onMudar={(v) => setR((x) => ({ ...x, cc: v }))} destinatarios={destinatarios} className={campo} />
+          <CampoDeDestinatarios rotulo="Cco" valor={r.cco} onMudar={(v) => setR((x) => ({ ...x, cco: v }))} destinatarios={destinatarios} className={campo} />
         </>
       ) : (
         <button type="button" onClick={() => setMostrarCc(true)} className="text-xs text-floresta-texto hover:underline">

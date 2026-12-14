@@ -92,6 +92,11 @@ function paraUsuario(u: z.infer<typeof usuarioSchema>): UsuarioEntra {
     convidada: u.userType === "Guest" || Boolean(u.userPrincipalName?.includes("#EXT#")),
   };
 }
+/**
+ * Um endereço da lista da empresa (como a lista de endereços do Outlook), para sugerir nos
+ * destinatários: pessoa do tenant ou grupo com e-mail.
+ */
+export type EnderecoDaEmpresa = { email: string; nome: string | null; grupo: boolean; cargo: string | null; ativa: boolean };
 const MAX_NIVEIS = 30;
 const EMAIL = /^[^@\s/?#]+@[^@\s/?#]+\.[^@\s/?#]+$/;
 const ID_MENSAGEM = /^[A-Za-z0-9_=+\/-]{10,600}$/;
@@ -731,6 +736,55 @@ export class GraphClient {
       if (error instanceof GraphError && error.status === 404) return null;
       throw error;
     }
+  }
+
+  /**
+   * A lista de endereços da empresa, para sugerir nos destinatários (como a do Outlook): pessoas do
+   * tenant com e-mail, sem convidados — com a conta desativada também, porque as caixas
+   * compartilhadas (comercial@, financeiro@…) são contas desativadas — e grupos com e-mail, sem os
+   * criados pelo Teams (o Outlook os esconde). Exige User.Read.All; os grupos, GroupMember.Read.All
+   * (sem ela, 403: vêm só as pessoas).
+   */
+  async enderecosDaEmpresa(): Promise<EnderecoDaEmpresa[]> {
+    const pessoas = await this.todasAsPaginas(
+      `${GRAPH}/users?$select=displayName,mail,userPrincipalName,userType,accountEnabled,jobTitle&$top=999`,
+      z
+        .object({
+          displayName: z.string().nullable().optional(),
+          mail: z.string().nullable().optional(),
+          userPrincipalName: z.string().nullable().optional(),
+          userType: z.string().nullable().optional(),
+          accountEnabled: z.boolean().nullable().optional(),
+          jobTitle: z.string().nullable().optional(),
+        })
+        .loose(),
+    );
+    let grupos: { displayName?: string | null; mail?: string | null; resourceProvisioningOptions?: string[] | null }[] = [];
+    try {
+      grupos = await this.todasAsPaginas(
+        `${GRAPH}/groups?$filter=${encodeURIComponent("mailEnabled eq true")}&$select=displayName,mail,resourceProvisioningOptions&$top=999`,
+        z.object({ displayName: z.string().nullable().optional(), mail: z.string().nullable().optional(), resourceProvisioningOptions: z.array(z.string()).nullable().optional() }).loose(),
+      );
+    } catch (error) {
+      if (!(error instanceof GraphError && error.status === 403)) throw error;
+    }
+    const vistos = new Set<string>();
+    const lista: EnderecoDaEmpresa[] = [];
+    const juntar = (mail: string | null | undefined, e: Omit<EnderecoDaEmpresa, "email">) => {
+      const email = mail?.trim().toLowerCase();
+      if (!email || !EMAIL.test(email) || vistos.has(email)) return;
+      vistos.add(email);
+      lista.push({ email, ...e });
+    };
+    for (const u of pessoas) {
+      if (u.userType === "Guest" || u.userPrincipalName?.includes("#EXT#")) continue;
+      juntar(u.mail, { nome: u.displayName?.trim() || null, grupo: false, cargo: u.jobTitle?.trim() || null, ativa: u.accountEnabled !== false });
+    }
+    for (const g of grupos) {
+      if (g.resourceProvisioningOptions?.includes("Team")) continue;
+      juntar(g.mail, { nome: g.displayName?.trim() || null, grupo: true, cargo: null, ativa: true });
+    }
+    return lista;
   }
 
   /** Reunião do Teams pelo link de participação (exige a política de acesso do app para o organizador). */
