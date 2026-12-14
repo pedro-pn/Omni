@@ -36,8 +36,8 @@
     "foco:importar": "npm run foco:importar -w @omni/worker --"
   },
   "devDependencies": {
-    "@types/node": "^24.19.4",
-    "playwright": "^1.65.2",
+    "@types/node": "^24.19.5",
+    "playwright": "^1.66.0",
     "typescript": "~7.0.2",
     "vitest": "^5.1.2"
   },
