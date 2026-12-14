@@ -270,6 +270,34 @@ describe("cliente do Graph", () => {
     expect(falha.chamadas.some((c) => c.url.endsWith("/send"))).toBe(false);
   });
 
+  it("encaminhar: rascunho pelo createForward com o assunto escolhido; original em texto vira HTML; sem Mail.ReadWrite, /forward", async () => {
+    const R = "RASCUNHO00003";
+    const { g, chamadas } = cliente([
+      [/\/AAMkID123456\/createForward$/, { status: 201, body: { id: R, body: { contentType: "text", content: "De: Ana <a@b.com>\nPreço < 10 & ok" } } }],
+      [/\/RASCUNHO00003\/attachments$/, { status: 201, body: {} }],
+      [/\/RASCUNHO00003\/send$/, { status: 202 }],
+      [/\/RASCUNHO00003$/, { status: 200, body: { id: R } }],
+    ]);
+    const anexos = [{ nome: "foto.png", tipo: "image/png", conteudo: Buffer.from("png") }];
+    await g.encaminharEmail("eu@filtrovali.com.br", "AAMkID123456", { assunto: "ENC: proposta", texto: "segue", html: "<div>segue</div>", para: ["c@d.com"], cc: [], cco: [], anexos });
+    const passos = chamadas.filter((c) => c.url.startsWith(G)).map((c) => `${c.method} ${c.url.replace(`${G}/users/eu%40filtrovali.com.br/messages/`, "")}`);
+    expect(passos).toEqual(["POST AAMkID123456/createForward", `PATCH ${R}`, `POST ${R}/attachments`, `POST ${R}/send`]);
+    expect(JSON.parse(chamadas.find((c) => c.url.endsWith("/createForward"))!.body!)).toEqual({ message: { toRecipients: [{ emailAddress: { address: "c@d.com" } }], ccRecipients: [], bccRecipients: [] } });
+    expect(JSON.parse(chamadas.find((c) => c.method === "PATCH")!.body!)).toEqual({
+      body: { contentType: "HTML", content: '<html><body><div>segue</div><div style="white-space:pre-wrap">De: Ana &lt;a@b.com&gt;<br>Preço &lt; 10 &amp; ok</div></body></html>' },
+      subject: "ENC: proposta",
+    });
+
+    const semPermissao = cliente([
+      [/\/createForward$/, { status: 403, body: { error: { code: "ErrorAccessDenied" } } }],
+      [/\/forward$/, { status: 202 }],
+    ]);
+    await semPermissao.g.encaminharEmail("eu@filtrovali.com.br", "AAMkID123456", { assunto: "ENC: x", texto: "", html: "<div></div>", para: ["c@d.com"], cc: ["e@f.com"], cco: [] });
+    const fwd = JSON.parse(semPermissao.chamadas.find((c) => c.url.endsWith("/forward"))!.body!);
+    expect(fwd).toEqual({ message: { toRecipients: [{ emailAddress: { address: "c@d.com" } }], ccRecipients: [{ emailAddress: { address: "e@f.com" } }], bccRecipients: [] }, comment: "<div></div>" });
+    await expect(g.encaminharEmail("eu@filtrovali.com.br", "../outra", { assunto: "x", texto: "y", para: ["c@d.com"], cc: [], cco: [] })).rejects.toThrow(/inválido/);
+  });
+
   it("pessoas do app Omni: atribuições paginadas e sem repetição, membros de grupos com ConsistencyLevel, convidados e contas desligadas marcados", async () => {
     const APP = "11111111-2222-4333-8444-555555555555";
     const U1 = "aaaaaaaa-0000-4000-8000-000000000001", U2 = "aaaaaaaa-0000-4000-8000-000000000002", G1 = "bbbbbbbb-0000-4000-8000-000000000001";

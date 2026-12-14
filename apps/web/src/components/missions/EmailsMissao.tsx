@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AtSign, CheckSquare, ChevronDown, ChevronRight, Info, Mail, MessageSquareText, Paperclip, PenLine, Reply, ReplyAll, Send, X } from "lucide-react";
+import { AtSign, CheckSquare, ChevronDown, ChevronRight, Forward, Info, Mail, MessageSquareText, Paperclip, PenLine, Reply, ReplyAll, Send, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import { enviarMensagem } from "../../lib/canais-fns.ts";
@@ -83,7 +83,9 @@ function Comentar({ missionId, email }: { missionId: string; email: EmailAberto 
   );
 }
 
-export type Rascunho = { para: string; cc: string; cco: string; assunto: string; texto: string; responderA?: string };
+/** `encaminhar`: o e-mail original (vai citado abaixo da mensagem) e os nomes dos anexos dele, que vão junto. */
+export type Rascunho = { para: string; cc: string; cco: string; assunto: string; texto: string; responderA?: string; encaminhar?: { id: string; anexos: string[] } };
+export const tituloDoRascunho = (r: Rascunho) => (r.encaminhar ? "Encaminhar" : r.responderA ? "Responder" : "Novo e-mail");
 type AnexoEnviado = { nome: string; tipo: string; base64: string };
 /** Limite do Graph por pedido (4 MB): até 3 MB de anexos no total, contando as imagens da assinatura. */
 const MAX_ANEXOS = 3 * 1024 * 1024;
@@ -121,7 +123,7 @@ export function Escrever({
   sugestoes: string[];
   onFechar: () => void;
   /** Sem missão (aba E-mails): quem envia. */
-  enviar?: (d: { para: string[]; cc: string[]; cco: string[]; assunto: string; texto: string; responderA?: string; anexos: AnexoEnviado[]; semAssinatura: boolean }) => Promise<{ modo: "ensaio" | "real" }>;
+  enviar?: (d: { para: string[]; cc: string[]; cco: string[]; assunto: string; texto: string; responderA?: string; encaminhar?: string; anexos: AnexoEnviado[]; semAssinatura: boolean }) => Promise<{ modo: "ensaio" | "real" }>;
 }) {
   const idLista = `sugestoes-${missionId ?? "caixa"}`;
   const ctx = useContextoEnvio();
@@ -151,6 +153,7 @@ export function Escrever({
         anexos: anexosEnviados,
         semAssinatura: !incluirAssinatura,
         ...(r.responderA ? { responderA: r.responderA } : {}),
+        ...(r.encaminhar ? { encaminhar: r.encaminhar.id } : {}),
       };
       if (enviarFn) return enviarFn(d);
       return enviarEmailDaMissao({ data: { missionId: missionId!, ...d } });
@@ -173,7 +176,7 @@ export function Escrever({
       <div className="rounded-md bg-floresta-clara p-3 text-sm text-floresta-texto">
         {enviar.data.modo === "ensaio"
           ? "Ensaio registrado: o e-mail foi montado com a sua assinatura, mas não foi enviado (fora da produção o Omni não envia e-mails)."
-          : "E-mail enviado. Ele aparece aqui na próxima leitura da caixa."}{" "}
+          : `E-mail ${r.encaminhar ? "encaminhado" : "enviado"}. Ele aparece aqui na próxima leitura da caixa.`}{" "}
         <button type="button" onClick={onFechar} className="font-medium hover:underline">
           Fechar
         </button>
@@ -287,7 +290,8 @@ export function Escrever({
             e.preventDefault();
             juntarAnexos(Array.from(e.dataTransfer.files));
           }}
-          required
+          // Encaminhar pode ir sem mensagem, como no Outlook.
+          required={!r.encaminhar}
           rows={6}
           maxLength={20000}
           aria-autocomplete="list"
@@ -317,6 +321,23 @@ export function Escrever({
           </ul>
         )}
       </div>
+      {r.encaminhar && (
+        <div className="space-y-1.5 rounded-md bg-superficie-2 px-2.5 py-2 text-xs text-muted">
+          <p className="flex items-center gap-1.5">
+            <Forward size={13} aria-hidden className="shrink-0" /> O e-mail original vai abaixo da sua mensagem
+            {r.encaminhar.anexos.length > 0 ? ", com os anexos:" : "."}
+          </p>
+          {r.encaminhar.anexos.length > 0 && (
+            <ul className="flex flex-wrap gap-1.5" aria-label="Anexos do e-mail original">
+              {r.encaminhar.anexos.map((nome, i) => (
+                <li key={`${nome}-${i}`} className="flex items-center gap-1 rounded-md border border-linha bg-superficie px-2 py-0.5 text-ink">
+                  <Paperclip size={12} aria-hidden /> <span className="max-w-48 truncate">{nome}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
       <div className="space-y-1 text-sm">
         <input ref={seletor} type="file" multiple hidden onChange={(e) => juntarAnexos(Array.from(e.target.files ?? []))} />
         {anexos.length > 0 && (

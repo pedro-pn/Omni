@@ -1,19 +1,19 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, ExternalLink, Inbox, Mail, MailOpen, Paperclip, PenSquare, Reply, ReplyAll, Target, Trash2, TriangleAlert, X } from "lucide-react";
+import { ArrowLeft, ExternalLink, Forward, Inbox, Mail, MailOpen, Paperclip, PenSquare, Reply, ReplyAll, Target, Trash2, TriangleAlert, X } from "lucide-react";
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 
 import { abrirDaMinhaCaixa, enviarDaMinhaCaixa, excluirDaMinhaCaixa, listarMinhaCaixa, marcarLidoNaMinhaCaixa, minhaCaixa } from "../../lib/caixa-fns.ts";
 import type { ResumoDeEmail } from "@omni/integrations/graph";
 import { TentarDeNovo } from "../comum/TentarDeNovo.tsx";
 import { acaoLida, BotaoLida, useDeslizarLados, useMenuDeContexto } from "../comum/MarcarLida.tsx";
-import { CorpoEmail, Escrever, type Rascunho } from "../missions/EmailsMissao.tsx";
+import { CorpoEmail, Escrever, tituloDoRascunho, type Rascunho } from "../missions/EmailsMissao.tsx";
 import { Carregando } from "../comum/Carregando.tsx";
 import { FiltroNaoLidas, useSoNaoLidas } from "../comum/FiltroNaoLidas.tsx";
 import { confirmar } from "../comum/Confirmacao.tsx";
 
 /**
  * Aba E-mails: a caixa da própria pessoa, lida na hora no Microsoft 365 (pastas,
- * mensagens, leitura, anexos, responder e escrever). Os e-mails das missões
+ * mensagens, leitura, anexos, responder, encaminhar e escrever). Os e-mails das missões
  * continuam também em cada missão.
  */
 
@@ -95,14 +95,14 @@ function abrirMissaoNaPrincipal(missionId: string) {
   window.open(url, "_blank");
 }
 
-/** Janela avulsa de um e-mail (/emails/janela): ler, responder e escrever sem a casca do Omni. */
+/** Janela avulsa de um e-mail (/emails/janela): ler, responder, encaminhar e escrever sem a casca do Omni. */
 export function JanelaDeEmail({ id }: { id: string }) {
   const qc = useQueryClient();
   const [estado, setEstado] = useState<CentroEmail>({ tipo: "ler", id });
   if (estado.tipo === "escrever") {
     return (
       <div className="flex h-dvh flex-col bg-fundo">
-        <Cabecalho titulo={estado.rascunho.responderA ? "Responder" : "Novo e-mail"} onFechar={() => setEstado({ tipo: "ler", id })} avulsa />
+        <Cabecalho titulo={tituloDoRascunho(estado.rascunho)} onFechar={() => setEstado({ tipo: "ler", id })} avulsa />
         <div className="min-h-0 flex-1 overflow-y-auto p-4">
           <Escrever
             key={JSON.stringify(estado.rascunho)}
@@ -395,7 +395,7 @@ function CentroDeEmail({
   if (estado.tipo === "escrever") {
     return (
       <div className="flex min-h-0 flex-1 flex-col">
-        <Cabecalho titulo={estado.rascunho.responderA ? "Responder" : "Novo e-mail"} onFechar={onFechar} />
+        <Cabecalho titulo={tituloDoRascunho(estado.rascunho)} onFechar={onFechar} />
         <div className="min-h-0 flex-1 overflow-y-auto p-4">
           <Escrever
             key={JSON.stringify(estado.rascunho)}
@@ -500,6 +500,8 @@ function Leitura({
   });
   // A resposta pelo Microsoft 365 já leva a mensagem original no fim (como no Outlook).
   const re = (assunto: string) => (/^re:/i.test(assunto) ? assunto : `RE: ${assunto}`);
+  // Encaminhar: o Exchange junta o original citado e os anexos dele (como no Outlook, "ENC:").
+  const enc = (assunto: string) => (/^(enc|fwd?):/i.test(assunto) ? assunto : `ENC: ${assunto}`);
   useEffect(() => {
     if (avulsa && e) document.title = `${e.assunto} · Omni`;
   }, [avulsa, e]);
@@ -560,6 +562,13 @@ function Leitura({
                   <ReplyAll size={15} aria-hidden /> Responder a todos
                 </button>
               )}
+              <button
+                type="button"
+                onClick={() => onEscrever({ para: "", cc: "", cco: "", assunto: enc(e.assunto), texto: "", encaminhar: { id: e.id, anexos: e.anexos.map((a) => a.nome) } })}
+                className="flex items-center gap-1.5 rounded-md border border-linha px-3 py-1.5 text-sm hover:bg-superficie-2"
+              >
+                <Forward size={15} aria-hidden /> Encaminhar
+              </button>
               <button
                 type="button"
                 disabled={marcar.isPending}

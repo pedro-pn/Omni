@@ -172,6 +172,9 @@ export function juntarAcimaDoCitado(rascunho: string, trecho: string): string {
   const fim = abre.index + abre[0].length;
   return `${rascunho.slice(0, fim)}${trecho}${rascunho.slice(fim)}`;
 }
+/** Texto puro no HTML do e-mail: escapado, com as quebras de linha. */
+const textoComoHtml = (t: string) =>
+  `<div style="white-space:pre-wrap">${t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/\r?\n/g, "<br>")}</div>`;
 const destinatario = (endereco: string) => {
   if (!EMAIL.test(endereco)) throw new GraphError("Destinatário inválido", 400, "invalidRecipient");
   return { emailAddress: { address: endereco } };
@@ -528,34 +531,55 @@ export class GraphClient {
    * com o HTML no comment. Se algo falha no meio, o rascunho é apagado.
    */
   async responderEmail(de: string, mensagemId: string, e: Omit<EmailParaEnviar, "assunto">): Promise<void> {
+    await this.pelaOriginal("reply", de, mensagemId, e);
+  }
+
+  /**
+   * Encaminha um e-mail que está na caixa `de`, como o Outlook: o e-mail original vai citado abaixo
+   * do trecho e os anexos dele vão junto (o Exchange os copia no próprio servidor: não contam no
+   * limite de 4 MB do pedido). Mesmo caminho da resposta: rascunho pelo createForward, com o assunto
+   * escolhido; sem Mail.ReadWrite (403), /forward com o HTML no comment e o assunto do Exchange.
+   */
+  async encaminharEmail(de: string, mensagemId: string, e: EmailParaEnviar): Promise<void> {
+    await this.pelaOriginal("forward", de, mensagemId, e);
+  }
+
+  /** Resposta ou encaminhamento a partir do e-mail original (ver responderEmail). */
+  private async pelaOriginal(acao: "reply" | "forward", de: string, mensagemId: string, e: Omit<EmailParaEnviar, "assunto"> & { assunto?: string }): Promise<void> {
     if (!ID_MENSAGEM.test(mensagemId)) throw new GraphError("Identificador do e-mail inválido", 400, "invalidId");
     const base = `${this.caixa(de)}/messages`;
+    const original = `${base}/${encodeURIComponent(mensagemId)}`;
     const destinatarios = { toRecipients: e.para.map(destinatario), ccRecipients: e.cc.map(destinatario), bccRecipients: e.cco.map(destinatario) };
-    const pelaResposta = (comment: string) =>
-      this.post(`${base}/${encodeURIComponent(mensagemId)}/reply`, {
+    const direto = (comment: string) =>
+      this.post(`${original}/${acao}`, {
         message: { ...destinatarios, ...(e.anexos?.length ? { attachments: anexosDoGraph(e.anexos) } : {}) },
         comment,
       });
     if (!e.html) {
-      await pelaResposta(e.texto);
+      await direto(e.texto);
       return;
     }
     let rascunho: { id: string; body?: { contentType?: string; content?: string | null } | null };
     try {
       rascunho = z
         .object({ id: z.string().regex(ID_MENSAGEM), body: z.object({ contentType: z.string().optional(), content: z.string().nullable().optional() }).nullable().optional() })
-        .parse(await (await this.post(`${base}/${encodeURIComponent(mensagemId)}/createReply`, { message: destinatarios })).json());
+        .parse(await (await this.post(`${original}/${acao === "reply" ? "createReply" : "createForward"}`, { message: destinatarios })).json());
     } catch (error) {
       if (error instanceof GraphError && error.status === 403) {
-        await pelaResposta(e.html);
+        await direto(e.html);
         return;
       }
       throw error;
     }
     const id = encodeURIComponent(rascunho.id);
     try {
-      const citado = rascunho.body?.contentType?.toLowerCase() === "html" ? (rascunho.body.content ?? "") : "";
-      await this.escrever("PATCH", `${base}/${id}`, { body: { contentType: "HTML", content: juntarAcimaDoCitado(citado || "<html><body></body></html>", e.html) } });
+      // Original só em texto: o citado vira HTML (sem isso, o e-mail encaminhado sairia sem o original).
+      const conteudo = rascunho.body?.content ?? "";
+      const citado = rascunho.body?.contentType?.toLowerCase() === "html" ? conteudo : conteudo.trim() ? `<html><body>${textoComoHtml(conteudo)}</body></html>` : "";
+      await this.escrever("PATCH", `${base}/${id}`, {
+        body: { contentType: "HTML", content: juntarAcimaDoCitado(citado || "<html><body></body></html>", e.html) },
+        ...(e.assunto ? { subject: e.assunto } : {}),
+      });
       for (const a of e.anexos ?? []) await this.post(`${base}/${id}/attachments`, anexoDoGraph(a));
       await this.post(`${base}/${id}/send`, undefined);
     } catch (error) {
