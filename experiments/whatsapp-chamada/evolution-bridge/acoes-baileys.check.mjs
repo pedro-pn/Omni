@@ -41,4 +41,22 @@ const ctx = { enqueteId: '3EB0POLL', criador: '5547900000011@s.whatsapp.net', vo
 const voto = cifrarVoto({ ...ctx, segredo, opcoes: ['Sim', 'Talvez'], encode: (m) => proto.Message.PollVoteMessage.encode(m).finish() });
 const aberto = U.decryptPollVote(voto, { pollCreatorJid: ctx.criador, pollMsgId: ctx.enqueteId, pollEncKey: segredo, voterJid: ctx.votante });
 assert.deepEqual(aberto.selectedOptions.map((b) => Buffer.from(b).toString('hex')), ['Sim', 'Talvez'].map((o) => createHash('sha256').update(o).digest('hex')));
-console.log('IDA_E_VOLTA_OK', JSON.stringify(r.diagnostico), 'VOTO_OK');
+// Resposta a opção de empresa: cada formato vira a mensagem de verdade do Baileys, citando, e passa pelo encode/decode.
+const { respostaDeOpcao } = await import('./acoes.mjs');
+const quoted = { key: { remoteJid: '5547900000099@s.whatsapp.net', fromMe: false, id: 'wamid.HBgM=+/x' }, message: { conversation: 'Escolha uma opção:' } };
+for (const [corpo, tipo, confere] of [
+  [{ formato: 'lista', opcaoId: 'op_exame', texto: 'Agendar exame', descricao: 'Exames' }, 'listResponseMessage', (x) => x.singleSelectReply.selectedRowId === 'op_exame' && x.title === 'Agendar exame' && x.listType === 1],
+  [{ formato: 'botoes', opcaoId: 'sim', texto: 'Sim' }, 'buttonsResponseMessage', (x) => x.selectedButtonId === 'sim' && x.selectedDisplayText === 'Sim' && x.type === 1],
+  [{ formato: 'modelo', opcaoId: 'h', texto: 'Ver horários', indice: 2 }, 'templateButtonReplyMessage', (x) => x.selectedId === 'h' && x.selectedIndex === 2],
+  [{ formato: 'fluxo', opcaoId: 'r', texto: 'Rastrear' }, 'interactiveResponseMessage', (x) => x.body.text === 'Rastrear' && JSON.parse(x.nativeFlowResponseMessage.paramsJson).id === 'r'],
+]) {
+  const msg = U.generateWAMessageFromContent('5547900000099@s.whatsapp.net', respostaDeOpcao(corpo), { userJid: '5547900000001:3@s.whatsapp.net', quoted, ephemeralExpiration: corpo.formato === 'modelo' ? 604800 : undefined });
+  const volta = proto.Message.decode(proto.Message.encode(msg.message).finish());
+  const x = volta[tipo] ?? volta.ephemeralMessage?.message?.[tipo];
+  assert.ok(x && confere(x), tipo);
+  assert.equal(x.contextInfo.stanzaId, 'wamid.HBgM=+/x');
+  assert.equal(x.contextInfo.participant, '5547900000099@s.whatsapp.net');
+  assert.equal(x.contextInfo.quotedMessage.conversation, 'Escolha uma opção:');
+  if (corpo.formato === 'modelo') assert.equal(x.contextInfo.expiration, 604800);
+}
+console.log('IDA_E_VOLTA_OK', JSON.stringify(r.diagnostico), 'VOTO_OK', 'RESPOSTA_OK');

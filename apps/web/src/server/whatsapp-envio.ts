@@ -44,7 +44,19 @@ export async function enviarPeloWhatsApp(
     especial?:
       | { tipo: "enquete"; pergunta: string; opcoes: string[]; multipla: boolean }
       | { tipo: "contato"; contatos: Array<{ nome: string; telefone: string }> }
-      | { tipo: "localizacao"; lat: number; lng: number; nome: string | null; endereco: string | null };
+      | { tipo: "localizacao"; lat: number; lng: number; nome: string | null; endereco: string | null }
+      /** Opção tocada numa mensagem de empresa: sai pela ponte, no formato de resposta do WhatsApp (o texto é o da opção). */
+      | {
+          tipo: "opcao";
+          formato: "botoes" | "lista" | "modelo" | "fluxo";
+          mensagemId: string;
+          autor: string | null;
+          citadaTexto: string | null;
+          opcaoId: string;
+          descricao?: string;
+          indice?: number;
+          lista: boolean;
+        };
   } = {},
 ): Promise<{ modo: "ensaio" | "real" }> {
   if (!podeSairPeloWhatsApp("conversa")) throw new ErroParaTela("Envio não permitido.");
@@ -78,8 +90,25 @@ export async function enviarPeloWhatsApp(
     const e = opcoes.especial;
     // GIF: pela ponte (a Evolution manda o vídeo sem o gifPlayback); sem ela, vai como vídeo.
     const gifPelaPonte = arquivo?.gif && ponte && alvo.linha;
-    const enviada = gifPelaPonte
-      ? await ponte.enviarGif(alvo.linha!, alvo.grupo ? alvo.jid : alvo.telefone ? `${alvo.telefone}@s.whatsapp.net` : alvo.jid, arquivo.conteudo, { legenda: texto || undefined, expiracao: alvo.grupo ? null : alvo.temporarias })
+    const jidDaPonte = alvo.grupo ? alvo.jid : alvo.telefone ? `${alvo.telefone}@s.whatsapp.net` : alvo.jid;
+    // Opção de mensagem de empresa: só a ponte manda a resposta no formato que o robô lê.
+    if (e?.tipo === "opcao" && (!ponte || !alvo.linha)) throw new WhatsAppError("Ponte de ações indisponível", 503, "indisponivel");
+    const enviada = e?.tipo === "opcao"
+      ? await ponte!.responderOpcao(alvo.linha!, {
+          jid: jidDaPonte,
+          mensagemId: e.mensagemId,
+          autor: alvo.grupo ? e.autor : null,
+          citadaTexto: e.citadaTexto,
+          formato: e.formato,
+          opcaoId: e.opcaoId,
+          texto,
+          ...(e.descricao ? { descricao: e.descricao } : {}),
+          ...(e.indice !== undefined ? { indice: e.indice } : {}),
+          lista: e.lista,
+          expiracao: alvo.grupo ? null : alvo.temporarias,
+        })
+      : gifPelaPonte
+      ? await ponte.enviarGif(alvo.linha!, jidDaPonte, arquivo.conteudo, { legenda: texto || undefined, expiracao: alvo.grupo ? null : alvo.temporarias })
       : e
       ? e.tipo === "enquete"
         ? await w.whatsapp.enviarEnquete(alvo.instancia, para, e)

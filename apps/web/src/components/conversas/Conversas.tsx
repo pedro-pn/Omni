@@ -73,6 +73,7 @@ import { nomeDaImagem, pedirEdicaoDaImagem } from "../../lib/editar-imagem.ts";
 import { anexosEsperando, avisarAtalho, irDepoisDeAbrir, irParaFeito, irParaPendente, ordemDaLista, ouvirAnexos, ouvirAtalho, respostaPendente } from "../../lib/whatsapp-tela.ts";
 import { LinhaQueRecebeArquivos, soltarSoNasLinhas } from "./SoltarNaLista.tsx";
 import { AudioComVelocidade, CartaoDeContato, Enquete, Gif, Localizacao, VisualizacaoUnica } from "./MidiaEspecial.tsx";
+import { OpcoesDeEmpresa, RodapeDeEmpresa, TituloDeEmpresa } from "./OpcoesDeEmpresa.tsx";
 import { AvisoDeBloqueio, DialogoSilenciar, silenciadaAgora } from "./ControleDaConversa.tsx";
 import { DialogoEtiquetas, EtiquetasNaLinha, useContaComercial } from "./Comercial.tsx";
 import { AnelDeStatus, useStatusDaConversa } from "./Status.tsx";
@@ -1217,6 +1218,7 @@ function Balao({
   const temMidia =
     ["imagem", "figurinha", "audio", "video", "documento"].includes(m.tipo) &&
     !m.ensaio;
+  const empresa = m.detalhe?.empresa;
   // Localização e cartão de contato com o que vieram (0097): o cartão no lugar do rótulo e do texto.
   const cartao =
     m.tipo === "localizacao" && m.detalhe?.localizacao ? (
@@ -1278,6 +1280,8 @@ function Balao({
           </p>
         )}
         {!m.apagada && m.tipo === "texto" && primeiroLink(m.texto) && <PreviaDoLink url={primeiroLink(m.texto)!} deMim={m.deMim && !m.ensaio} />}
+        {/* Mensagem de empresa (robô de atendimento): título, texto, rodapé e, depois da hora, os botões ou a lista. */}
+        {!m.apagada && empresa && <TituloDeEmpresa e={empresa} />}
         {!m.apagada && m.texto && !cartao && (
           <TextoComLinks
             texto={m.texto}
@@ -1290,6 +1294,7 @@ function Balao({
             dddPadrao={dddPadrao}
           />
         )}
+        {!m.apagada && empresa && <RodapeDeEmpresa e={empresa} deMim={m.deMim && !m.ensaio} />}
         <p
           className={`mt-0.5 flex items-center justify-end gap-1 text-[11px] ${m.deMim && !m.ensaio ? "text-white/70" : "text-muted"}`}
         >
@@ -1312,6 +1317,7 @@ function Balao({
             <Check size={14} aria-label="Enviada" className="opacity-60" />
           )}
         </p>
+        {!m.apagada && empresa && (empresa.botoes?.length || empresa.lista) ? <OpcoesDeEmpresa m={m} e={empresa} /> : null}
       </div>
       </MenuDaMensagem>
       {!m.apagada && <FalhaAoBaixar chave={m.id} className="mt-1" />}

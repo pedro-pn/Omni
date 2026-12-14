@@ -83,6 +83,7 @@ export async function guardarMensagens(db: Db, numberId: string, mensagens: Mens
     // As que já estavam gravadas sem a citação/marcações (o webhook e esta gravação liam o contextInfo
     // só de dentro da mensagem): completa.
     await completarContexto(db, numberId, lista);
+    await completarConteudo(db, numberId, lista);
     const ultima = lista.reduce((a, b) => (b.em > a.em ? b : a));
     await db
       .update(c)
@@ -129,12 +130,36 @@ export async function completarContexto(db: Db, numberId: string, mensagens: Men
   return mudaram;
 }
 
+/**
+ * Mensagens gravadas como "outro" (que o Omni ainda não mostrava) que o leitor agora lê como texto —
+ * mensagem de empresa com botões ou lista e a opção tocada (14/12/2026): passam a texto, com o
+ * detalhe (as opções). Só "outro" → "texto"; o resto não muda. Devolve quantas mudaram.
+ */
+export async function completarConteudo(db: Db, numberId: string, mensagens: Mensagem[]): Promise<number> {
+  const lidas = mensagens
+    .filter((m) => m.conteudo === "texto" && m.texto)
+    .map((m) => ({ wa_id: m.id, texto: cortarTexto(m.texto!, 4096), detalhe: m.detalhe ?? null }));
+  let mudaram = 0;
+  for (let i = 0; i < lidas.length; i += 500) {
+    const lote = JSON.stringify(lidas.slice(i, i + 500));
+    const r = await db.execute(sql`
+      UPDATE whatsapp_messages m
+         SET kind = 'texto', body = x.texto, detail = CASE WHEN x.detalhe IS NULL THEN m.detail ELSE coalesce(m.detail, '{}'::jsonb) || x.detalhe END
+        FROM jsonb_to_recordset(${lote}::jsonb) AS x(wa_id text, texto text, detalhe jsonb),
+             whatsapp_chats c
+       WHERE m.chat_id = c.id AND c.number_id = ${numberId}::uuid AND m.wa_id = x.wa_id AND m.kind = 'outro'`);
+    mudaram += r.rowCount ?? 0;
+  }
+  return mudaram;
+}
+
 export type ResultadoContexto = { numeros: number; completadas: number; erros: number };
 
 /**
  * Uma vez por número (0105): relê na Evolution os últimos `dias` e completa a citação e as marcações
- * das mensagens já gravadas (antes da correção do leitor, elas ficavam sem). Marca o número no fim;
- * falhou, tenta na próxima rodada.
+ * das mensagens já gravadas (antes da correção do leitor, elas ficavam sem) e o conteúdo das que eram
+ * "outro" e o leitor agora mostra (0121: a marca foi zerada para mais uma passada). Marca o número no
+ * fim; falhou, tenta na próxima rodada.
  */
 export async function completarContextoAntigo(db: Db, fonte: FonteHistorico, opcoes: { dias?: number; now?: () => Date } = {}): Promise<ResultadoContexto> {
   const agora = (opcoes.now ?? (() => new Date()))();
@@ -147,6 +172,7 @@ export async function completarContextoAntigo(db: Db, fonte: FonteHistorico, opc
     try {
       const mensagens = await lerTudo(fonte, numero.instanceName, { desde }, 200);
       r.completadas += await completarContexto(db, numero.id, mensagens);
+      r.completadas += await completarConteudo(db, numero.id, mensagens);
     } catch (error) {
       if (!(error instanceof WhatsAppError)) throw error;
       r.erros += 1;

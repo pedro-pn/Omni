@@ -105,6 +105,38 @@ export function cifrarVoto({ enqueteId, criador, votante, segredo, opcoes, encod
   return { encPayload: Buffer.concat([cifra.update(claro), cifra.final(), cifra.getAuthTag()]), encIv: iv };
 }
 
+/**
+ * Resposta a uma mensagem de empresa (robô de atendimento), no formato que o WhatsApp manda quando
+ * alguém toca na opção (14/12/2026): lista → listResponseMessage (o id da linha), botões →
+ * buttonsResponseMessage, modelo → templateButtonReplyMessage (com a posição do botão) e fluxo nativo
+ * → interactiveResponseMessage. O robô lê o id; escrever o texto da opção não vale (ele não entende).
+ * null para o que não se responde assim.
+ */
+export function respostaDeOpcao({ formato, opcaoId, texto, descricao, indice, lista } = {}) {
+  const t = typeof texto === 'string' ? texto.trim().slice(0, 256) : '';
+  const id = typeof opcaoId === 'string' ? opcaoId.slice(0, 256) : '';
+  if (!t) return null;
+  switch (formato) {
+    case 'lista': {
+      const d = typeof descricao === 'string' && descricao.trim() ? descricao.trim().slice(0, 300) : null;
+      return { listResponseMessage: { title: t, listType: 1, singleSelectReply: { selectedRowId: id }, ...(d ? { description: d } : {}) } };
+    }
+    case 'botoes':
+      return { buttonsResponseMessage: { selectedButtonId: id, selectedDisplayText: t, type: 1 } };
+    case 'modelo': {
+      const i = Number(indice);
+      return { templateButtonReplyMessage: { selectedId: id, selectedDisplayText: t, selectedIndex: Number.isInteger(i) && i >= 0 && i < 100 ? i : 0 } };
+    }
+    case 'fluxo':
+      // A lista do fluxo (single_select) e o botão de resposta rápida (quick_reply).
+      return { interactiveResponseMessage: { body: { text: t, format: 0 }, nativeFlowResponseMessage: { name: lista === true ? 'single_select' : 'quick_reply', paramsJson: JSON.stringify({ id }), version: 3 } } };
+    default:
+      return null;
+  }
+}
+// Id da mensagem citada na resposta: o das mensagens de empresa pode trazer ponto e base64.
+const ID_CITADA = /^[\w.:=+/-]{4,200}$/;
+
 // Coleção do app state com os contatos salvos (contactAction), e as das ações que a ponte altera.
 const COLECAO_CONTATOS = 'critical_unblock_low';
 const OP_REMOVE = 1;
@@ -897,6 +929,27 @@ export class PonteDeAcoes {
         const msg = B.generateWAMessageFromContent(jid, conteudo, { userJid: l.sock.user?.id ?? me.id });
         await l.sock.relayMessage(jid, msg.message, { messageId: msg.key.id });
         return { ok: true, votante, criador };
+      }
+      case 'responder-opcao': {
+        // Tocar numa opção de uma mensagem de empresa (respostaDeOpcao), citando a mensagem, como o
+        // WhatsApp faz. Na conversa temporária, com a expiração. Volta ao Omni por avisarQueSaiu.
+        const B = await this.baileys();
+        const conteudo = respostaDeOpcao(corpo);
+        const citada = String(corpo.mensagemId ?? '');
+        const exp = Number(corpo.expiracao ?? 0);
+        const autor = GRUPO.test(jid) ? semAparelho(corpo.autor) : null;
+        if ((!PESSOA.test(jid) && !GRUPO.test(jid)) || !conteudo || !ID_CITADA.test(citada) || (exp && !DURACOES.has(exp)) || (autor !== null && !PESSOA.test(autor))) {
+          throw Object.assign(new Error('dados_invalidos'), { status: 400 });
+        }
+        const quoted = {
+          key: { remoteJid: jid, fromMe: false, id: citada, ...(autor ? { participant: autor } : {}) },
+          message: { conversation: typeof corpo.citadaTexto === 'string' ? corpo.citadaTexto.slice(0, 300) : '' },
+        };
+        const me = l.sock.authState?.creds?.me ?? {};
+        const msg = B.generateWAMessageFromContent(jid, conteudo, { userJid: l.sock.user?.id ?? me.id, quoted, ...(exp ? { ephemeralExpiration: exp } : {}) });
+        await l.sock.relayMessage(jid, msg.message, { messageId: msg.key.id });
+        avisarQueSaiu(l.sock, msg);
+        return { id: msg.key.id, jid: msg.key.remoteJid };
       }
       case 'comercial':
         return await this.comercial(l, corpo.recarregar === true);
