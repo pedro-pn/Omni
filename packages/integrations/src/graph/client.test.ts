@@ -298,6 +298,52 @@ describe("cliente do Graph", () => {
     await expect(g.encaminharEmail("eu@filtrovali.com.br", "../outra", { assunto: "x", texto: "y", para: ["c@d.com"], cc: [], cco: [] })).rejects.toThrow(/inválido/);
   });
 
+  it("endereços da empresa: pessoas com e-mail (sem convidados), grupos com e-mail sem os do Teams; sem GroupMember.Read.All, só as pessoas", async () => {
+    const usuarios = (url: string) =>
+      url.includes("skiptoken")
+        ? { status: 200, body: { value: [{ displayName: "Caixa Comercial", mail: "Comercial@Empresa.com.br", userType: "Member", accountEnabled: false, jobTitle: null }] } }
+        : {
+            status: 200,
+            body: {
+              value: [
+                { displayName: " Ana Lima ", mail: "ana@empresa.com.br", userType: "Member", accountEnabled: true, jobTitle: "Compras" },
+                { displayName: "Convidado", mail: "fulano@fora.com", userType: "Guest", accountEnabled: true },
+                { displayName: "Sem caixa", mail: null, userType: "Member", accountEnabled: true },
+                { displayName: "Ana de novo", mail: "ANA@empresa.com.br", userType: "Member", accountEnabled: true },
+              ],
+              "@odata.nextLink": `${G}/users?$skiptoken=abc`,
+            },
+          };
+    const { g, chamadas } = cliente([
+      [/\/users\?/, usuarios],
+      [
+        /\/groups\?/,
+        {
+          status: 200,
+          body: {
+            value: [
+              { displayName: "Todos", mail: "todos@empresa.com.br", resourceProvisioningOptions: [] },
+              { displayName: "Projeto X", mail: "projetox@empresa.com.br", resourceProvisioningOptions: ["Team"] },
+              { displayName: "Sem e-mail", mail: null },
+            ],
+          },
+        },
+      ],
+    ]);
+    expect(await g.enderecosDaEmpresa()).toEqual([
+      { email: "ana@empresa.com.br", nome: "Ana Lima", grupo: false, cargo: "Compras", ativa: true },
+      { email: "comercial@empresa.com.br", nome: "Caixa Comercial", grupo: false, cargo: null, ativa: false },
+      { email: "todos@empresa.com.br", nome: "Todos", grupo: true, cargo: null, ativa: true },
+    ]);
+    expect(chamadas.find((c) => c.url.includes("/groups?"))!.url).toContain("$filter=mailEnabled%20eq%20true");
+
+    const semGrupos = cliente([
+      [/\/users\?/, { status: 200, body: { value: [{ displayName: "Ana", mail: "ana@empresa.com.br", userType: "Member", accountEnabled: true }] } }],
+      [/\/groups\?/, { status: 403, body: { error: { code: "Authorization_RequestDenied" } } }],
+    ]);
+    expect(await semGrupos.g.enderecosDaEmpresa()).toEqual([{ email: "ana@empresa.com.br", nome: "Ana", grupo: false, cargo: null, ativa: true }]);
+  });
+
   it("pessoas do app Omni: atribuições paginadas e sem repetição, membros de grupos com ConsistencyLevel, convidados e contas desligadas marcados", async () => {
     const APP = "11111111-2222-4333-8444-555555555555";
     const U1 = "aaaaaaaa-0000-4000-8000-000000000001", U2 = "aaaaaaaa-0000-4000-8000-000000000002", G1 = "bbbbbbbb-0000-4000-8000-000000000001";

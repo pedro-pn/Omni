@@ -29,7 +29,7 @@
 | Agenda | Achar as reuniões do Teams ligadas à conversa | Exchange **Application Calendars.Read** | Mesmo grupo |
 | Reuniões | Gravações e transcrições do Teams | Graph `OnlineMeetings.Read.All`, `OnlineMeetingTranscript.Read.All`, `OnlineMeetingRecording.Read.All` (aplicativo) | Política de acesso do Teams → só os usuários escolhidos |
 | SharePoint | Pastas de clientes/missões e anexos | Graph `Sites.Selected` (aplicativo) | Concessão **site a site**: leitura nos sites de clientes; escrita no site dedicado aos anexos do Omni |
-| Pessoas | Nome, cargo e telefone dos colaboradores | Graph `User.Read.All` (aplicativo) | Só leitura do diretório |
+| Pessoas | Nome, cargo e telefone dos colaboradores; a lista de endereços da empresa nas sugestões de Para/Cc/Cco (pessoas com e-mail e, pelo `GroupMember.Read.All` abaixo, os grupos com e-mail; 14/12/2026) | Graph `User.Read.All` (aplicativo) | Só leitura do diretório; a lista fica só na memória do web (6 h) |
 | Quem entra no Omni | Lista de Pessoas a partir de "Usuários e grupos" do app **Omni** (login), com "Atribuição necessária"; quem sai é desativado (job `entra-pessoas`, migration 0049) | Graph `Application.Read.All` e `GroupMember.Read.All` (aplicativo), com o `User.Read.All` acima | Só leitura; o Omni lê só as atribuições do app de login (`ENTRA_CLIENT_ID`) e os membros dos grupos atribuídos a ele |
 
 > **Importante:** `Mail.Read`, `Mail.Send` e `Calendars.Read` **não** são marcadas no Entra. Se forem consentidas lá, valem para **todas** as caixas do tenant. Elas são dadas só pelo Exchange (passo 4), já limitadas ao grupo.
