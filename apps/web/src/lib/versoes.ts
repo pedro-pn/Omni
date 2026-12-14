@@ -20,6 +20,8 @@ export const VERSOES: Versao[] = [
     novidades: [],
     correcoes: [
       "Quem conectou o WhatsApp de novo não conseguia enviar no grupo de algumas missões (\"Você não pode responder por este número\"): a missão abre agora no grupo do número conectado.",
+      "Quem conectou o WhatsApp de novo via as conversas repetidas, também as do número antigo: agora aparece só a do número conectado.",
+      "Conversa que ficou só no número antigo diz que é só para leitura, e não mais que você a acompanha pela missão.",
     ],
   },
   {

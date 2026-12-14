@@ -48,6 +48,11 @@ export type ConversaResumo = {
   previa: string | null;
   podeResponder: boolean;
   podeLigar: boolean;
+  /**
+   * Conversa de um número removido (14/12/2026): só para leitura. "meu" quando o número era desta
+   * pessoa (pareou de novo), "de-outra-pessoa" quando ela vê o grupo pela missão; null se o número segue.
+   */
+  numeroRemovido: "meu" | "de-outra-pessoa" | null;
   missoes: { id: string; titulo: string }[];
   /** Missões citadas no nome do grupo, ainda não ligadas nem recusadas (só para quem pode ligar). */
   sugestoes: { id: string; titulo: string }[];
@@ -154,11 +159,15 @@ async function resumir(db: Db, filtro: ReturnType<typeof and> | undefined, limit
       : [],
   );
   // Número removido: as conversas dele ficam só para leitura (o mesmo grupo da missão no número novo é o que responde).
-  const linhas = brutas.map((l) => ({
-    ...l,
-    podeResponder: respondePeloNumero(permissoes.get(l.numero.id)?.responder ?? false, l.situacao),
-    podeLigar: permissoes.get(l.numero.id)?.ligar ?? false,
-  }));
+  const linhas = brutas.map((l) => {
+    const dono = permissoes.get(l.numero.id)?.responder ?? false;
+    return {
+      ...l,
+      podeResponder: respondePeloNumero(dono, l.situacao),
+      podeLigar: permissoes.get(l.numero.id)?.ligar ?? false,
+      numeroRemovido: l.situacao === "removido" ? (dono ? ("meu" as const) : ("de-outra-pessoa" as const)) : null,
+    };
+  });
   const ids = linhas.map((l) => l.c.id);
   const ligacoes = ids.length
     ? await db
@@ -237,7 +246,7 @@ async function resumir(db: Db, filtro: ReturnType<typeof and> | undefined, limit
     db,
     linhas.map((l) => ({ id: l.c.id, numberId: l.numero.id, jid: l.c.jid, grupo: l.c.isGroup, previa: l.c.lastPreview, agenda: agendas.get(l.numero.id) ?? null })),
   );
-  return linhas.map(({ c: x, numero, podeResponder, podeLigar }) => ({
+  return linhas.map(({ c: x, numero, podeResponder, podeLigar, numeroRemovido }) => ({
     id: x.id,
     jid: x.jid,
     numero,
@@ -249,6 +258,7 @@ async function resumir(db: Db, filtro: ReturnType<typeof and> | undefined, limit
     previa: previas.get(x.id) ?? x.lastPreview,
     podeResponder: Boolean(podeResponder),
     podeLigar: Boolean(podeLigar),
+    numeroRemovido,
     missoes: ligacoes.filter((l) => l.chatId === x.id).map((l) => ({ id: l.id, titulo: tituloMissao(l.code, l.cliente) })),
     sugestoes:
       podeResponder && x.isGroup
@@ -303,11 +313,22 @@ function statusDaUltima(u: { from_me: boolean; status: string | null; sent_at: s
   return u.status === "entregue" || u.status === "lida" || u.status === "erro" ? u.status : "enviada";
 }
 
+/**
+ * Quem pareou o WhatsApp de novo tem as mesmas conversas no número antigo (removido, histórico parado)
+ * e no novo (14/12/2026): na lista fica uma cópia de cada conversa (mesmo JID, mesmo dono) — a do número
+ * que segue; sem ela, a do número removido mais novo.
+ */
+const semCopiaRepetidaDeNumeroRemovido = sql`NOT (${schema.whatsappNumbers.status} = 'removido' AND EXISTS (
+  SELECT 1 FROM whatsapp_chats c2 JOIN whatsapp_numbers n2 ON n2.id = c2.number_id
+   WHERE c2.jid = ${schema.whatsappChats.jid} AND n2.owner_person_id = ${schema.whatsappNumbers.ownerPersonId}
+     AND c2.last_message_at IS NOT NULL
+     AND (n2.status <> 'removido' OR n2.created_at > ${schema.whatsappNumbers.createdAt})))`;
+
 export const listarConversas = createServerFn({ method: "GET" }).handler(async (): Promise<ConversaResumo[]> => {
   const personId = await pessoa();
   await exigirModulo(personId, "whatsapp");
   // Todas as conversas do histórico (o celular manda centenas): até 2.000, as mais recentes primeiro.
-  return withPerson(getPool(), personId, (db) => resumir(db, undefined, 2000));
+  return withPerson(getPool(), personId, (db) => resumir(db, and(semCopiaRepetidaDeNumeroRemovido), 2000));
 });
 
 /** Conversas (grupos) ligadas a uma missão, para a aba WhatsApp da missão. */

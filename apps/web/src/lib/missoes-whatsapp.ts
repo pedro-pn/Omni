@@ -1,17 +1,27 @@
 import type { ConversaResumo } from "./conversas-fns.ts";
 
 /**
+ * Entre duas cópias do mesmo grupo (uma por número de quem está nele), qual vale: a que posso responder;
+ * entre iguais, a de um número que não foi removido (14/12/2026: quem pareou de novo tem o grupo no
+ * número antigo também, com o histórico parado); e, por fim, a mais recente.
+ */
+export function copiaMelhor(c: ConversaResumo, ja: ConversaResumo | undefined): boolean {
+  if (!ja) return true;
+  if (c.podeResponder !== ja.podeResponder) return c.podeResponder;
+  if (Boolean(c.numeroRemovido) !== Boolean(ja.numeroRemovido)) return !c.numeroRemovido;
+  return (c.ultimaEm ?? "") > (ja.ultimaEm ?? "");
+}
+
+/**
  * Missões dentro do WhatsApp (30/11/2026): o grupo do WhatsApp ligado à missão (0093: "Missão XXXX")
  * é a missão na lista — com a última mensagem, a hora e as não lidas do grupo. O mesmo grupo aparece
- * uma vez por número de quem está nele: vale o meu (posso responder) e, entre iguais, o mais recente.
+ * uma vez por número de quem está nele: vale a cópia de `copiaMelhor`.
  */
 export function grupoDeCadaMissao(conversas: ConversaResumo[]): Map<string, ConversaResumo> {
   const r = new Map<string, ConversaResumo>();
   for (const c of conversas) {
     for (const m of c.missoes) {
-      const ja = r.get(m.id);
-      const melhor = !ja || (c.podeResponder && !ja.podeResponder) || (c.podeResponder === ja.podeResponder && (c.ultimaEm ?? "") > (ja.ultimaEm ?? ""));
-      if (melhor) r.set(m.id, c);
+      if (copiaMelhor(c, r.get(m.id))) r.set(m.id, c);
     }
   }
   return r;

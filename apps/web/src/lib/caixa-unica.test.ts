@@ -16,6 +16,7 @@ const conversa = (id: string, nome: string, telefone: string | null, ultimaEm: s
   previa: `msg de ${nome}`,
   podeResponder: true,
   podeLigar: false,
+  numeroRemovido: null,
   missoes: [],
   sugestoes: [],
   concluida: false,

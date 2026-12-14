@@ -116,6 +116,7 @@ import { NovoGrupo, useAbrirDados } from "./DadosDaConversa.tsx";
 import { PreviaDoLink, primeiroLink, TextoComLinks } from "./Links.tsx";
 import { horaSP, quandoCurto, separadorDoDia } from "../../lib/datas-sp.ts";
 import { blocosDaConversa } from "../../lib/sequencias.ts";
+import { copiaMelhor } from "../../lib/missoes-whatsapp.ts";
 import { favoritarConversa, fixarConversa, mensagensFavoritas, salvarContatoWhatsApp } from "../../lib/whatsapp-acoes-fns.ts";
 import { corDoAutor, FotoDoAutor } from "./AutorDoGrupo.tsx";
 import { ATRIBUTO_SELECIONAVEL, useArrastarParaSelecionar } from "./ArrastarParaSelecionar.ts";
@@ -1763,8 +1764,11 @@ export function PainelConversa({
         )
       ) : (
         <footer className="border-t border-linha bg-superficie px-5 py-3 text-sm text-muted">
-          Você acompanha esta conversa pela missão. Responde quem acompanha o
-          número {conversa.numero.rotulo}.
+          {conversa.numeroRemovido === "meu"
+            ? "Esta conversa é do seu número antigo, que foi removido do Omni. Fica só para leitura."
+            : conversa.numeroRemovido
+              ? `Esta conversa é de um número removido do Omni (${conversa.numero.rotulo}). Fica só para leitura.`
+              : `Você acompanha esta conversa pela missão. Responde quem acompanha o número ${conversa.numero.rotulo}.`}
         </footer>
       )}
       </>
@@ -1993,12 +1997,10 @@ export function WhatsAppDaMissao({ missionId }: { missionId: string }) {
       </p>
     );
   // O mesmo grupo aparece uma vez por número de quem está nele: fica um só, de preferência o meu
-  // (posso responder), e o mais recente.
+  // (posso responder), de um número não removido, e o mais recente.
   const porGrupo = new Map<string, ConversaResumo>();
   for (const c of q.data) {
-    const ja = porGrupo.get(c.jid);
-    const melhor = !ja || (c.podeResponder && !ja.podeResponder) || (c.podeResponder === ja.podeResponder && (c.ultimaEm ?? "") > (ja.ultimaEm ?? ""));
-    if (melhor) porGrupo.set(c.jid, c);
+    if (copiaMelhor(c, porGrupo.get(c.jid))) porGrupo.set(c.jid, c);
   }
   const conversas = [...porGrupo.values()];
   const atual =
