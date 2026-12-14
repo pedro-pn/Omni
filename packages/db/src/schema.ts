@@ -31,6 +31,18 @@ export type DetalheDaMensagem = {
   enquete?: { opcoes: string[]; multipla: boolean; /** Segredo da enquete (base64; para votar — não vai à tela). */ segredo?: string; /** Só na tela: dá para votar pelo Omni. */ votavel?: boolean };
   /** Áudio: duração em segundos que o WhatsApp manda na mensagem (02/12/2026; mostrada antes do play). */
   segundos?: number;
+  /**
+   * Mensagem de empresa com botões ou lista (14/12/2026; espelho de `MensagemDeEmpresa` de
+   * @omni/integrations/whatsapp): o formato diz como responder; `valor` é o id que o robô espera
+   * (responder), o endereço (link), o telefone (ligar) ou o código (copiar).
+   */
+  empresa?: {
+    formato: "botoes" | "lista" | "modelo" | "fluxo";
+    titulo?: string;
+    rodape?: string;
+    botoes?: Array<{ texto: string; acao: "responder" | "link" | "ligar" | "copiar" | "celular"; valor?: string; indice?: number }>;
+    lista?: { botao: string; secoes: Array<{ titulo?: string; linhas: Array<{ id?: string; texto: string; descricao?: string }> }> };
+  };
 };
 
 /**

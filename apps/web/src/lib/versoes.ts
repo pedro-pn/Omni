@@ -20,8 +20,10 @@ export const VERSOES: Versao[] = [
     novidades: [
       "Encaminhar e-mail: ao abrir um e-mail, o botão Encaminhar manda o e-mail com os anexos dele para quem você escolher, com a sua mensagem em cima.",
       "Ao escrever um e-mail, Para, Cc e Cco sugerem enquanto você digita, como no Outlook: quem já recebeu e-mail seu aparece primeiro, depois todos os endereços da empresa. Escolha com as setas e Enter ou com um clique.",
+      "WhatsApp: mensagens de empresa com botões ou lista de opções (atendimento automático) aparecem como no celular. Toque na opção para responder, e o atendimento entende a resposta.",
     ],
     correcoes: [
+      "A opção que você escolhe no celular numa mensagem de empresa aparece na conversa do Omni, e não mais como \"Mensagem que o Omni ainda não mostra\".",
       "Quem conectou o WhatsApp de novo não conseguia enviar no grupo de algumas missões (\"Você não pode responder por este número\"): a missão abre agora no grupo do número conectado.",
       "Quem conectou o WhatsApp de novo via as conversas repetidas, também as do número antigo: agora aparece só a do número conectado.",
       "Conversa que ficou só no número antigo diz que é só para leitura, e não mais que você a acompanha pela missão.",

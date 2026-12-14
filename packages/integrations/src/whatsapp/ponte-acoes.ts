@@ -241,6 +241,33 @@ export class PonteDeAcoes {
     await this.chamar({ telefone, acao: "votar", ...v }, 30_000);
   }
 
+  /**
+   * Tocar numa opção de uma mensagem de empresa (robô de atendimento): a resposta no formato do
+   * WhatsApp (lista, botões, modelo ou fluxo), citando a mensagem. `autor` só no grupo.
+   */
+  async responderOpcao(
+    telefone: string,
+    r: {
+      jid: string;
+      mensagemId: string;
+      autor: string | null;
+      citadaTexto: string | null;
+      formato: "botoes" | "lista" | "modelo" | "fluxo";
+      opcaoId: string;
+      texto: string;
+      descricao?: string;
+      indice?: number;
+      lista?: boolean;
+      expiracao?: number | null;
+    },
+  ): Promise<{ id: string; jid: string }> {
+    const { expiracao, ...resto } = r;
+    const d = await this.chamar({ telefone, acao: "responder-opcao", ...resto, ...(expiracao ? { expiracao } : {}) }, 30_000);
+    const p = z.object({ id: z.string().min(1).max(128), jid: z.string().max(80) }).safeParse(d);
+    if (!p.success) throw new WhatsAppError("Resposta inesperada da ponte", 502);
+    return p.data;
+  }
+
   /** Etiquetas, as conversas de cada uma e respostas rápidas (a ponte guarda por 5 min). */
   async comercial(telefone: string, recarregar = false): Promise<ContaComercial> {
     const d = await this.chamar({ telefone, acao: "comercial", recarregar }, 90_000);

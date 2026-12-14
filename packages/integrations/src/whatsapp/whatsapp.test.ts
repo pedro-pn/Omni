@@ -536,8 +536,107 @@ describe("ações nas mensagens pelo webhook (0087)", () => {
     expect(upsert({ ptvMessage: {} })[0]).toMatchObject({ conteudo: "video" });
     expect(upsert({ templateMessage: { hydratedTemplate: { hydratedContentText: "Seu pedido saiu" } } })[0]).toMatchObject({ conteudo: "texto", texto: "Seu pedido saiu" });
     expect(upsert({ interactiveMessage: { body: { text: "Escolha uma opção" } } })[0]).toMatchObject({ conteudo: "texto", texto: "Escolha uma opção" });
+    // Sem texto nem opções, segue não mostrada.
+    expect(upsert({ listMessage: { listType: 2 } })[0]).toMatchObject({ conteudo: "outro", texto: null });
     // Enquete é mensagem que se mostra (0099), com a pergunta.
     expect(upsert({ pollCreationMessage: { name: "Enquete" } })[0]).toMatchObject({ conteudo: "enquete", texto: "Enquete" });
+  });
+
+  it("mensagem de empresa: lista, botões, modelo e fluxo nativo com as opções; a resposta vira texto citando", () => {
+    const det = (e: ReturnType<typeof upsert>[number] | undefined) => (e?.tipo === "mensagem" ? e.detalhe : undefined);
+    // Lista (listMessage), como chega de um robô da API oficial, embrulhada na visualização única.
+    const [lista] = upsert({
+      viewOnceMessage: {
+        message: {
+          listMessage: {
+            title: "Clínica Exemplo",
+            description: "Escolha uma opção:",
+            buttonText: "Ver menu",
+            listType: 1,
+            footerText: "Atendimento 24 h",
+            sections: [
+              { title: "Serviços", rows: [{ title: "Agendar exame", description: "Exames de rotina", rowId: "op_exame" }, { title: "Resultados", rowId: "op_resultado" }, { description: "sem título" }] },
+              { title: "Outros", rows: [{ title: "Falar com atendente", rowId: "op_atendente" }] },
+              { title: "Vazia", rows: [] },
+            ],
+          },
+        },
+      },
+    });
+    expect(lista).toMatchObject({ conteudo: "texto", texto: "Escolha uma opção:" });
+    expect(det(lista)?.empresa).toEqual({
+      formato: "lista",
+      titulo: "Clínica Exemplo",
+      rodape: "Atendimento 24 h",
+      lista: {
+        botao: "Ver menu",
+        secoes: [
+          { titulo: "Serviços", linhas: [{ texto: "Agendar exame", id: "op_exame", descricao: "Exames de rotina" }, { texto: "Resultados", id: "op_resultado" }] },
+          { titulo: "Outros", linhas: [{ texto: "Falar com atendente", id: "op_atendente" }] },
+        ],
+      },
+    });
+    // Botões (buttonsMessage): sem corpo, o título é o texto (sem repetir).
+    const [botoes] = upsert({ buttonsMessage: { text: "Confirma a consulta?", headerType: 2, buttons: [{ buttonId: "sim", buttonText: { displayText: "Sim" }, type: 1 }, { buttonId: "nao", buttonText: { displayText: "Não" }, type: 1 }] } });
+    expect(botoes).toMatchObject({ texto: "Confirma a consulta?", detalhe: { empresa: { formato: "botoes", botoes: [{ texto: "Sim", acao: "responder", valor: "sim" }, { texto: "Não", acao: "responder", valor: "nao" }] } } });
+    expect(det(botoes)?.empresa?.titulo).toBeUndefined();
+    // Modelo: resposta rápida com a posição, link só http(s), telefone.
+    const [modelo] = upsert({
+      templateMessage: {
+        hydratedTemplate: {
+          hydratedContentText: "Seu exame está pronto",
+          hydratedButtons: [
+            { index: 0, quickReplyButton: { displayText: "Ver horários", id: "horarios" } },
+            { index: 1, urlButton: { displayText: "Abrir portal", url: "https://exemplo.example/portal" } },
+            { index: 2, urlButton: { displayText: "Perigoso", url: "javascript:alert(1)" } },
+            { index: 3, callButton: { displayText: "Ligar", phoneNumber: "+55 47 3000-0000" } },
+          ],
+        },
+      },
+    });
+    expect(det(modelo)?.empresa?.botoes).toEqual([
+      { texto: "Ver horários", acao: "responder", indice: 0, valor: "horarios" },
+      { texto: "Abrir portal", acao: "link", valor: "https://exemplo.example/portal" },
+      { texto: "Perigoso", acao: "celular" },
+      { texto: "Ligar", acao: "ligar", valor: "+55 47 3000-0000" },
+    ]);
+    // Fluxo nativo (interactiveMessage): resposta rápida, copiar, lista (single_select) e o que só o celular faz.
+    const [fluxo] = upsert({
+      interactiveMessage: {
+        header: { title: "Pedido 123" },
+        body: { text: "Como prefere seguir?" },
+        footer: { text: "Loja Exemplo" },
+        nativeFlowMessage: {
+          buttons: [
+            { name: "quick_reply", buttonParamsJson: JSON.stringify({ display_text: "Rastrear", id: "rastrear" }) },
+            { name: "cta_copy", buttonParamsJson: JSON.stringify({ display_text: "Copiar código", copy_code: "ABC123" }) },
+            { name: "single_select", buttonParamsJson: JSON.stringify({ title: "Mais opções", sections: [{ title: "Pedido", rows: [{ header: "", title: "Trocar", description: "Troca em 7 dias", id: "trocar" }] }] }) },
+            { name: "galaxy_message", buttonParamsJson: JSON.stringify({ flow_cta: "Preencher formulário" }) },
+            { name: "quick_reply", buttonParamsJson: "{quebrado" },
+          ],
+        },
+      },
+    });
+    expect(fluxo).toMatchObject({ texto: "Como prefere seguir?" });
+    expect(det(fluxo)?.empresa).toEqual({
+      formato: "fluxo",
+      titulo: "Pedido 123",
+      rodape: "Loja Exemplo",
+      botoes: [
+        { texto: "Rastrear", acao: "responder", valor: "rastrear" },
+        { texto: "Copiar código", acao: "copiar", valor: "ABC123" },
+        { texto: "Preencher formulário", acao: "celular" },
+      ],
+      lista: { botao: "Mais opções", secoes: [{ titulo: "Pedido", linhas: [{ texto: "Trocar", id: "trocar", descricao: "Troca em 7 dias" }] }] },
+    });
+    // A opção tocada (no celular ou pelo Omni): o texto dela, citando a mensagem da empresa.
+    const citando = { stanzaId: "MENU1", participant: "5547900000099@s.whatsapp.net", quotedMessage: { listMessage: { description: "Escolha uma opção:", sections: [] } } };
+    const [respLista] = upsert({ listResponseMessage: { title: "Agendar exame", listType: 1, singleSelectReply: { selectedRowId: "op_exame" }, contextInfo: citando } }, { fromMe: true });
+    expect(respLista).toMatchObject({ conteudo: "texto", texto: "Agendar exame", deMim: true, citada: { id: "MENU1", texto: "Escolha uma opção:" } });
+    expect(upsert({ buttonsResponseMessage: { selectedButtonId: "sim", selectedDisplayText: "Sim", type: 1 } })[0]).toMatchObject({ conteudo: "texto", texto: "Sim" });
+    expect(upsert({ templateButtonReplyMessage: { selectedId: "horarios", selectedDisplayText: "Ver horários", selectedIndex: 0 } })[0]).toMatchObject({ texto: "Ver horários" });
+    expect(upsert({ interactiveResponseMessage: { nativeFlowResponseMessage: { name: "quick_reply", paramsJson: JSON.stringify({ id: "rastrear" }) } } })[0]).toMatchObject({ texto: "rastrear" });
+    expect(upsert({ listResponseMessage: {} })[0]).toMatchObject({ conteudo: "outro" });
   });
 
   it("marcações no grupo: os JIDs de mentionedJid, sem repetir e só de pessoa", () => {

@@ -324,7 +324,7 @@ async function mensagemDaConversa(personId: string, chatId: string, mensagemId: 
   const m = schema.whatsappMessages;
   const [x] = await withPerson(getPool(), personId, (db) =>
     db
-      .select({ waId: m.waId, tipo: m.kind, deMim: m.fromMe, autor: m.authorJid, detalhe: m.detail, status: m.status, em: m.sentAt })
+      .select({ waId: m.waId, tipo: m.kind, deMim: m.fromMe, autor: m.authorJid, texto: m.body, detalhe: m.detail, status: m.status, em: m.sentAt })
       .from(m)
       .where(and(eq(m.id, mensagemId), eq(m.chatId, chatId))),
   );
@@ -357,6 +357,40 @@ export const votarEnquete = createServerFn({ method: "POST" })
     // O meu voto já na tela (o eco do WhatsApp confirma depois).
     await getPool().query("SELECT app.whatsapp_registrar_voto($1, $2, $3, $4, true, NULL, $5, now())", [c.instancia, c.jid, c.lid, msg.waId, opcoes]);
     return { ok: true };
+  });
+
+/**
+ * Tocar numa opção de uma mensagem de empresa (robô de atendimento; 14/12/2026): um botão de resposta ou
+ * uma linha da lista, pela posição no que o Omni guardou (o id e o texto vêm do banco, não da tela). Sai
+ * como a resposta do WhatsApp, citando a mensagem, pelo envio de sempre (registro, limite, ensaio).
+ */
+export const responderOpcaoDeEmpresa = createServerFn({ method: "POST" })
+  .validator(
+    z.object({
+      chatId: z.uuid(),
+      mensagemId: z.uuid(),
+      opcao: z.union([z.object({ botao: z.number().int().min(0).max(20) }), z.object({ secao: z.number().int().min(0).max(20), linha: z.number().int().min(0).max(60) })]),
+    }),
+  )
+  .handler(async ({ data }): Promise<{ modo: "ensaio" | "real" }> => {
+    const personId = await pessoa();
+    const msg = await mensagemDaConversa(personId, data.chatId, data.mensagemId);
+    const e = msg.detalhe?.empresa;
+    if (!e || msg.deMim || !msg.waId) throw new ErroParaTela("Mensagem não encontrada.");
+    let escolha: { opcaoId: string; texto: string; descricao?: string; indice?: number; lista: boolean };
+    if ("botao" in data.opcao) {
+      const b = e.botoes?.[data.opcao.botao];
+      if (!b || b.acao !== "responder") throw new ErroParaTela("Opção não encontrada.");
+      escolha = { opcaoId: b.valor ?? "", texto: b.texto, ...(b.indice !== undefined ? { indice: b.indice } : {}), lista: false };
+    } else {
+      const l = e.lista?.secoes[data.opcao.secao]?.linhas[data.opcao.linha];
+      if (!l) throw new ErroParaTela("Opção não encontrada.");
+      escolha = { opcaoId: l.id ?? "", texto: l.texto, ...(l.descricao ? { descricao: l.descricao } : {}), lista: true };
+    }
+    if (getEnv().WHATSAPP_ENVIO === "real" && !getPonteDeAcoes()) throw new ErroParaTela("Neste ambiente, responda pelo celular.");
+    return enviarPeloWhatsApp(personId, data.chatId, escolha.texto, undefined, {
+      especial: { tipo: "opcao", formato: e.formato, mensagemId: msg.waId, autor: msg.autor, citadaTexto: msg.texto, ...escolha },
+    });
   });
 
 export type DadosDaMensagem = {

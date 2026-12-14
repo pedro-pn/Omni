@@ -26,6 +26,28 @@ export type DetalheDaMensagemWhatsApp = {
   enquete?: { opcoes: string[]; multipla: boolean; segredo?: string };
   /** Áudio: a duração em segundos que o WhatsApp manda na própria mensagem (mostrada antes do play). */
   segundos?: number;
+  /** Mensagem de empresa com botões ou lista (robô de atendimento): o que mostrar e tocar para responder. */
+  empresa?: MensagemDeEmpresa;
+};
+
+/**
+ * Uma opção de mensagem de empresa. `responder` vai ao robô como a resposta do WhatsApp (o `valor` é o id
+ * que ele espera); `link`, `ligar` e `copiar` levam o endereço, o telefone ou o código; `celular` é o
+ * que só o celular faz (formulário, pagamento, localização…).
+ */
+export type OpcaoDeEmpresa = { texto: string; acao: "responder" | "link" | "ligar" | "copiar" | "celular"; valor?: string; /** Modelo: a posição do botão (vai na resposta). */ indice?: number };
+/**
+ * Mensagem de empresa com opções (14/12/2026). `formato` diz como responder: `botoes` (buttonsMessage →
+ * buttonsResponseMessage), `lista` (listMessage → listResponseMessage), `modelo` (templateMessage →
+ * templateButtonReplyMessage) e `fluxo` (interactiveMessage → interactiveResponseMessage).
+ */
+export type MensagemDeEmpresa = {
+  formato: "botoes" | "lista" | "modelo" | "fluxo";
+  titulo?: string;
+  rodape?: string;
+  botoes?: OpcaoDeEmpresa[];
+  /** Lista: o texto do botão que abre e as seções com as linhas (id que o robô espera, texto e descrição). */
+  lista?: { botao: string; secoes: Array<{ titulo?: string; linhas: Array<{ id?: string; texto: string; descricao?: string }> }> };
 };
 /** Presença de alguém na conversa, como o WhatsApp mostra (digitando, gravando áudio, online, visto por último). */
 export type PresencaWhatsApp = "digitando" | "gravando" | "online" | "offline" | "pausado";
@@ -130,6 +152,179 @@ function desembrulhar(m: Record<string, unknown>): Record<string, unknown> {
   return m;
 }
 
+const MAX_BOTOES = 10;
+const MAX_LINHAS = 50;
+const comoLista = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
+
+/** Os parâmetros em JSON de um botão do fluxo nativo ({} quando não abre). */
+function jsonDe(v: unknown): Record<string, unknown> {
+  if (typeof v !== "string" || !v || v.length > 50_000) return {};
+  try {
+    return o(JSON.parse(v));
+  } catch {
+    return {};
+  }
+}
+
+/** Só endereço da web (http ou https) vira link; o resto fica para o celular. */
+function linkDaWeb(v: unknown): string | null {
+  if (typeof v !== "string" || !v.trim() || v.length > 2000) return null;
+  try {
+    const u = new URL(v.trim());
+    return u.protocol === "https:" || u.protocol === "http:" ? v.trim() : null;
+  } catch {
+    return null;
+  }
+}
+
+const telefoneDoBotao = (v: unknown) => (typeof v === "string" && /^\+?[\d\s().-]{6,30}$/.test(v.trim()) ? v.trim() : null);
+
+/** Seções de uma lista (listMessage ou o single_select do fluxo nativo): até 50 linhas no total. */
+function secoesDaLista(bruto: unknown): NonNullable<MensagemDeEmpresa["lista"]>["secoes"] {
+  const secoes: NonNullable<MensagemDeEmpresa["lista"]>["secoes"] = [];
+  let total = 0;
+  for (const x of comoLista(bruto).slice(0, 10)) {
+    const linhas: NonNullable<MensagemDeEmpresa["lista"]>["secoes"][number]["linhas"] = [];
+    for (const r of comoLista(o(x).rows)) {
+      if (total >= MAX_LINHAS) break;
+      const texto = s(o(r).title, 100) ?? s(o(r).header, 100);
+      if (!texto) continue;
+      const id = s(o(r).rowId ?? o(r).id, 256);
+      const descricao = s(o(r).description, 300);
+      linhas.push({ texto, ...(id ? { id } : {}), ...(descricao ? { descricao } : {}) });
+      total += 1;
+    }
+    const titulo = s(o(x).title, 100);
+    if (linhas.length) secoes.push({ ...(titulo ? { titulo } : {}), linhas });
+  }
+  return secoes;
+}
+
+/** Um botão do fluxo nativo (quick_reply, cta_url, cta_call, cta_copy; o resto só no celular). */
+function botaoDoFluxo(nome: string, p: Record<string, unknown>): OpcaoDeEmpresa | null {
+  const texto = s(p.display_text, 100) ?? s(p.flow_cta, 100) ?? s(p.title, 100);
+  if (!texto) return null;
+  if (nome === "quick_reply") {
+    const id = s(p.id, 256);
+    return { texto, acao: "responder", ...(id ? { valor: id } : {}) };
+  }
+  const valor =
+    nome === "cta_url" ? (linkDaWeb(p.url) ?? linkDaWeb(p.merchant_url)) : nome === "cta_call" ? telefoneDoBotao(p.phone_number ?? p.phoneNumber) : nome === "cta_copy" ? s(p.copy_code, 256) : null;
+  const acao = ({ cta_url: "link", cta_call: "ligar", cta_copy: "copiar" } as const)[nome as "cta_url"];
+  return valor && acao ? { texto, acao, valor } : { texto, acao: "celular" };
+}
+
+/**
+ * Mensagem de empresa (robô de atendimento) com botões, lista, modelo ou fluxo nativo: o texto que
+ * aparece no balão e as opções (14/12/2026; antes, botões e lista viravam "Mensagem que o Omni ainda
+ * não mostra" e só dava para responder pelo celular). null quando a mensagem não é de empresa.
+ */
+function mensagemDeEmpresa(m: Record<string, unknown>): { texto: string; empresa: MensagemDeEmpresa } | null {
+  const t = o(m.templateMessage);
+  const interativa = "interactiveMessage" in m ? o(m.interactiveMessage) : o(t.interactiveMessageTemplate);
+  let formato: MensagemDeEmpresa["formato"];
+  let titulo: string | null;
+  let corpo: string | null;
+  let rodape: string | null;
+  const botoes: OpcaoDeEmpresa[] = [];
+  let lista: MensagemDeEmpresa["lista"];
+  if ("buttonsMessage" in m) {
+    const b = o(m.buttonsMessage);
+    formato = "botoes";
+    titulo = s(b.text, 200);
+    corpo = s(b.contentText);
+    rodape = s(b.footerText, 300);
+    for (const x of comoLista(b.buttons)) {
+      const nf = o(o(x).nativeFlowInfo);
+      const id = s(o(x).buttonId, 256);
+      const fluxo = s(nf.name, 60) ? botaoDoFluxo(String(nf.name), jsonDe(nf.paramsJson)) : null;
+      const texto = s(o(o(x).buttonText).displayText, 100);
+      const botao = fluxo ? (fluxo.acao === "responder" && id ? { ...fluxo, valor: id } : fluxo) : texto ? { texto, acao: "responder" as const, ...(id ? { valor: id } : {}) } : null;
+      if (botao) botoes.push(botao);
+    }
+  } else if ("listMessage" in m) {
+    const l = o(m.listMessage);
+    formato = "lista";
+    titulo = s(l.title, 200);
+    corpo = s(l.description);
+    rodape = s(l.footerText, 300);
+    const secoes = secoesDaLista(l.sections);
+    if (secoes.length) lista = { botao: s(l.buttonText, 40) ?? "Ver opções", secoes };
+  } else if (Object.keys(interativa).length) {
+    formato = "fluxo";
+    titulo = s(o(interativa.header).title, 200);
+    corpo = s(o(interativa.body).text);
+    rodape = s(o(interativa.footer).text, 300);
+    for (const x of comoLista(o(interativa.nativeFlowMessage).buttons)) {
+      const nome = String(o(x).name ?? "");
+      const p = jsonDe(o(x).buttonParamsJson);
+      if (nome === "single_select") {
+        const secoes = secoesDaLista(p.sections);
+        if (secoes.length && !lista) lista = { botao: s(p.title, 40) ?? "Ver opções", secoes };
+        continue;
+      }
+      const botao = botaoDoFluxo(nome, p);
+      if (botao) botoes.push(botao);
+    }
+  } else if ("templateMessage" in m) {
+    const h = o(t.hydratedTemplate ?? t.hydratedFourRowTemplate);
+    formato = "modelo";
+    titulo = s(h.hydratedTitleText, 200);
+    corpo = s(h.hydratedContentText);
+    rodape = s(h.hydratedFooterText, 300);
+    comoLista(h.hydratedButtons).forEach((x, i) => {
+      const indice = Number.isInteger(o(x).index) ? Number(o(x).index) : i;
+      const r = o(o(x).quickReplyButton);
+      const u = o(o(x).urlButton);
+      const c = o(o(x).callButton);
+      const texto = s(r.displayText ?? u.displayText ?? c.displayText, 100);
+      if (!texto) return;
+      if ("quickReplyButton" in o(x)) {
+        const id = s(r.id, 256);
+        botoes.push({ texto, acao: "responder", indice, ...(id ? { valor: id } : {}) });
+      } else if ("urlButton" in o(x)) {
+        const url = linkDaWeb(u.url);
+        botoes.push(url ? { texto, acao: "link", valor: url } : { texto, acao: "celular" });
+      } else {
+        const tel = telefoneDoBotao(c.phoneNumber);
+        botoes.push(tel ? { texto, acao: "ligar", valor: tel } : { texto, acao: "celular" });
+      }
+    });
+  } else return null;
+  // Sem corpo, o título (ou o rodapé, ou o nome do botão) é o texto do balão, sem repetir.
+  const texto = corpo ?? titulo ?? rodape ?? lista?.botao ?? botoes[0]?.texto ?? null;
+  if (!texto) return null;
+  const empresa: MensagemDeEmpresa = {
+    formato,
+    ...(corpo && titulo ? { titulo } : {}),
+    ...(rodape && rodape !== texto ? { rodape } : {}),
+    ...(botoes.length ? { botoes: botoes.slice(0, MAX_BOTOES) } : {}),
+    ...(lista ? { lista } : {}),
+  };
+  return { texto, empresa };
+}
+
+/** A opção tocada numa mensagem de empresa (undefined quando não é resposta; null sem texto). */
+function respostaDeEmpresa(m: Record<string, unknown>): string | null | undefined {
+  if ("buttonsResponseMessage" in m) {
+    const r = o(m.buttonsResponseMessage);
+    return s(r.selectedDisplayText) ?? s(r.selectedButtonId, 256);
+  }
+  if ("templateButtonReplyMessage" in m) {
+    const r = o(m.templateButtonReplyMessage);
+    return s(r.selectedDisplayText) ?? s(r.selectedId, 256);
+  }
+  if ("listResponseMessage" in m) {
+    const r = o(m.listResponseMessage);
+    return s(r.title) ?? s(o(r.singleSelectReply).selectedRowId, 256);
+  }
+  if ("interactiveResponseMessage" in m) {
+    const r = o(m.interactiveResponseMessage);
+    return s(o(r.body).text) ?? s(jsonDe(o(r.nativeFlowResponseMessage).paramsJson).id, 256);
+  }
+  return undefined;
+}
+
 /** Conteúdo da mensagem; null para o que o Omni ignora (reação, protocolo, enquete…). */
 export function conteudoDaMensagem(bruta: Record<string, unknown>): { conteudo: TipoMensagemWhatsApp; texto: string | null; arquivo: string | null } | null {
   const m = desembrulhar(bruta);
@@ -149,14 +344,12 @@ export function conteudoDaMensagem(bruta: Record<string, unknown>): { conteudo: 
   if ("pollCreationMessage" in m || "pollCreationMessageV2" in m || "pollCreationMessageV3" in m) return { conteudo: "enquete", texto: s(enquete.name, 255), arquivo: null };
   if ("locationMessage" in m || "liveLocationMessage" in m) return { conteudo: "localizacao", texto: s(o(m.locationMessage).name ?? o(m.locationMessage).address), arquivo: null };
   if ("contactMessage" in m || "contactsArrayMessage" in m) return { conteudo: "contato", texto: s(o(m.contactMessage).displayName), arquivo: null };
-  // Mensagens de empresa (modelo e interativa): o texto delas.
-  if ("templateMessage" in m || "interactiveMessage" in m) {
-    const t = o(m.templateMessage);
-    const h = o(t.hydratedTemplate ?? t.hydratedFourRowTemplate);
-    const i = o(m.interactiveMessage);
-    const texto = s(h.hydratedContentText) ?? s(o(t.fourRowTemplate).content) ?? s(o(i.body).text) ?? s(h.hydratedTitleText) ?? s(o(i.header).title);
-    return texto ? { conteudo: "texto", texto, arquivo: null } : { conteudo: "outro", texto: null, arquivo: null };
-  }
+  // Mensagens de empresa (botões, lista, modelo e interativa): o texto delas; as opções vão no detalhe.
+  const empresa = mensagemDeEmpresa(m);
+  if (empresa) return { conteudo: "texto", texto: empresa.texto, arquivo: null };
+  // A opção que alguém tocou (no celular ou pelo Omni): o texto dela, citando a mensagem da empresa.
+  const resposta = respostaDeEmpresa(m);
+  if (resposta !== undefined) return resposta ? { conteudo: "texto", texto: resposta, arquivo: null } : { conteudo: "outro", texto: null, arquivo: null };
   // Nada que se mostre: reação, protocolo, troca de chaves do grupo, edição criptografada dos
   // aparelhos novos (secretEncryptedMessage), aviso de histórico, cabeçalho do álbum (as fotos
   // chegam à parte). Se virassem mensagem, a conversa subia na lista com "[mensagem]".
@@ -205,7 +398,10 @@ export function detalheDaMensagem(bruta: Record<string, unknown>): DetalheDaMens
   for (let i = 0; i < 3 && o(externa.ephemeralMessage).message; i += 1) externa = o(o(externa.ephemeralMessage).message);
   const m = desembrulhar(bruta);
   const midia = o(m.imageMessage ?? m.videoMessage ?? m.audioMessage);
-  if ("viewOnceMessage" in externa || "viewOnceMessageV2" in externa || "viewOnceMessageV2Extension" in externa || midia.viewOnce === true) d.visualizacaoUnica = true;
+  // Só foto, vídeo e voz são de visualização única: robô de empresa manda a lista e os botões dentro
+  // do mesmo invólucro, só como embrulho (14/12/2026; antes o texto do menu sumia).
+  const ehMidia = "imageMessage" in m || "videoMessage" in m || "audioMessage" in m || "ptvMessage" in m;
+  if ((ehMidia && ("viewOnceMessage" in externa || "viewOnceMessageV2" in externa || "viewOnceMessageV2Extension" in externa)) || midia.viewOnce === true) d.visualizacaoUnica = true;
   if (o(m.videoMessage).gifPlayback === true) d.gif = true;
   // Duração do áudio, como o WhatsApp mostra antes de tocar (sem baixar o arquivo).
   const segundos = segundosDoAudio(m);
@@ -226,6 +422,9 @@ export function detalheDaMensagem(bruta: Record<string, unknown>): DetalheDaMens
     return nome || telefones.length ? [{ nome: nome ?? telefones[0]!, telefones }] : [];
   });
   if (contatos.length) d.contatos = contatos;
+  // Mensagem de empresa: título, rodapé, botões e lista (o texto vai no corpo da mensagem).
+  const empresa = mensagemDeEmpresa(m)?.empresa;
+  if (empresa && Object.keys(empresa).length > 1) d.empresa = empresa;
   const enquete = o(m.pollCreationMessage ?? m.pollCreationMessageV2 ?? m.pollCreationMessageV3);
   if (Array.isArray(enquete.options)) {
     const opcoes = enquete.options.flatMap((x) => (s(o(x).optionName, 100) ? [s(o(x).optionName, 100)!] : [])).slice(0, 12);

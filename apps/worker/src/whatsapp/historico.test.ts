@@ -121,4 +121,24 @@ describe.skipIf(!available)("histórico do WhatsApp", () => {
     expect(await completarContextoAntigo(db(), f, { dias: 30, now: () => agora })).toMatchObject({ completadas: 0 });
     expect(f.pedidos.length).toBe(pedidosAntes);
   });
+
+  it("mensagem de empresa gravada como \"outro\" (antes do leitor novo): vira texto com as opções; o resto não muda", async () => {
+    const agora = new Date("2026-09-04T13:00:00Z");
+    const menu = { ...reg(PESSOA, "MENU1", "2026-09-04T12:10:00Z", ""), message: { listMessage: { description: "Escolha uma opção:", buttonText: "Ver menu", listType: 1, sections: [{ title: "Serviços", rows: [{ title: "Agendar exame", rowId: "op_exame" }] }] } } };
+    const resposta = { ...reg(PESSOA, "RESP1", "2026-09-04T12:11:00Z", ""), key: { remoteJid: PESSOA, fromMe: true, id: "RESP1" }, message: { listResponseMessage: { title: "Agendar exame", singleSelectReply: { selectedRowId: "op_exame" } } } };
+    const desconhecida = { ...reg(PESSOA, "X1", "2026-09-04T12:12:00Z", ""), message: { orderMessage: { itemCount: 1 } } };
+    // Como estavam: gravadas pelo webhook de antes como "outro", sem texto.
+    const [chat] = (await owner.query<{ id: string }>("INSERT INTO whatsapp_chats (number_id, jid, is_group) VALUES ($1, $2, false) RETURNING id", [numero, PESSOA])).rows;
+    for (const [wa, deMim] of [["MENU1", false], ["RESP1", true], ["X1", false]] as const) {
+      await owner.query("INSERT INTO whatsapp_messages (chat_id, wa_id, from_me, kind, sent_at) VALUES ($1, $2, $3, 'outro', $4)", [chat!.id, wa, deMim, agora]);
+    }
+    const r = await completarContextoAntigo(db(), fonte([menu, resposta, desconhecida] as unknown as typeof GUARDADO), { dias: 30, now: () => agora });
+    expect(r).toMatchObject({ completadas: 2, erros: 0 });
+    const linhas = (await owner.query("SELECT wa_id, kind, body, detail FROM whatsapp_messages WHERE chat_id = $1 ORDER BY wa_id", [chat!.id])).rows;
+    expect(linhas).toEqual([
+      { wa_id: "MENU1", kind: "texto", body: "Escolha uma opção:", detail: { empresa: { formato: "lista", lista: { botao: "Ver menu", secoes: [{ titulo: "Serviços", linhas: [{ texto: "Agendar exame", id: "op_exame" }] }] } } } },
+      { wa_id: "RESP1", kind: "texto", body: "Agendar exame", detail: null },
+      { wa_id: "X1", kind: "outro", body: null, detail: null },
+    ]);
+  });
 });

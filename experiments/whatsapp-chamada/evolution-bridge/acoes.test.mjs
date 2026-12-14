@@ -482,6 +482,49 @@ test('votar: o voto cifrado decifra pelo caminho do Baileys; @lid no grupo ender
   assert.equal(typeof cifrarVoto, 'function');
 });
 
+test('responder opção de empresa: o formato de resposta de cada tipo, citando a mensagem; volta ao Omni; recusa o que não se responde', async () => {
+  const enviadas = [];
+  const geradas = [];
+  const p = new PonteDeAcoes({
+    token: TOKEN,
+    escutar: false,
+    baileys: { generateWAMessageFromContent: (jid, message, o) => (geradas.push({ jid, message, o }), { key: { id: 'RESP1', remoteJid: jid, fromMe: true }, message }) },
+  });
+  const s = sessao('5547900000001');
+  s.sock.user = { id: '5547900000001:12@s.whatsapp.net' };
+  s.sock.relayMessage = async (jid, message, o) => enviadas.push({ jid, message, o });
+  const saiu = [];
+  s.ev.on('messages.upsert', (u) => saiu.push(u));
+  p.attach(s.sock);
+  const base = { telefone: '5547900000001', acao: 'responder-opcao', jid: '5547900000099@s.whatsapp.net', mensagemId: 'wamid.HBgM=+/x', citadaTexto: 'Escolha uma opção:' };
+  const r = await p.executar({ ...base, formato: 'lista', opcaoId: 'op_exame', texto: 'Agendar exame', descricao: 'Exames de rotina' });
+  assert.deepEqual(r, { id: 'RESP1', jid: '5547900000099@s.whatsapp.net' });
+  assert.deepEqual(geradas[0].message, { listResponseMessage: { title: 'Agendar exame', listType: 1, singleSelectReply: { selectedRowId: 'op_exame' }, description: 'Exames de rotina' } });
+  assert.deepEqual(geradas[0].o.quoted, { key: { remoteJid: '5547900000099@s.whatsapp.net', fromMe: false, id: 'wamid.HBgM=+/x' }, message: { conversation: 'Escolha uma opção:' } });
+  assert.equal(geradas[0].o.ephemeralExpiration, undefined);
+  assert.deepEqual(enviadas[0], { jid: '5547900000099@s.whatsapp.net', message: geradas[0].message, o: { messageId: 'RESP1' } });
+  assert.equal(saiu[0].messages[0].key.id, 'RESP1');
+  await p.executar({ ...base, formato: 'botoes', opcaoId: 'sim', texto: 'Sim' });
+  assert.deepEqual(geradas[1].message, { buttonsResponseMessage: { selectedButtonId: 'sim', selectedDisplayText: 'Sim', type: 1 } });
+  await p.executar({ ...base, formato: 'modelo', opcaoId: 'horarios', texto: 'Ver horários', indice: 2, expiracao: 604800 });
+  assert.deepEqual(geradas[2].message, { templateButtonReplyMessage: { selectedId: 'horarios', selectedDisplayText: 'Ver horários', selectedIndex: 2 } });
+  assert.equal(geradas[2].o.ephemeralExpiration, 604800);
+  await p.executar({ ...base, formato: 'fluxo', opcaoId: 'trocar', texto: 'Trocar', lista: true });
+  assert.deepEqual(geradas[3].message.interactiveResponseMessage.nativeFlowResponseMessage, { name: 'single_select', paramsJson: '{"id":"trocar"}', version: 3 });
+  // No grupo, a citada leva quem escreveu.
+  await p.executar({ ...base, jid: '120363000000000001@g.us', autor: '5547900000099:3@s.whatsapp.net', formato: 'botoes', opcaoId: 'nao', texto: 'Não' });
+  assert.equal(geradas[4].o.quoted.key.participant, '5547900000099@s.whatsapp.net');
+  for (const ruim of [
+    { formato: 'lista', texto: '' },
+    { formato: 'desconhecido', texto: 'x' },
+    { formato: 'lista', texto: 'x', mensagemId: 'com espaço' },
+    { formato: 'lista', texto: 'x', expiracao: 5 },
+    { formato: 'lista', texto: 'x', jid: '120363000000000001@g.us' },
+    { formato: 'lista', texto: 'x', jid: 'status@broadcast' },
+  ]) await assert.rejects(p.executar({ ...base, ...ruim }), /dados_invalidos/);
+  assert.equal(enviadas.length, 5);
+});
+
 test('status: posta em lotes de 250 com o mesmo id (a mídia sobe uma vez), com o meu número no primeiro; "visto" no status de um contato', async () => {
   const p = new PonteDeAcoes({ token: TOKEN, escutar: false });
   const s = sessao('5547900000001');
