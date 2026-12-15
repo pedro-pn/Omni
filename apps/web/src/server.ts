@@ -4,7 +4,7 @@ import { cabecalhoCsp, comNonce, novoNonce, PERMISSIONS_POLICY, politicaCsp } fr
 import { conferirOrigem } from "./server/csrf.ts";
 import { medirRequisicao } from "./server/desempenho.ts";
 import { capturarErrosDoProcesso, localDaRequisicao, registrarErroDoWeb } from "./server/erros.ts";
-import { falhasPassageiras, MARCA_PASSAGEIRA } from "./server/falhas-passageiras.ts";
+import { falhasPassageiras, MARCA_CAUSA, MARCA_PASSAGEIRA } from "./server/falhas-passageiras.ts";
 import { limitarRequisicao } from "./server/limites.ts";
 import { ehDesistenciaDoCliente } from "@omni/core";
 
@@ -16,7 +16,8 @@ import { ehDesistenciaDoCliente } from "@omni/core";
  *   Permissions-Policy em tudo (apps/web/src/server/csp.ts);
  * - registro de erros (E09): requisição que lança ou termina em 5xx vira erro do sistema. As
  *   server functions já registram com o nome da função no middleware de start.ts. A falha passageira
- *   de outro sistema (a rota marca, server/falhas-passageiras.ts) só vira erro se durar;
+ *   de outro sistema (a rota marca, server/falhas-passageiras.ts) só vira erro se durar; a causa que
+ *   a rota informa (MARCA_CAUSA) vai junto;
  * - tempo por rota (E19): até a resposta começar (o corpo em fluxo não entra), em server/desempenho.ts.
  */
 const handler = createStartHandler(defaultStreamHandler);
@@ -28,6 +29,7 @@ const modoCsp = () => (process.env.CSP_MODO === "aplicar" ? "aplicar" : "relator
 function comCabecalhos(resposta: Response, nonce: string): Response {
   const headers = new Headers(resposta.headers);
   headers.delete(MARCA_PASSAGEIRA);
+  headers.delete(MARCA_CAUSA);
   headers.set("Permissions-Policy", PERMISSIONS_POLICY);
   // Rotas de arquivo que já trazem a própria CSP (sandbox) ficam com a delas.
   if ((headers.get("content-type") ?? "").includes("text/html") && !headers.has("Content-Security-Policy")) {
@@ -72,7 +74,8 @@ export default createServerEntry({
       if (resposta.status >= 500 && !caminho.startsWith("/_serverFn")) {
         const local = localDaRequisicao(request);
         if (!resposta.headers.has(MARCA_PASSAGEIRA) || passageiras.falhou(local)) {
-          const erro = Object.assign(new Error(`Resposta ${resposta.status}`), { name: `HTTP ${resposta.status}`, stack: undefined });
+          const causa = resposta.headers.get(MARCA_CAUSA);
+          const erro = Object.assign(new Error(`Resposta ${resposta.status}${causa ? ` (${causa})` : ""}`), { name: `HTTP ${resposta.status}`, stack: undefined });
           void registrarErroDoWeb(erro, local);
         }
       } else if (passageiras.pendentes() && (resposta.status < 400 || resposta.status === 404)) {
