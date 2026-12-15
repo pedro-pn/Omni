@@ -10,7 +10,6 @@ import {
   alcaNoPonto,
   cantoDoObjeto,
   centroDoRetangulo,
-  comRecente,
   concluirTexto,
   corDoTextoSobre,
   dentroDoRetangulo,
@@ -78,6 +77,7 @@ import {
   type Traco,
   type Vista,
 } from "../../lib/editor-imagem.ts";
+import { FAMILIA_EMOJI, guardarRecente, lerRecentes } from "../../lib/emojis.ts";
 import { orientacaoDoJpeg, tamanhoDoJpeg, transformacaoDoExif, trocaLados } from "../../lib/foto-em-pe.ts";
 import { Carregando } from "../comum/Carregando.tsx";
 import { confirmar } from "../comum/Confirmacao.tsx";
@@ -123,7 +123,6 @@ const RECORTE_MINIMO_NA_TELA = 40;
 const RAIO_DA_ALCA = 11;
 
 const fonteDoTexto = (px: number) => `600 ${px}px Poppins, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif`;
-const FAMILIA_EMOJI = `"Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif`;
 const fonteDoEmoji = (px: number) => `${px}px ${FAMILIA_EMOJI}`;
 
 // ——— Abrir a imagem ———
@@ -559,25 +558,6 @@ const EMOJIS: readonly { nome: string; icone: string; emojis: string }[] = [
   { nome: "Símbolos", icone: "❤️", emojis: "❤️ 🧡 💛 💚 💙 💜 🖤 🤍 💔 ✨ ⭐ 🔥 💥 🎉 ✅ ❌ ⚠️ 🚫 ⛔ ❗ ❓ 💯 🔴 🟠 🟡 🟢 🔵 ➡️ ⬅️ ⬆️ ⬇️ 🔄 📍 📌 🎯" },
   { nome: "Trabalho", icone: "🛠️", emojis: "🛠️ 🔧 🔩 ⚙️ 🧰 🔨 🧪 🧯 🛢️ ⛽ 🚚 🚛 🏗️ 🏭 🚢 📦 📋 📄 📊 📈 📅 ⏰ 💼 💰 📞 📱 💻 📷 🔒 🔑 💡 🔋 🔌" },
 ];
-// A mesma lista do painel de emojis da conversa (Emojis.tsx).
-const CHAVE_RECENTES = "omni:emojis-recentes";
-
-function lerRecentes(): string[] {
-  try {
-    const v = JSON.parse(localStorage.getItem(CHAVE_RECENTES) ?? "[]") as unknown;
-    return Array.isArray(v) ? v.filter((e): e is string => typeof e === "string").slice(0, 24) : [];
-  } catch {
-    return [];
-  }
-}
-
-function guardarRecente(emoji: string) {
-  try {
-    localStorage.setItem(CHAVE_RECENTES, JSON.stringify(comRecente(lerRecentes(), emoji)));
-  } catch {
-    // Sem armazenamento: só não lembra.
-  }
-}
 
 function PainelDeEmojis({ aoEscolher }: { aoEscolher: (emoji: string) => void }) {
   const [recentes] = useState(lerRecentes);
