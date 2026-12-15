@@ -22,7 +22,9 @@ import { useProjetoDaMissao } from "../tarefas/TarefasDaMissao.tsx";
 import { CartaoIA } from "./CartaoIA.tsx";
 import { criarAlertaPorComando } from "../../lib/alertas-fns.ts";
 import { AvisoNaoLidas, SetaParaBaixo, useRolagemDoChat } from "../comum/RolagemDoChat.tsx";
+import { CampoFormatado } from "../comum/CampoFormatado.tsx";
 import { ImagemComPrevia } from "../comum/ImagemComPrevia.tsx";
+import { TextoComLinks } from "../conversas/Links.tsx";
 
 const ESTILO: Record<CanalTipo, { nome: string; aviso: string; bolha: string; icone: typeof Lock }> = {
   interno: {
@@ -92,10 +94,12 @@ function Linha({ m, meuId, bolha, missionId }: { m: Mensagem; meuId: string; bol
   const minha = m.autor?.id === meuId;
   return (
     <li data-msg={m.id} className={`flex ${minha ? "justify-end" : "justify-start"}`}>
-      <div className={`max-w-[80%] rounded-lg bg-superficie px-3 py-2 ${bolha}`}>
+      <div className={`min-w-0 max-w-[80%] rounded-lg bg-superficie px-3 py-2 ${bolha}`}>
         {!minha && <p className="text-xs font-semibold text-floresta-texto">{m.autor?.nome ?? "Assistente do Omni"}</p>}
         {/* Mensagem só com arquivos: o texto é o nome deles; não repete. */}
-        {!(m.arquivos?.length && m.body === m.arquivos.map((a) => a.nome).join(", ")) && <p className="whitespace-pre-wrap break-words">{m.body}</p>}
+        {!(m.arquivos?.length && m.body === m.arquivos.map((a) => a.nome).join(", ")) && (
+          <TextoComLinks texto={m.body} deMim={false} />
+        )}
         {m.arquivos && m.arquivos.length > 0 && <ArquivosDaMensagem arquivos={m.arquivos} />}
         <p className="mt-0.5 text-right text-[11px] text-muted">{horario(m.createdAt)}</p>
       </div>
@@ -569,7 +573,7 @@ export function Canal({
             </ul>
           )}
           {enviarArquivos.isPending && <p className="mb-2 text-sm text-muted" aria-live="polite">Enviando {arquivos.length === 1 ? "o arquivo" : "os arquivos"}…</p>}
-          <div className="flex items-end gap-2">
+          <div className="relative flex items-end gap-2">
             <input ref={seletor} type="file" multiple hidden onChange={(e) => juntarArquivos(Array.from(e.target.files ?? []))} />
             <button
               type="button"
@@ -580,7 +584,8 @@ export function Canal({
             >
               <Paperclip size={18} />
             </button>
-            <textarea
+            <CampoFormatado
+              sublinhado
               value={texto}
               onChange={(e) => setTexto(e.target.value)}
               onPaste={(e: ClipboardEvent<HTMLTextAreaElement>) => {

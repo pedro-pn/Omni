@@ -1,7 +1,7 @@
 import { Keyboard, X } from "lucide-react";
 import { useEffect, useRef } from "react";
 
-import { ATALHOS } from "../../lib/atalhos.ts";
+import { ATALHOS, ATALHOS_DE_FORMATACAO } from "../../lib/atalhos.ts";
 
 /** A lista dos atalhos do teclado (Ctrl+/), como em Configurações → Atalhos do WhatsApp Web. */
 export function DialogoAtalhos({ fechar }: { fechar: () => void }) {
@@ -35,8 +35,8 @@ export function DialogoAtalhos({ fechar }: { fechar: () => void }) {
           </button>
         </div>
         <dl className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 gap-y-2 text-sm">
-          {ATALHOS.map((a) => (
-            <div key={a.acao} className="contents">
+          {[...ATALHOS, ...ATALHOS_DE_FORMATACAO.map((a) => ({ ...a, teclas: mac ? a.teclas.replace("Ctrl", "⌘") : a.teclas }))].map((a) => (
+            <div key={a.rotulo} className="contents">
               <dt>{a.rotulo}</dt>
               <dd className="flex justify-end gap-1">
                 {tecla(a.teclas)

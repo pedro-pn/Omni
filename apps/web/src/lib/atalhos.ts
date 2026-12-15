@@ -39,6 +39,14 @@ export const ATALHOS: Array<{ acao: AcaoDeAtalho; teclas: string; rotulo: string
   { acao: "ajuda", teclas: "Ctrl /", rotulo: "Atalhos do teclado" },
 ];
 
+/** Na caixa de escrever, com ou sem texto selecionado (lib/formatar-texto.ts). No Mac, Command no lugar do Ctrl. */
+export const ATALHOS_DE_FORMATACAO: Array<{ teclas: string; rotulo: string }> = [
+  { teclas: "Ctrl B", rotulo: "Negrito" },
+  { teclas: "Ctrl I", rotulo: "Itálico" },
+  { teclas: "Ctrl Shift X", rotulo: "Riscado" },
+  { teclas: "Ctrl E", rotulo: "Código" },
+];
+
 type Tecla = { key: string; code: string; ctrlKey: boolean; altKey: boolean; shiftKey: boolean; metaKey: boolean; altGraph?: boolean };
 
 const BARRA = new Set(["Slash", "IntlRo", "NumpadDivide"]);

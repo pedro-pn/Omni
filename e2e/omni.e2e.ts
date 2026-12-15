@@ -212,6 +212,19 @@ describe("Omni de ponta a ponta", () => {
     expect(await abas.getByRole("button", { name: /Gerencial/ }).count()).toBe(0);
     await abas.getByRole("button", { name: /Interno/ }).click();
     await page.waitForTimeout(800);
+    // Formatação (15/12/2026): a barra no texto selecionado, e a mensagem com negrito e código colorido.
+    const caixa = page.getByRole("textbox", { name: "Mensagem para o Interno" });
+    const marca = `Filtro ${Date.now()}`;
+    await caixa.click();
+    await page.keyboard.type(marca);
+    await page.keyboard.press("Control+a");
+    await page.getByRole("toolbar", { name: "Formatar o texto" }).getByRole("button", { name: "Negrito" }).click();
+    expect(await caixa.inputValue()).toBe(`*${marca}*`);
+    await caixa.fill(`*${marca}*\n\`\`\`C\nint filtros = 3;\n\`\`\``);
+    await caixa.press("Enter");
+    const enviada = page.getByRole("listitem").filter({ hasText: marca });
+    await enviada.locator("strong").getByText(marca).waitFor();
+    await enviada.locator("pre .hljs-type").getByText("int").waitFor();
     // Contatos do cliente (0120): sem Prisma nem participantes, abre vazia e sem erro.
     await abas.getByRole("button", { name: /Contatos/ }).click();
     await page.getByRole("main").getByText(/Faltou alguém\?/).waitFor();

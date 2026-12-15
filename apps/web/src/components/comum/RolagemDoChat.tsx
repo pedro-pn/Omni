@@ -19,6 +19,8 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 export type ItemDoChat = { id: string; em: string; deMim: boolean; naoLida?: boolean };
 
 const PERTO_DO_FIM = 120;
+/** A pessoa abriu mais conteúdo numa mensagem ("Ler mais"): mede de novo, para não pular ao fim. */
+export const EVENTO_CONTEUDO_ABRIU = "omni:conteudo-abriu";
 const chaveDoVisto = (chave: string) => `omni-visto:${chave}`;
 /** Datas comparadas como instante (formatos ISO diferentes não podem virar "não lida" errada). */
 const instante = (iso: string | null | undefined) => {
@@ -90,6 +92,12 @@ export function useRolagemDoChat(chave: string, itens: ItemDoChat[] | undefined,
       aoLerTudo.current?.();
     }
   }, [abaixoDaTela, chave]);
+
+  useEffect(() => {
+    const c = caixa.current;
+    c?.addEventListener(EVENTO_CONTEUDO_ABRIU, medir);
+    return () => c?.removeEventListener(EVENTO_CONTEUDO_ABRIU, medir);
+  }, [medir]);
 
   // Troca de chat: posiciona de novo.
   useEffect(() => {

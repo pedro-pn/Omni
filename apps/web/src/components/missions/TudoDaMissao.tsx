@@ -1,3 +1,4 @@
+import { semFormatacao } from "@omni/core";
 import { useQuery } from "@tanstack/react-query";
 import { ClipboardList, Lock, Mail, MessageCircle, Shield, Sparkles, Video, type LucideIcon } from "lucide-react";
 import { useEffect, useRef } from "react";
@@ -57,6 +58,7 @@ export function TudoDaMissao({ missionId, abrirAba }: { missionId: string; abrir
 function Item({ it, abrirAba }: { it: ItemTudo; abrirAba: (aba: string) => void }) {
   const f = FONTE[it.fonte];
   const Icone = it.tipo === "ia" ? Sparkles : f.icone;
+  const comMarcas = it.tipo === "texto" && (it.fonte === "whatsapp" || it.fonte === "interno" || it.fonte === "gerencial");
   if (it.tipo === "sistema") {
     return (
       <button type="button" onClick={() => abrirAba(f.aba)} className="mx-auto flex max-w-full items-center gap-1.5 rounded-full bg-superficie px-3 py-1 text-xs text-muted shadow-sm hover:text-ink">
@@ -77,7 +79,7 @@ function Item({ it, abrirAba }: { it: ItemTudo; abrirAba: (aba: string) => void 
         {it.autor && <span className="min-w-0 truncate font-medium">· {it.autor}</span>}
         <span className="ml-auto shrink-0 text-muted">{hora(it.em)}</span>
       </span>
-      {it.texto && <span className="mt-1 line-clamp-4 block whitespace-pre-wrap break-words">{it.texto}</span>}
+      {it.texto && <span className="mt-1 line-clamp-4 block whitespace-pre-wrap break-words">{comMarcas ? semFormatacao(it.texto) : it.texto}</span>}
     </button>
   );
 }

@@ -675,7 +675,7 @@ describe("ações nas mensagens pelo webhook (0087)", () => {
         },
       },
     });
-    // Tabela, código e fórmula em texto; imagem e mapa viram um aviso só.
+    // Tabela e código em markdown, fórmula em texto; imagem e mapa viram um aviso só.
     expect(
       upsert(
         resposta([
@@ -686,7 +686,7 @@ describe("ações nas mensagens pelo webhook (0087)", () => {
           { messageType: 7, mapMetadata: { centerLatitude: 1 } },
         ]),
       )[0],
-    ).toMatchObject({ conteudo: "texto", texto: "*Filtros*\nModelo | Vazão\n*A1* | 10\n\n```const a = 2 ** 3 ** 1;```\n\nv = d / t\n\n[Imagem, mapa ou vídeo: veja no celular]", detalhe: { metaAi: {} } });
+    ).toMatchObject({ conteudo: "texto", texto: "*Filtros*\n| Modelo | Vazão |\n| --- | --- |\n| *A1* | 10 |\n\n```js\nconst a = 2 ** 3 ** 1;\n```\n\nv = d / t\n\n[Imagem, mapa ou vídeo: veja no celular]", detalhe: { metaAi: {} } });
     // Muitas fontes com endereço comprido: o detalhe cabe no limite do banco (4096 bytes, 0097).
     const muitas = Array.from({ length: 40 }, (_, i) => ({ sources: [fonte(`https://exemplo.com/${i}?q=${"á".repeat(300)}`, "exemplo.com", "Título comprido ".repeat(20))] }));
     const [cheia] = upsert(resposta([{ messageText: "Texto" }], muitas));

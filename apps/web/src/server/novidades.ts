@@ -1,3 +1,4 @@
+import { semFormatacao } from "@omni/core";
 import type { Db } from "@omni/db";
 import { sql } from "drizzle-orm";
 
@@ -23,14 +24,14 @@ export async function lerNovidadesDasMissoes(db: Db): Promise<NovidadeDaMissao[]
     const em = r.ultima_de_pessoa ? new Date(r.ultima_de_pessoa).toISOString() : null;
     const atual = porMissao.get(r.mission_id);
     if (!atual) {
-      porMissao.set(r.mission_id, { missionId: r.mission_id, dePessoas: r.de_pessoas, daIa: r.da_ia, ultimaDePessoaEm: em, previa: r.previa });
+      porMissao.set(r.mission_id, { missionId: r.mission_id, dePessoas: r.de_pessoas, daIa: r.da_ia, ultimaDePessoaEm: em, previa: semFormatacao(r.previa) });
       continue;
     }
     atual.dePessoas += r.de_pessoas;
     atual.daIa += r.da_ia;
     if (em && (!atual.ultimaDePessoaEm || em > atual.ultimaDePessoaEm)) {
       atual.ultimaDePessoaEm = em;
-      atual.previa = r.previa;
+      atual.previa = semFormatacao(r.previa);
     }
   }
   return [...porMissao.values()];

@@ -1,12 +1,13 @@
 import { formatarTelefone } from "@omni/core";
 import { useQuery } from "@tanstack/react-query";
-import { Fragment, useRef, useState } from "react";
+import { useRef, useState } from "react";
 
 import { previaDeLink } from "../../lib/conversas-fns.ts";
 import { useJaApareceu } from "../../lib/ja-apareceu.ts";
 import { pedacosDoTexto } from "../../lib/links.ts";
 import type { Mencao } from "../../lib/nomes-whatsapp.ts";
 import { filaComRitmo, Ritmo } from "../../lib/ritmo.ts";
+import { TextoFormatado, TextoLongo, type TrechoComToque } from "../comum/TextoFormatado.tsx";
 
 /**
  * Links nas mensagens do WhatsApp: clicáveis (abrem em outra aba) e, o primeiro, com prévia, como no
@@ -35,6 +36,10 @@ export function pedacosComMencoes(texto: string, mencoes: Mencao[] | undefined):
   return r;
 }
 
+/**
+ * O texto de uma mensagem como no WhatsApp: a formatação (TextoFormatado), com as marcações, os links e
+ * os telefones no lugar deles, e "Ler mais" no texto comprido.
+ */
 export function TextoComLinks({
   texto,
   deMim,
@@ -53,67 +58,55 @@ export function TextoComLinks({
   /** DDD de quem escreveu, para o número escrito sem DDD. */
   dddPadrao?: string | null;
 }) {
+  const cor = deMim ? "text-white" : "text-azul";
+  const comToque: TrechoComToque[] = [];
+  let pos = 0;
+  for (const p of pedacosComMencoes(texto, mencoes)) {
+    if (typeof p !== "string") {
+      const fim = pos + 1 + p.chave.length;
+      comToque.push({ inicio: pos, fim, desenhar: () => <MencaoNoTexto m={p} cor={cor} onMencao={onMencao} /> });
+      pos = fim;
+      continue;
+    }
+    for (const x of pedacosDoTexto(p, { dddPadrao })) {
+      const fim = pos + x.texto.length;
+      if (x.telefone && onTelefone) {
+        comToque.push({ inicio: pos, fim, desenhar: () => <TelefoneNoTexto texto={x.texto} telefone={x.telefone!} deMim={deMim} onAbrir={onTelefone} /> });
+      } else if (x.href) {
+        comToque.push({
+          inicio: pos,
+          fim,
+          desenhar: () => (
+            <a href={x.href} target="_blank" rel="noopener noreferrer nofollow" className={`break-all underline underline-offset-2 ${cor}`}>
+              {x.texto}
+            </a>
+          ),
+        });
+      }
+      pos = fim;
+    }
+  }
   return (
-    <p className="whitespace-pre-wrap break-words">
-      {pedacosComMencoes(texto, mencoes).map((p, j) =>
-        typeof p === "string" ? (
-          <Fragment key={j}>
-            <ComLinks texto={p} deMim={deMim} onTelefone={onTelefone} dddPadrao={dddPadrao} />
-          </Fragment>
-        ) : p.telefone && onMencao ? (
-          <button
-            key={j}
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              onMencao(p);
-            }}
-            title={`Conversar com ${p.nome}`}
-            className={`font-semibold hover:underline ${deMim ? "text-white" : "text-azul"}`}
-          >
-            @{p.nome}
-          </button>
-        ) : (
-          <span key={j} className={`font-semibold ${deMim ? "text-white" : "text-azul"}`}>
-            @{p.nome}
-          </span>
-        ),
-      )}
-    </p>
+    <TextoLongo texto={texto} deMim={deMim}>
+      <TextoFormatado texto={texto} deMim={deMim} comToque={comToque} />
+    </TextoLongo>
   );
 }
 
-function ComLinks({
-  texto,
-  deMim,
-  onTelefone,
-  dddPadrao,
-}: {
-  texto: string;
-  deMim: boolean;
-  onTelefone?: (telefone: string) => Promise<void>;
-  dddPadrao?: string | null;
-}) {
+function MencaoNoTexto({ m, cor, onMencao }: { m: Mencao; cor: string; onMencao?: (m: Mencao) => void }) {
+  if (!m.telefone || !onMencao) return <span className={`font-semibold ${cor}`}>@{m.nome}</span>;
   return (
-    <>
-      {pedacosDoTexto(texto, { dddPadrao }).map((p, i) =>
-        p.telefone && onTelefone ? (
-          <TelefoneNoTexto key={i} texto={p.texto} telefone={p.telefone} deMim={deMim} onAbrir={onTelefone} />
-        ) : p.href ? (
-          <a
-            key={i}
-            href={p.href}
-            target="_blank"
-            rel="noopener noreferrer nofollow"
-            className={`underline underline-offset-2 ${deMim ? "text-white" : "text-azul"} break-all`}
-          >
-            {p.texto}
-          </a>
-        ) : (
-          <Fragment key={i}>{p.texto}</Fragment>
-        ),
-      )}
-    </>
+    <button
+      type="button"
+      onClick={(e) => {
+        e.stopPropagation();
+        onMencao(m);
+      }}
+      title={`Conversar com ${m.nome}`}
+      className={`font-semibold hover:underline ${cor}`}
+    >
+      @{m.nome}
+    </button>
   );
 }
 

@@ -1,4 +1,4 @@
-import { formatarTelefone } from "@omni/core";
+import { formatarTelefone, semFormatacao } from "@omni/core";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, Camera, Send, Share2, Check, ChevronRight, Copy, FileText, Heart, HeartOff, Link2, LoaderCircle, LogOut, MoreVertical, Pencil, Play, Search, Settings2, Star, Store, UserPlus, Users, X } from "lucide-react";
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
@@ -32,6 +32,7 @@ import { FalhaAoBaixar } from "./FalhaAoBaixar.tsx";
 import { baixarMidia, useEstadoDoDownload } from "../../lib/baixar-midia.ts";
 import { linksDoTexto } from "../../lib/links.ts";
 import { Avatar, fotoDoContato } from "./Avatar.tsx";
+import { TextoComLinks } from "./Links.tsx";
 import { EscolherConversas } from "./EscolherConversas.tsx";
 import { compartilharContato, listarConversas } from "../../lib/conversas-fns.ts";
 import { confirmar } from "../comum/Confirmacao.tsx";
@@ -237,7 +238,7 @@ function FavoritasDaConversa({ conversa, voltar }: { conversa: ConversaResumo; v
                   <span className="font-medium">{f.deMim ? "Você" : (f.autor ?? "Contato")}</span>
                   <span>{quandoCurto(f.em)}</span>
                 </span>
-                <span className="line-clamp-3">{f.texto ?? f.arquivo ?? (f.tipo ? `[${f.tipo}]` : "Mensagem do histórico deste aparelho")}</span>
+                <span className="line-clamp-3">{semFormatacao(f.texto) ?? f.arquivo ?? (f.tipo ? `[${f.tipo}]` : "Mensagem do histórico deste aparelho")}</span>
               </button>
             </li>
           ))
@@ -445,7 +446,7 @@ function Descricao({ conversa, dados }: { conversa: ConversaResumo; dados: Dados
           {salvar.isError && <p role="alert" className="text-xs text-vermelho">{erroDe(salvar.error, "Não foi possível mudar a descrição.")}</p>}
         </form>
       ) : g?.descricao ? (
-        <p className="whitespace-pre-wrap">{g.descricao}</p>
+        <TextoComLinks texto={g.descricao} deMim={false} />
       ) : (
         <p className="text-muted">{g ? (podeEditar ? "Adicione uma descrição ao grupo." : "Sem descrição.") : "O WhatsApp não respondeu agora."}</p>
       )}

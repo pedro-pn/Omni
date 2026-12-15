@@ -39,17 +39,22 @@ function parteEmTexto(x: Record<string, unknown>): string | null {
   if (x.tableMetadata) {
     const t = o(x.tableMetadata);
     const linhas = comoLista(t.rows).flatMap((r) => {
-      const celulas = comoLista(o(r).items).map((c) => (typeof c === "string" ? markdownParaWhatsApp(c).trim() : ""));
-      return celulas.some(Boolean) ? [celulas.join(" | ")] : [];
+      const celulas = comoLista(o(r).items).map((c) => (typeof c === "string" ? markdownParaWhatsApp(c).trim().replace(/\s+/g, " ").replaceAll("|", "/") : ""));
+      return celulas.some(Boolean) ? [celulas] : [];
     });
+    // Tabela em markdown, que a tela desenha (@omni/core, formatacao.ts); a primeira linha é o cabeçalho.
+    const colunas = Math.max(0, ...linhas.map((l) => l.length));
+    const tabela = linhas.map((l) => `| ${Array.from({ length: colunas }, (_, i) => l[i] ?? "").join(" | ")} |`);
+    if (colunas > 1) tabela.splice(1, 0, `|${" --- |".repeat(colunas)}`);
     const titulo = s(t.title, 200);
-    return [...(titulo ? [`*${titulo}*`] : []), ...linhas].join("\n") || null;
+    return [...(titulo ? [`*${titulo}*`] : []), ...(colunas > 1 ? tabela : linhas.flat())].join("\n") || null;
   }
   if (x.codeMetadata) {
     const codigo = comoLista(o(x.codeMetadata).codeBlocks)
       .map((b) => (typeof o(b).codeContent === "string" ? (o(b).codeContent as string) : ""))
       .join("");
-    return codigo.trim() ? `\`\`\`${codigo.trimEnd()}\`\`\`` : null;
+    const linguagem = s(o(x.codeMetadata).codeLanguage, 20)?.match(/^[\w+#.-]+$/)?.[0] ?? "";
+    return codigo.trim() ? `\`\`\`${linguagem}\n${codigo.trimEnd()}\n\`\`\`` : null;
   }
   if (x.latexMetadata) {
     const l = o(x.latexMetadata);
