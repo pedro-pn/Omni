@@ -22,7 +22,9 @@ export const VERSOES: Versao[] = [
       "As reações que você usou por último aparecem primeiro na fileira, a mais recente na frente.",
       "O botão de emojis da caixa de escrever também tem agora todos os emojis, a pesquisa e o tom de pele. Enter escolhe o primeiro resultado.",
     ],
-    correcoes: [],
+    correcoes: [
+      "WhatsApp: a resposta da Meta AI que alguém encaminha para a conversa aparece com o texto e as fontes, e não mais como \"Mensagem que o Omni ainda não mostra\".",
+    ],
   },
   {
     numero: "2026.12.14",

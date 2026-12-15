@@ -2,6 +2,8 @@ import { z } from "zod";
 
 import { segundosDoAudio } from "./duracao-audio.ts";
 import { INSTANCIA_VALIDA, telefoneDoJid } from "./evolution.ts";
+import { bytesDe, comoLista, linkDaWeb, o, s } from "./leitura.ts";
+import { respostaDaMetaAi, type FonteDaMetaAi } from "./meta-ai.ts";
 import { cortarTexto } from "./texto.ts";
 
 /**
@@ -28,6 +30,8 @@ export type DetalheDaMensagemWhatsApp = {
   segundos?: number;
   /** Mensagem de empresa com botões ou lista (robô de atendimento): o que mostrar e tocar para responder. */
   empresa?: MensagemDeEmpresa;
+  /** Resposta da Meta AI (encaminhada ou na conversa): as fontes que ela citou. O texto vai no corpo. */
+  metaAi?: { fontes?: FonteDaMetaAi[] };
 };
 
 /**
@@ -131,11 +135,7 @@ const mensagemSchema = z
   })
   .loose();
 
-// Cortado sem partir emoji (o meio emoji quebrava o jsonb no Postgres; texto.ts).
-const s = (v: unknown, max = 4096) => (typeof v === "string" && v.trim() ? cortarTexto(v, max) : null);
-const o = (v: unknown) => (v && typeof v === "object" ? (v as Record<string, unknown>) : {});
-
-/** Tira os invólucros (temporária, visualização única, documento com legenda, edição). */
+/** Tira os invólucros (temporária, visualização única, documento com legenda, resposta da Meta AI encaminhada). */
 function desembrulhar(m: Record<string, unknown>): Record<string, unknown> {
   for (let i = 0; i < 4; i += 1) {
     const dentro =
@@ -144,6 +144,8 @@ function desembrulhar(m: Record<string, unknown>): Record<string, unknown> {
       o(m.viewOnceMessageV2).message ??
       o(m.viewOnceMessageV2Extension).message ??
       o(m.documentWithCaptionMessage).message ??
+      // Resposta da Meta AI que alguém encaminhou.
+      o(m.botForwardedMessage).message ??
       // Foto/vídeo de um álbum: chega embrulhada na mensagem "filha" do álbum.
       o(m.associatedChildMessage).message;
     if (!dentro || typeof dentro !== "object") break;
@@ -154,7 +156,6 @@ function desembrulhar(m: Record<string, unknown>): Record<string, unknown> {
 
 const MAX_BOTOES = 10;
 const MAX_LINHAS = 50;
-const comoLista = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
 
 /** Os parâmetros em JSON de um botão do fluxo nativo ({} quando não abre). */
 function jsonDe(v: unknown): Record<string, unknown> {
@@ -163,17 +164,6 @@ function jsonDe(v: unknown): Record<string, unknown> {
     return o(JSON.parse(v));
   } catch {
     return {};
-  }
-}
-
-/** Só endereço da web (http ou https) vira link; o resto fica para o celular. */
-function linkDaWeb(v: unknown): string | null {
-  if (typeof v !== "string" || !v.trim() || v.length > 2000) return null;
-  try {
-    const u = new URL(v.trim());
-    return u.protocol === "https:" || u.protocol === "http:" ? v.trim() : null;
-  } catch {
-    return null;
   }
 }
 
@@ -350,6 +340,8 @@ export function conteudoDaMensagem(bruta: Record<string, unknown>): { conteudo: 
   // A opção que alguém tocou (no celular ou pelo Omni): o texto dela, citando a mensagem da empresa.
   const resposta = respostaDeEmpresa(m);
   if (resposta !== undefined) return resposta ? { conteudo: "texto", texto: resposta, arquivo: null } : { conteudo: "outro", texto: null, arquivo: null };
+  const metaAi = respostaDaMetaAi(m);
+  if (metaAi) return { conteudo: "texto", texto: metaAi.texto, arquivo: null };
   // Nada que se mostre: reação, protocolo, troca de chaves do grupo, edição criptografada dos
   // aparelhos novos (secretEncryptedMessage), aviso de histórico, cabeçalho do álbum (as fotos
   // chegam à parte). Se virassem mensagem, a conversa subia na lista com "[mensagem]".
@@ -378,15 +370,9 @@ function nomeDoVcard(vcard: string | null): string | null {
   return fn ? s(fn.slice(fn.indexOf(":") + 1).trim(), 120) : null;
 }
 
-/** O segredo da mensagem (32 bytes) como a Evolution manda: base64, Buffer em JSON ou bytes soltos. */
+/** O segredo da mensagem (32 bytes), em base64. */
 function segredoDaMensagem(v: unknown): string | null {
-  let b: Buffer | null = null;
-  if (typeof v === "string") b = Buffer.from(v, "base64");
-  else if (v && typeof v === "object") {
-    const x = v as { type?: string; data?: unknown };
-    const bytes = x.type === "Buffer" && Array.isArray(x.data) ? x.data : Object.values(v);
-    if (bytes.every((n) => Number.isInteger(n) && (n as number) >= 0 && (n as number) < 256)) b = Buffer.from(bytes as number[]);
-  }
+  const b = bytesDe(v);
   return b && b.length === 32 ? b.toString("base64") : null;
 }
 
@@ -425,6 +411,8 @@ export function detalheDaMensagem(bruta: Record<string, unknown>): DetalheDaMens
   // Mensagem de empresa: título, rodapé, botões e lista (o texto vai no corpo da mensagem).
   const empresa = mensagemDeEmpresa(m)?.empresa;
   if (empresa && Object.keys(empresa).length > 1) d.empresa = empresa;
+  const metaAi = respostaDaMetaAi(m);
+  if (metaAi) d.metaAi = metaAi.fontes.length ? { fontes: metaAi.fontes } : {};
   const enquete = o(m.pollCreationMessage ?? m.pollCreationMessageV2 ?? m.pollCreationMessageV3);
   if (Array.isArray(enquete.options)) {
     const opcoes = enquete.options.flatMap((x) => (s(o(x).optionName, 100) ? [s(o(x).optionName, 100)!] : [])).slice(0, 12);

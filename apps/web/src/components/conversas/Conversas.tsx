@@ -74,6 +74,7 @@ import { anexosEsperando, avisarAtalho, irDepoisDeAbrir, irParaFeito, irParaPend
 import { LinhaQueRecebeArquivos, soltarSoNasLinhas } from "./SoltarNaLista.tsx";
 import { AudioComVelocidade, CartaoDeContato, Enquete, Gif, Localizacao, VisualizacaoUnica } from "./MidiaEspecial.tsx";
 import { OpcoesDeEmpresa, RodapeDeEmpresa, TituloDeEmpresa } from "./OpcoesDeEmpresa.tsx";
+import { AvisoDaMetaAi, FontesDaMetaAi } from "./RespostaDaMetaAi.tsx";
 import { AvisoDeBloqueio, DialogoSilenciar, silenciadaAgora } from "./ControleDaConversa.tsx";
 import { DialogoEtiquetas, EtiquetasNaLinha, useContaComercial } from "./Comercial.tsx";
 import { AnelDeStatus, useStatusDaConversa } from "./Status.tsx";
@@ -1219,6 +1220,7 @@ function Balao({
     ["imagem", "figurinha", "audio", "video", "documento"].includes(m.tipo) &&
     !m.ensaio;
   const empresa = m.detalhe?.empresa;
+  const metaAi = m.detalhe?.metaAi;
   // Localização e cartão de contato com o que vieram (0097): o cartão no lugar do rótulo e do texto.
   const cartao =
     m.tipo === "localizacao" && m.detalhe?.localizacao ? (
@@ -1263,6 +1265,7 @@ function Balao({
             <Forward size={12} aria-hidden /> Encaminhada
           </p>
         )}
+        {!m.apagada && metaAi && <AvisoDaMetaAi deMim={m.deMim && !m.ensaio} />}
         {!m.apagada && <CitacaoNoBalao m={m} />}
         {m.apagada && (
           <p className={`flex items-center gap-1.5 italic ${m.deMim ? "text-white/80" : "text-muted"}`}>
@@ -1295,6 +1298,7 @@ function Balao({
           />
         )}
         {!m.apagada && empresa && <RodapeDeEmpresa e={empresa} deMim={m.deMim && !m.ensaio} />}
+        {!m.apagada && metaAi?.fontes && <FontesDaMetaAi fontes={metaAi.fontes} deMim={m.deMim && !m.ensaio} />}
         <p
           className={`mt-0.5 flex items-center justify-end gap-1 text-[11px] ${m.deMim && !m.ensaio ? "text-white/70" : "text-muted"}`}
         >
