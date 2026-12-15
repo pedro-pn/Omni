@@ -11,6 +11,7 @@ import { Info, CheckCheck, Sticker, SquarePen,
   Pencil,
   Pin,
   PinOff,
+  Plus,
   Reply,
   SmilePlus,
   Star,
@@ -30,6 +31,7 @@ import { baixarMidia } from "../../lib/baixar-midia.ts";
 import { guardarFigurinha } from "../../lib/figurinhas-fns.ts";
 import { abrirConversaNova } from "../../lib/whatsapp-aparelho-fns.ts";
 import { podeEditarMensagem } from "../../lib/edicao-mensagem.ts";
+import { carregarEmojis, FAMILIA_EMOJI, guardarReacao, lerReacoes } from "../../lib/emojis.ts";
 import {
   apagarMensagem,
   dadosDaMensagem,
@@ -39,6 +41,7 @@ import {
   reagirMensagem,
   salvarContatoWhatsApp,
 } from "../../lib/whatsapp-acoes-fns.ts";
+import { PainelDeEmojis } from "./Emojis.tsx";
 import { EscolherConversas } from "./EscolherConversas.tsx";
 import { confirmar } from "../comum/Confirmacao.tsx";
 
@@ -47,9 +50,10 @@ import { confirmar } from "../comum/Confirmacao.tsx";
  * o mouse ou botão direito), reagir, responder citando, encaminhar, copiar, fixar, favoritar,
  * selecionar várias, baixar, conversar em particular (grupo), editar e apagar. O botão do meio do mouse
  * (a rodinha) sobre a mensagem responde a ela (09/12/2026); editar é na própria caixa de escrever.
+ * Reagir abre a fileira com as últimas reações usadas na frente e o +, que abre o painel com todos os
+ * emojis e a pesquisa, o mesmo da caixa de escrever (15/12/2026).
  */
 
-export const REACOES = ["👍", "❤️", "😂", "😮", "😢", "🙏"];
 const erroDe = (e: unknown) => (e instanceof Error && e.message ? e.message : "Não foi possível concluir. Tente de novo.");
 const chaveDetalhes = (chatId: string) => ["whatsapp", "detalhes", chatId];
 
@@ -150,7 +154,7 @@ export function MenuDaMensagem({ m, children }: { m: MensagemWhatsApp; children:
   const a = useAcoes();
   const qc = useQueryClient();
   const [pos, setPos] = useState<{ x: number; y: number } | null>(null);
-  const [emojis, setEmojis] = useState(false);
+  const [emojis, setEmojis] = useState<"fileira" | "todos" | null>(null);
   const [contato, setContato] = useState(false);
   const [dadosAbertos, setDadosAbertos] = useState(false);
   const reagir = useReagir();
@@ -162,17 +166,19 @@ export function MenuDaMensagem({ m, children }: { m: MensagemWhatsApp; children:
   });
   useEffect(() => {
     if (!pos) return;
-    const fechar = () => (setPos(null), setEmojis(false));
+    const fechar = () => (setPos(null), setEmojis(null));
     const tecla = (e: KeyboardEvent) => e.key === "Escape" && fechar();
     window.addEventListener("click", fechar);
-    window.addEventListener("scroll", fechar, true);
+    // O painel com todos os emojis rola por dentro, e mensagem nova chegando (a conversa rola sozinha)
+    // não o fecha no meio da pesquisa.
+    if (emojis !== "todos") window.addEventListener("scroll", fechar, true);
     window.addEventListener("keydown", tecla);
     return () => {
       window.removeEventListener("click", fechar);
       window.removeEventListener("scroll", fechar, true);
       window.removeEventListener("keydown", tecla);
     };
-  }, [pos]);
+  }, [pos, emojis]);
   if (!a || !m.waId || m.pendente || m.ensaio || m.chamada) return <>{children}</>;
   const c = a.conversa;
   const waId = m.waId;
@@ -186,17 +192,27 @@ export function MenuDaMensagem({ m, children }: { m: MensagemWhatsApp; children:
   const respondePeloMeio = (e: EventoDeMouse) => e.button === 1 && responde && !m.apagada && !(e.target as HTMLElement).closest("a[href]");
   const telefoneDoAutor = m.autorId?.match(/^(\d{8,15})@s\.whatsapp\.net$/)?.[1] ?? null;
   const abrir = (x: number, y: number) => setPos({ x: Math.min(x, window.innerWidth - 250), y: Math.min(y, window.innerHeight - 420) });
+  const mostrarFileira = () => {
+    setEmojis("fileira");
+    void carregarEmojis().catch(() => undefined); // o + abre o painel já com a lista (a falha aparece lá)
+  };
+  const reagirCom = (emoji: string) => {
+    setPos(null);
+    setEmojis(null);
+    guardarReacao(emoji);
+    reagir.mutate({ m, emoji, conversa: c }, { onError: (err) => a.aviso(erroDe(err)) });
+  };
   // A fileira de reações (só ela, ~48 px) abre ao lado do botão, na altura da mensagem: à direita
   // da recebida, à esquerda da minha. O ajuste à tela usa a altura dela, não a do menu inteiro.
   const abrirReacoes = (r: DOMRect) => {
-    const largura = 248;
+    const largura = 288;
     const x = m.deMim ? r.left - 8 - largura : r.right + 8;
     setPos({ x: Math.max(8, Math.min(x, window.innerWidth - largura - 8)), y: Math.max(8, Math.min(r.top + r.height / 2 - 24, window.innerHeight - 56)) });
-    setEmojis(true);
+    mostrarFileira();
   };
   const itens: Array<{ rotulo: string; icone: typeof Reply; fazer: () => void; perigo?: boolean; dica?: string } | null> = [
     responde && !m.apagada ? { rotulo: "Responder", icone: Reply, fazer: () => a.responder(m), dica: "Botão do meio" } : null,
-    responde && !m.apagada ? { rotulo: "Reagir", icone: SmilePlus, fazer: () => setEmojis(true) } : null,
+    responde && !m.apagada ? { rotulo: "Reagir", icone: SmilePlus, fazer: mostrarFileira } : null,
     !m.apagada ? { rotulo: "Encaminhar", icone: Forward, fazer: () => a.encaminhar([m]) } : null,
     m.texto && !m.apagada ? { rotulo: "Copiar", icone: Copy, fazer: () => void navigator.clipboard.writeText(m.texto!).then(() => a.aviso("Copiada.")) } : null,
     // Baixa sem sair do Omni; a falha aparece no balão vermelho embaixo da mensagem.
@@ -323,24 +339,34 @@ export function MenuDaMensagem({ m, children }: { m: MensagemWhatsApp; children:
       )}
       {pos &&
         createPortal(
-          <div role="menu" onClick={(e) => e.stopPropagation()} className="fixed z-50 w-60 rounded-md border border-linha bg-superficie py-1 text-sm shadow-xl" style={{ left: pos.x, top: pos.y }}>
-            {emojis ? (
-              <div className="flex justify-between px-2 py-1.5 text-xl">
-                {REACOES.map((e) => (
-                  <button
-                    key={e}
-                    type="button"
-                    aria-label={`Reagir com ${e}`}
-                    onClick={() => {
-                      setPos(null);
-                      setEmojis(false);
-                      reagir.mutate({ m, emoji: e, conversa: c }, { onError: (err) => a.aviso(erroDe(err)) });
-                    }}
-                    className="rounded-md px-1 hover:bg-superficie-2"
-                  >
+          <div
+            role="menu"
+            onClick={(e) => e.stopPropagation()}
+            // No painel, o botão direito e o do meio são os do navegador, não os da mensagem (os eventos
+            // do portal sobem pela árvore do React).
+            onContextMenu={(e) => emojis && e.stopPropagation()}
+            onAuxClick={(e) => emojis && e.stopPropagation()}
+            onMouseDown={(e) => emojis && e.stopPropagation()}
+            className={`fixed z-50 rounded-md border border-linha bg-superficie text-sm shadow-xl ${emojis ? "" : "w-60 py-1"}`}
+            style={
+              // A fileira e o painel são mais largos que o menu: cabem na tela pela largura de cada um.
+              emojis === "todos"
+                ? { left: `max(8px, min(${pos.x}px, 100vw - 22rem - 10px))`, top: `max(8px, min(${pos.y}px, 100dvh - 23rem))` }
+                : { left: emojis ? `max(8px, min(${pos.x}px, 100vw - 18rem - 10px))` : pos.x, top: pos.y }
+            }
+          >
+            {emojis === "todos" ? (
+              <PainelDeEmojis aoEscolher={reagirCom} />
+            ) : emojis === "fileira" ? (
+              <div style={{ fontFamily: FAMILIA_EMOJI }} className="flex w-72 items-center justify-between px-2 py-1.5">
+                {lerReacoes().map((e) => (
+                  <button key={e} type="button" aria-label={`Reagir com ${e}`} onClick={() => reagirCom(e)} className="flex size-9 items-center justify-center rounded-md text-2xl leading-none hover:bg-superficie-2">
                     {e}
                   </button>
                 ))}
+                <button type="button" aria-label="Todos os emojis" title="Todos os emojis" onClick={() => setEmojis("todos")} className="flex size-8 items-center justify-center rounded-full bg-superficie-2 text-muted hover:text-ink">
+                  <Plus size={18} aria-hidden />
+                </button>
               </div>
             ) : (
               itens.filter((i): i is NonNullable<typeof i> => i !== null).map((i) => (

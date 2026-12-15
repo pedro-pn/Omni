@@ -444,6 +444,3 @@ export function temTransparencia(rgba: ArrayLike<number>): boolean {
   for (let i = 3; i < rgba.length; i += 4) if (rgba[i]! < 255) return true;
   return false;
 }
-
-/** Emojis usados por último (o mesmo formato do painel de emojis da conversa). */
-export const comRecente = (lista: readonly string[], emoji: string, limite = 24) => [emoji, ...lista.filter((e) => e !== emoji)].slice(0, limite);

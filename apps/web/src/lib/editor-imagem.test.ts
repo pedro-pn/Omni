@@ -6,7 +6,6 @@ import {
   anguloNaTela,
   aplicar,
   cantoDoObjeto,
-  comRecente,
   concluirTexto,
   corDoTextoSobre,
   deOrientado,
@@ -383,10 +382,6 @@ describe("arquivo final", () => {
     expect(temTransparencia([0, 0, 0, 255, 9, 9, 9, 255])).toBe(false);
     expect(temTransparencia([0, 0, 0, 255, 9, 9, 9, 254])).toBe(true);
     expect(temTransparencia(new Uint8ClampedArray(0))).toBe(false);
-  });
-  it("emojis recentes: o último na frente, sem repetir, até o limite", () => {
-    expect(comRecente(["😀", "👍", "🔥"], "👍")).toEqual(["👍", "😀", "🔥"]);
-    expect(comRecente(["a", "b", "c"], "d", 3)).toEqual(["d", "a", "b"]);
   });
   it("aplicar com a identidade não muda o ponto", () => {
     perto(aplicar([1, 0, 0, 1, 0, 0], { x: 3, y: 4 }), { x: 3, y: 4 });

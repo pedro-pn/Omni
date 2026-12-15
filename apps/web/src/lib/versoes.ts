@@ -16,6 +16,15 @@ export type Versao = {
 
 export const VERSOES: Versao[] = [
   {
+    numero: "2026.12.15",
+    novidades: [
+      "Reagir com qualquer emoji: o + na fileira de reações abre todos os emojis, com pesquisa em português (\"coração\", \"parabéns\", \"caminhão\").",
+      "As reações que você usou por último aparecem primeiro na fileira, a mais recente na frente.",
+      "O botão de emojis da caixa de escrever também tem agora todos os emojis, a pesquisa e o tom de pele. Enter escolhe o primeiro resultado.",
+    ],
+    correcoes: [],
+  },
+  {
     numero: "2026.12.14",
     novidades: [
       "Encaminhar e-mail: ao abrir um e-mail, o botão Encaminhar manda o e-mail com os anexos dele para quem você escolher, com a sua mensagem em cima.",
