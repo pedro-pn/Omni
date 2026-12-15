@@ -1,3 +1,4 @@
+import { semFormatacao } from "@omni/core";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronLeft, ChevronRight, Image as ImagemIcone, Plus, Trash2, Type, X } from "lucide-react";
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -9,6 +10,7 @@ import { apagarMeuStatus, marcarStatusVisto, statusDoWhatsApp, type StatusDeAlgu
 import { Carregando } from "../comum/Carregando.tsx";
 import { avisar, confirmar } from "../comum/Confirmacao.tsx";
 import { fotoEmPe } from "../../lib/foto-em-pe.ts";
+import { TextoFormatado } from "../comum/TextoFormatado.tsx";
 import { Avatar } from "./Avatar.tsx";
 
 /**
@@ -265,12 +267,14 @@ function VisualizadorDeStatus({ g, real, fechar }: { g: StatusDeAlguem; real: bo
       <div className="relative flex min-h-0 flex-1 items-center justify-center">
         {s.tipo === "texto" ? (
           <div className="flex h-full w-full max-w-xl items-center justify-center p-8 text-center text-2xl font-medium sm:text-3xl" style={{ background: s.fundo ?? "#30503a" }}>
-            <p className="whitespace-pre-wrap break-words">{s.texto}</p>
+            <div className="max-h-full w-full overflow-y-auto">
+              <TextoFormatado texto={s.texto ?? ""} deMim />
+            </div>
           </div>
         ) : semMidia === s.id ? (
           <p className="px-8 text-center text-white/70">{g.meu ? "Este status abre só no celular." : "Este status não está mais disponível."}</p>
         ) : s.tipo === "imagem" ? (
-          <img key={s.id} src={src} alt={s.texto ?? "Status"} onError={() => setSemMidia(s.id)} className="max-h-full max-w-full object-contain" />
+          <img key={s.id} src={src} alt={semFormatacao(s.texto) ?? "Status"} onError={() => setSemMidia(s.id)} className="max-h-full max-w-full object-contain" />
         ) : s.tipo === "video" ? (
           <video
             key={s.id}
@@ -295,7 +299,7 @@ function VisualizadorDeStatus({ g, real, fechar }: { g: StatusDeAlguem; real: bo
           <ChevronRight size={32} />
         </button>
       </div>
-      {s.texto && s.tipo !== "texto" && <p className="px-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-3 text-center">{s.texto}</p>}
+      {s.texto && s.tipo !== "texto" && <p className="px-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-3 text-center">{semFormatacao(s.texto)}</p>}
     </div>,
     document.body,
   );

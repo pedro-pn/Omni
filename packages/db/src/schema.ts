@@ -43,6 +43,8 @@ export type DetalheDaMensagem = {
     botoes?: Array<{ texto: string; acao: "responder" | "link" | "ligar" | "copiar" | "celular"; valor?: string; indice?: number }>;
     lista?: { botao: string; secoes: Array<{ titulo?: string; linhas: Array<{ id?: string; texto: string; descricao?: string }> }> };
   };
+  /** Resposta da Meta AI (15/12/2026): as fontes que ela citou; o texto vai no corpo. */
+  metaAi?: { fontes?: Array<{ titulo: string; site?: string; url: string }> };
 };
 
 /**

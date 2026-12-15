@@ -132,8 +132,8 @@ export async function completarContexto(db: Db, numberId: string, mensagens: Men
 
 /**
  * Mensagens gravadas como "outro" (que o Omni ainda não mostrava) que o leitor agora lê como texto —
- * mensagem de empresa com botões ou lista e a opção tocada (14/12/2026): passam a texto, com o
- * detalhe (as opções). Só "outro" → "texto"; o resto não muda. Devolve quantas mudaram.
+ * mensagem de empresa com botões ou lista e a opção tocada (14/12/2026), resposta da Meta AI
+ * (15/12/2026): passam a texto, com o detalhe (as opções, as fontes). Só "outro" → "texto"; o resto não muda. Devolve quantas mudaram.
  */
 export async function completarConteudo(db: Db, numberId: string, mensagens: Mensagem[]): Promise<number> {
   const lidas = mensagens
@@ -158,7 +158,7 @@ export type ResultadoContexto = { numeros: number; completadas: number; erros: n
 /**
  * Uma vez por número (0105): relê na Evolution os últimos `dias` e completa a citação e as marcações
  * das mensagens já gravadas (antes da correção do leitor, elas ficavam sem) e o conteúdo das que eram
- * "outro" e o leitor agora mostra (0121: a marca foi zerada para mais uma passada). Marca o número no
+ * "outro" e o leitor agora mostra (0121 e 0122: a marca foi zerada para mais uma passada). Marca o número no
  * fim; falhou, tenta na próxima rodada.
  */
 export async function completarContextoAntigo(db: Db, fonte: FonteHistorico, opcoes: { dias?: number; now?: () => Date } = {}): Promise<ResultadoContexto> {

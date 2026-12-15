@@ -639,6 +639,68 @@ describe("ações nas mensagens pelo webhook (0087)", () => {
     expect(upsert({ listResponseMessage: {} })[0]).toMatchObject({ conteudo: "outro" });
   });
 
+  it("resposta da Meta AI encaminhada: o texto no formato do WhatsApp e as fontes citadas", () => {
+    const fonte = (url: string, site = "exemplo.com", titulo = "Ficha do navio") => ({ source_type: "THIRD_PARTY", source_display_name: site, source_subtitle: titulo, source_url: url });
+    const unificada = (metadatas: unknown[]) => ({
+      data: Buffer.from(JSON.stringify({ response_id: "r1", sections: [{ view_model: { primitive: { text: "…", inline_entities: metadatas.map((metadata, i) => ({ key: `IE_${i}`, metadata })) } } }] })).toString("base64"),
+    });
+    const resposta = (submessages: unknown[], metadatas: unknown[] = []) => ({
+      messageContextInfo: { botMetadata: {}, messageSecret: "x" },
+      botForwardedMessage: { message: { richResponseMessage: { contextInfo: { isForwarded: true, forwardOrigin: 4, mentionedJid: [] }, messageType: 1, submessages, unifiedResponse: unificada(metadatas) } } },
+    });
+    const [e] = upsert(
+      resposta(
+        [{ messageType: 2, messageText: "## Resumo\nEssa é a **Balsa Azul**, de *apoio*.\n\n* **Ano:** 2014\n- Preço: ~~10~~ 12\n\nVeja [a ficha](https://exemplo.com/a)." }],
+        [
+          { reference_url: "https://exemplo.com/a", reference_title: "exemplo.com +1", sources: [fonte("https://exemplo.com/a"), fonte("https://outro.com/b.pdf", "outro.com", "Catálogo")] },
+          { reference_url: "https://exemplo.com/a", sources: [fonte("https://exemplo.com/a")] },
+          { reference_url: "https://so-a-referencia.com/", reference_title: "Só a referência", reference_display_name: "so-a-referencia.com" },
+          { sources: [fonte("javascript:alert(1)")] },
+        ],
+      ),
+      { remoteJid: "120363000000000001@g.us", participant: "5547900000011@s.whatsapp.net" },
+    );
+    expect(e).toMatchObject({
+      tipo: "mensagem",
+      conteudo: "texto",
+      encaminhada: true,
+      texto: "*Resumo*\nEssa é a *Balsa Azul*, de _apoio_.\n\n- *Ano:* 2014\n- Preço: ~10~ 12\n\nVeja a ficha (https://exemplo.com/a).",
+      detalhe: {
+        metaAi: {
+          fontes: [
+            { titulo: "Ficha do navio", site: "exemplo.com", url: "https://exemplo.com/a" },
+            { titulo: "Catálogo", site: "outro.com", url: "https://outro.com/b.pdf" },
+            { titulo: "Só a referência", site: "so-a-referencia.com", url: "https://so-a-referencia.com/" },
+          ],
+        },
+      },
+    });
+    // Tabela e código em markdown, fórmula em texto; imagem e mapa viram um aviso só.
+    expect(
+      upsert(
+        resposta([
+          { messageType: 4, tableMetadata: { title: "Filtros", rows: [{ items: ["Modelo", "Vazão"], isHeading: true }, { items: ["**A1**", "10"] }] } },
+          { messageType: 5, codeMetadata: { codeLanguage: "js", codeBlocks: [{ codeContent: "const a = " }, { codeContent: "2 ** 3 ** 1;\n" }] } },
+          { messageType: 8, latexMetadata: { text: "v = d / t" } },
+          { messageType: 1, gridImageMetadata: { imageUrls: [] } },
+          { messageType: 7, mapMetadata: { centerLatitude: 1 } },
+        ]),
+      )[0],
+    ).toMatchObject({ conteudo: "texto", texto: "*Filtros*\n| Modelo | Vazão |\n| --- | --- |\n| *A1* | 10 |\n\n```js\nconst a = 2 ** 3 ** 1;\n```\n\nv = d / t\n\n[Imagem, mapa ou vídeo: veja no celular]", detalhe: { metaAi: {} } });
+    // Muitas fontes com endereço comprido: o detalhe cabe no limite do banco (4096 bytes, 0097).
+    const muitas = Array.from({ length: 40 }, (_, i) => ({ sources: [fonte(`https://exemplo.com/${i}?q=${"á".repeat(300)}`, "exemplo.com", "Título comprido ".repeat(20))] }));
+    const [cheia] = upsert(resposta([{ messageText: "Texto" }], muitas));
+    const detalhe = cheia?.tipo === "mensagem" ? cheia.detalhe : null;
+    expect(detalhe?.metaAi?.fontes?.length).toBeGreaterThan(0);
+    expect(Buffer.byteLength(JSON.stringify(detalhe, null, 1))).toBeLessThanOrEqual(4096);
+    // Escrita aos poucos na própria conversa: cada pedaço chega como edição.
+    expect(upsert({ protocolMessage: { key: { id: "IA1" }, type: 14, editedMessage: { richResponseMessage: { submessages: [{ messageText: "Pronto, **achei**" }] } } } })[0]).toMatchObject({ tipo: "edicao", id: "IA1", texto: "Pronto, *achei*" });
+    // Citada numa resposta: o texto dela. Fontes que não abrem não atrapalham o texto.
+    expect(upsert({ extendedTextMessage: { text: "Boa", contextInfo: { stanzaId: "IA2", quotedMessage: { botForwardedMessage: { message: { richResponseMessage: { submessages: [{ messageText: "É a Balsa Azul" }], unifiedResponse: { data: "não é json" } } } } } } } })[0]).toMatchObject({ texto: "Boa", citada: { id: "IA2", texto: "É a Balsa Azul" } });
+    // Sem nada que se mostre, segue não mostrada.
+    expect(upsert(resposta([]))[0]).toMatchObject({ conteudo: "outro", texto: null });
+  });
+
   it("marcações no grupo: os JIDs de mentionedJid, sem repetir e só de pessoa", () => {
     const [e] = upsert(
       { extendedTextMessage: { text: "@222222222222222 e @5547900000012, olhem", contextInfo: { mentionedJid: ["222222222222222@lid", "5547900000012@s.whatsapp.net", "222222222222222@lid", "120363000000000001@g.us", 7] } } },

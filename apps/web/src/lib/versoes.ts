@@ -21,8 +21,16 @@ export const VERSOES: Versao[] = [
       "Reagir com qualquer emoji: o + na fileira de reações abre todos os emojis, com pesquisa em português (\"coração\", \"parabéns\", \"caminhão\").",
       "As reações que você usou por último aparecem primeiro na fileira, a mais recente na frente.",
       "O botão de emojis da caixa de escrever também tem agora todos os emojis, a pesquisa e o tom de pele. Enter escolhe o primeiro resultado.",
+      "As mensagens aparecem formatadas, como no WhatsApp: *negrito*, _itálico_, ~riscado~, `código`, listas e citações. Vale também no Interno e no Gerencial.",
+      "O Omni também mostra títulos, tabelas, listas de tarefas, links com nome e sublinhado (__assim__) escritos em markdown.",
+      "Código de programação entre ``` aparece num bloco com as cores da linguagem (```C, ```python, ```sql…) e o botão Copiar.",
+      "Selecione um trecho do que está escrevendo para abrir a barra de formatação, ou use Ctrl+B (negrito), Ctrl+I (itálico), Ctrl+Shift+X (riscado) e Ctrl+E (código).",
+      "Mensagem comprida aparece cortada, com \"Ler mais\".",
+      "No Interno e no Gerencial, os links escritos na mensagem agora abrem com um toque.",
     ],
-    correcoes: [],
+    correcoes: [
+      "WhatsApp: a resposta da Meta AI que alguém encaminha para a conversa aparece com o texto e as fontes, e não mais como \"Mensagem que o Omni ainda não mostra\".",
+    ],
   },
   {
     numero: "2026.12.14",

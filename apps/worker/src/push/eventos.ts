@@ -1,3 +1,4 @@
+import { semFormatacao } from "@omni/core";
 import { schema, type Db } from "@omni/db";
 import { and, desc, eq, sql } from "drizzle-orm";
 import pg from "pg";
@@ -37,7 +38,7 @@ export async function aoMensagemDeCanal(db: Db, enviar: Enviador, aviso: { missi
   const quem = m.autor ? m.autor.split(" ")[0] : "Assistente";
   return enviarPush(db, enviar, pessoas, "canal", {
     titulo: `Missão ${m.code} · ${CANAL[aviso.channel]}`,
-    corpo: `${quem}: ${m.body.replace(/\s+/g, " ")}`,
+    corpo: `${quem}: ${semFormatacao(m.body).replace(/\s+/g, " ")}`,
     url: `/?missao=${aviso.missionId}&aba=${aviso.channel}`,
     tag: `missao-${aviso.missionId}-${aviso.channel}`,
   });
@@ -69,7 +70,7 @@ export async function aoWhatsApp(db: Db, enviar: Enviador, aviso: { chatId: stri
   // "@<id>" das marcações vira o nome (o @lid sozinho não diz nada a quem lê).
   const numero = m.m.body && m.m.mentions?.length ? await numeroDaConversa(db, aviso.chatId) : null;
   const texto = m.m.body && numero ? await trocarMencoes(db, numero, aviso.chatId, m.m.body, m.m.mentions) : m.m.body;
-  const previa = texto ?? (m.m.kind === "documento" && m.m.fileName ? `[arquivo] ${m.m.fileName}` : `[${m.m.kind}]`);
+  const previa = semFormatacao(texto) ?? (m.m.kind === "documento" && m.m.fileName ? `[arquivo] ${m.m.fileName}` : `[${m.m.kind}]`);
   return enviarPush(db, enviar, pessoas, "whatsapp", {
     titulo: m.nome ?? (m.grupo ? "Grupo do WhatsApp" : (m.telefone ?? "WhatsApp")),
     corpo: m.grupo && m.m.authorName ? `${m.m.authorName.split(" ")[0]}: ${previa}` : previa,

@@ -1,4 +1,4 @@
-import { formatarTelefone } from "@omni/core";
+import { formatarTelefone, semFormatacao } from "@omni/core";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Info, CheckCheck, Sticker, SquarePen,
   Ban,
@@ -99,7 +99,7 @@ export function CitacaoNoBalao({ m }: { m: MensagemWhatsApp }) {
       className={`mb-1 block w-full rounded-md border-l-4 border-azul px-2 py-1 text-left text-xs ${m.deMim ? "bg-black/15" : "bg-superficie-2"}`}
     >
       <span className="block font-semibold text-azul">{nomeDaCitada(m.citada, a.mensagens, null)}</span>
-      <span className={`line-clamp-2 ${m.deMim ? "text-white/85" : "text-muted"}`}>{m.citada.texto ?? "Mensagem"}</span>
+      <span className={`line-clamp-2 ${m.deMim ? "text-white/85" : "text-muted"}`}>{semFormatacao(m.citada.texto) ?? "Mensagem"}</span>
     </button>
   );
 }
@@ -288,7 +288,7 @@ export function MenuDaMensagem({ m, children }: { m: MensagemWhatsApp; children:
   ];
   return (
     <div
-      className="group/msg relative"
+      className="group/msg relative min-w-0 max-w-full"
       onContextMenu={(e) => {
         e.preventDefault();
         abrir(e.clientX, e.clientY);
@@ -404,7 +404,7 @@ export function BarraDeFixadas() {
     <div className="flex items-center gap-2 border-b border-linha bg-superficie px-5 py-1.5 text-sm">
       <Pin size={15} aria-hidden className="shrink-0 text-muted" />
       <button type="button" onClick={() => a.irPara(atual.waId!)} className="min-w-0 flex-1 truncate text-left hover:underline">
-        {atual.texto ?? (atual.arquivo ? `[${atual.arquivo}]` : "Mensagem fixada")}
+        {semFormatacao(atual.texto) ?? (atual.arquivo ? `[${atual.arquivo}]` : "Mensagem fixada")}
       </button>
       {fixadas.length > 1 && (
         <button type="button" onClick={() => setI(i + 1)} className="shrink-0 text-xs text-muted hover:text-ink">
@@ -425,7 +425,7 @@ export function RespondendoA({ m, onFechar }: { m: MensagemWhatsApp; onFechar: (
           {m.deMim ? "Você" : (m.autor ?? a?.conversa.nome ?? "Contato")}
           {m.deOutraConversa && <span className="font-normal text-muted"> · {m.deOutraConversa.nome}</span>}
         </p>
-        <p className="line-clamp-2 text-muted">{m.texto ?? (m.arquivo ? `[${m.arquivo}]` : "Mensagem")}</p>
+        <p className="line-clamp-2 text-muted">{semFormatacao(m.texto) ?? (m.arquivo ? `[${m.arquivo}]` : "Mensagem")}</p>
       </div>
       <button type="button" onClick={onFechar} aria-label="Cancelar a resposta" className="rounded p-0.5 text-muted hover:text-ink">
         <X size={16} aria-hidden />
@@ -513,7 +513,7 @@ export function EditandoMensagem({ m, onFechar }: { m: MensagemWhatsApp; onFecha
       <Pencil size={15} aria-hidden className="mt-0.5 shrink-0 text-floresta-texto" />
       <div className="min-w-0 flex-1">
         <p className="text-xs font-semibold text-floresta-texto">{m.tipo === "texto" ? "Editando mensagem" : "Editando legenda"}</p>
-        <p className="line-clamp-2 text-muted">{m.texto ?? "Mensagem"}</p>
+        <p className="line-clamp-2 text-muted">{semFormatacao(m.texto) ?? "Mensagem"}</p>
       </div>
       <span className="hidden shrink-0 self-center text-xs text-muted [@media(pointer:fine)]:inline">Enter salva · Esc cancela</span>
       <button type="button" onClick={onFechar} aria-label="Cancelar a edição" className="rounded p-0.5 text-muted hover:text-ink">
@@ -595,7 +595,7 @@ function DialogoDadosDaMensagem({ chatId, m, fechar }: { chatId: string; m: Mens
             <X size={18} />
           </button>
         </div>
-        <p className="mb-3 line-clamp-3 rounded-md bg-superficie-2 px-3 py-2 text-sm">{m.texto ?? m.arquivo ?? "Mensagem"}</p>
+        <p className="mb-3 line-clamp-3 rounded-md bg-superficie-2 px-3 py-2 text-sm">{semFormatacao(m.texto) ?? m.arquivo ?? "Mensagem"}</p>
         {q.isPending ? (
           <p className="text-sm text-muted">Carregando…</p>
         ) : q.isError ? (

@@ -1,4 +1,4 @@
-import { telefonesEscritos } from "@omni/core";
+import { fimDoEndereco, telefonesEscritos } from "@omni/core";
 
 /**
  * Links no texto das mensagens (01/12/2026), como o WhatsApp: com https:// ou www. e também o domínio
@@ -39,7 +39,8 @@ export function pedacosDeLinks(texto: string): PedacoDeTexto[] {
   let ultimo = 0;
   for (const m of texto.matchAll(LINK)) {
     const inicio = m.index;
-    const achado = m[0];
+    // Sem a marca da formatação que fecha depois dele ("*veja exemplo.com/a*").
+    const achado = texto.slice(inicio, fimDoEndereco(texto, inicio, inicio + m[0].length));
     // \b do link com prefixo; e o domínio sozinho não pode vir grudado em outra coisa.
     const antes = inicio > 0 ? texto[inicio - 1]! : "";
     if (m[1] ? /\w/.test(antes) : ANTES_PROIBIDO.test(antes)) continue;

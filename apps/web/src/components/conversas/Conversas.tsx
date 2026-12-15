@@ -1,4 +1,4 @@
-import { dddDoTelefone, formatarTelefone } from "@omni/core";
+import { dddDoTelefone, formatarTelefone, semFormatacao } from "@omni/core";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Archive,
@@ -74,6 +74,7 @@ import { anexosEsperando, avisarAtalho, irDepoisDeAbrir, irParaFeito, irParaPend
 import { LinhaQueRecebeArquivos, soltarSoNasLinhas } from "./SoltarNaLista.tsx";
 import { AudioComVelocidade, CartaoDeContato, Enquete, Gif, Localizacao, VisualizacaoUnica } from "./MidiaEspecial.tsx";
 import { OpcoesDeEmpresa, RodapeDeEmpresa, TituloDeEmpresa } from "./OpcoesDeEmpresa.tsx";
+import { AvisoDaMetaAi, FontesDaMetaAi } from "./RespostaDaMetaAi.tsx";
 import { AvisoDeBloqueio, DialogoSilenciar, silenciadaAgora } from "./ControleDaConversa.tsx";
 import { DialogoEtiquetas, EtiquetasNaLinha, useContaComercial } from "./Comercial.tsx";
 import { AnelDeStatus, useStatusDaConversa } from "./Status.tsx";
@@ -882,7 +883,7 @@ export function ListaDeFavoritas({ conversas, onVoltar, onSelecionar }: { conver
                   <Star size={13} aria-hidden className="mt-1 shrink-0 fill-current text-amber-500" />
                   <span className="line-clamp-2">
                     <b className="font-medium">{f.deMim ? "Você" : (f.autor ?? "Contato")}:</b>{" "}
-                    {f.texto ?? (f.tipo ? `${ROTULO_TIPO[f.tipo as MensagemWhatsApp["tipo"]] ?? "Mensagem"}${f.arquivo ? `: ${f.arquivo}` : ""}` : "Mensagem do histórico deste aparelho")}
+                    {semFormatacao(f.texto) ?? (f.tipo ? `${ROTULO_TIPO[f.tipo as MensagemWhatsApp["tipo"]] ?? "Mensagem"}${f.arquivo ? `: ${f.arquivo}` : ""}` : "Mensagem do histórico deste aparelho")}
                   </span>
                 </span>
               </button>
@@ -1219,6 +1220,7 @@ function Balao({
     ["imagem", "figurinha", "audio", "video", "documento"].includes(m.tipo) &&
     !m.ensaio;
   const empresa = m.detalhe?.empresa;
+  const metaAi = m.detalhe?.metaAi;
   // Localização e cartão de contato com o que vieram (0097): o cartão no lugar do rótulo e do texto.
   const cartao =
     m.tipo === "localizacao" && m.detalhe?.localizacao ? (
@@ -1236,7 +1238,7 @@ function Balao({
       {...(m.waId ? { [ATRIBUTO_SELECIONAVEL]: m.waId } : {})}
     >
       {selecionando && m.waId && <input type="checkbox" readOnly checked={marcada} aria-label="Selecionar mensagem" className={`mt-2 ${m.deMim ? "order-first mr-auto" : ""}`} />}
-      <div className={`flex max-w-[80%] flex-col ${m.deMim ? "items-end" : "items-start"}`}>
+      <div className={`flex min-w-0 max-w-[80%] flex-col ${m.deMim ? "items-end" : "items-start"}`}>
       <MenuDaMensagem m={m}>
       <div
         className={`max-w-full rounded-lg px-3 py-2 text-sm shadow-sm ${
@@ -1263,6 +1265,7 @@ function Balao({
             <Forward size={12} aria-hidden /> Encaminhada
           </p>
         )}
+        {!m.apagada && metaAi && <AvisoDaMetaAi deMim={m.deMim && !m.ensaio} />}
         {!m.apagada && <CitacaoNoBalao m={m} />}
         {m.apagada && (
           <p className={`flex items-center gap-1.5 italic ${m.deMim ? "text-white/80" : "text-muted"}`}>
@@ -1295,6 +1298,7 @@ function Balao({
           />
         )}
         {!m.apagada && empresa && <RodapeDeEmpresa e={empresa} deMim={m.deMim && !m.ensaio} />}
+        {!m.apagada && metaAi?.fontes && <FontesDaMetaAi fontes={metaAi.fontes} deMim={m.deMim && !m.ensaio} />}
         <p
           className={`mt-0.5 flex items-center justify-end gap-1 text-[11px] ${m.deMim && !m.ensaio ? "text-white/70" : "text-muted"}`}
         >
