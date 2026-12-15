@@ -1,12 +1,13 @@
 import { formatarTelefone, telefoneDigitado } from "@omni/core";
 import { schema, withPerson } from "@omni/db";
-import { lerMensagemEvolution, WhatsAppError, type EventoWhatsApp } from "@omni/integrations/whatsapp";
+import { lerMensagemEvolution, WhatsAppError } from "@omni/integrations/whatsapp";
 import { createServerFn } from "@tanstack/react-start";
 import { getRequest } from "@tanstack/react-start/server";
 import { and, eq, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 
 import { getPool } from "../server/db.ts";
+import { conversasDoHistorico, type MensagemDoHistorico } from "../server/historico-whatsapp.ts";
 import { personIdFromRequest } from "../server/session.ts";
 import { getWhatsApp } from "../server/whatsapp.ts";
 import type { MensagemWhatsApp } from "./conversas-fns.ts";
@@ -24,8 +25,6 @@ import { juntarContatosDoWhatsApp, type ContatoWhatsApp } from "./contatos-whats
  * aparecerem na lista. Só o dono do número (app.ve_numero_whatsapp).
  */
 
-type Mensagem = Extract<EventoWhatsApp, { tipo: "mensagem" }>;
-
 /** Mensagem do histórico guardada no aparelho. */
 export type MensagemDoAparelho = Omit<MensagemWhatsApp, "chamada" | "ensaio"> & { chatId: string; waId: string };
 
@@ -42,20 +41,6 @@ function statusDoRegistro(registro: unknown): MensagemWhatsApp["status"] {
   }
   return melhor >= 0 ? ORDEM_STATUS[melhor]! : null;
 }
-
-const PREVIA: Record<Mensagem["conteudo"], string> = {
-  texto: "",
-  imagem: "[imagem]",
-  video: "[vídeo]",
-  audio: "[áudio]",
-  documento: "[arquivo]",
-  figurinha: "[figurinha]",
-  localizacao: "[localização]",
-  contato: "[contato]",
-  enquete: "[enquete]",
-  outro: "[mensagem]",
-};
-const previa = (m: Mensagem) => (m.texto ?? (m.conteudo === "documento" && m.arquivo ? `[arquivo] ${m.arquivo}` : PREVIA[m.conteudo])).slice(0, 160);
 
 async function pessoa(): Promise<string> {
   const id = await personIdFromRequest(getRequest());
@@ -105,27 +90,8 @@ export const paginaDoHistorico = createServerFn({ method: "POST" })
         return m;
       })
       // Temporária já vencida não vem para o aparelho (o WhatsApp já apagou).
-      .filter((m): m is Mensagem => m !== null && !(m.expiracao && m.em.getTime() + m.expiracao * 1000 < Date.now()));
-    // Uma conversa por endereço; a mais recente dá a data e a prévia.
-    const porConversa = new Map<string, Mensagem[]>();
-    for (const m of lidas) porConversa.set(m.chatJid, [...(porConversa.get(m.chatJid) ?? []), m]);
-    const ids = new Map<string, string>();
-    await withPerson(getPool(), personId, async (db) => {
-      for (const [jid, lista] of porConversa) {
-        const ultima = lista.reduce((a, b) => (b.em > a.em ? b : a));
-        // A data e a prévia vêm da última que se vê ("outro" não sobe a conversa, como no webhook).
-        const visiveis = lista.filter((m) => m.conteudo !== "outro");
-        const ultimaVisivel = visiveis.length ? visiveis.reduce((a, b) => (b.em > a.em ? b : a)) : null;
-        const nome = ultima.grupo ? null : (lista.find((m) => !m.deMim && m.autorNome)?.autorNome ?? null);
-        const lid = lista.find((m) => m.lid)?.lid ?? null;
-        const [c] = (
-          await db.execute<{ id: string }>(
-            sql`SELECT app.whatsapp_conversa_do_dono(${data.numberId}::uuid, ${jid}, ${lid}, ${ultima.grupo}, ${ultima.telefone}, ${nome}, ${ultimaVisivel?.em.toISOString() ?? null}::timestamptz, ${ultimaVisivel ? previa(ultimaVisivel) : null}) AS id`,
-          )
-        ).rows;
-        ids.set(jid, c!.id);
-      }
-    });
+      .filter((m): m is MensagemDoHistorico => m !== null && !(m.expiracao && m.em.getTime() + m.expiracao * 1000 < Date.now()));
+    const ids = await conversasDoHistorico(getPool(), personId, data.numberId, lidas);
     return {
       paginas: pagina.paginas,
       total: pagina.total,

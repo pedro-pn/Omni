@@ -30,6 +30,8 @@ export const VERSOES: Versao[] = [
     ],
     correcoes: [
       "WhatsApp: a resposta da Meta AI que alguém encaminha para a conversa aparece com o texto e as fontes, e não mais como \"Mensagem que o Omni ainda não mostra\".",
+      "WhatsApp: baixar o histórico em dois aparelhos ao mesmo tempo, ou logo depois de conectar, não para mais no meio com \"Não foi possível concluir\".",
+      "Postar no status enquanto o WhatsApp reconecta: o aviso diz que ele está reconectando e para tentar de novo em instantes.",
     ],
   },
   {

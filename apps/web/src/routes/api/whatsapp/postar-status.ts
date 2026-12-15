@@ -6,6 +6,7 @@ import { z } from "zod";
 
 import { getPool } from "../../../server/db.ts";
 import { getEnv } from "../../../server/env.ts";
+import { causaDoWhatsApp, foraDoArAgora, linhaReconectando, MARCA_CAUSA, respostaPassageira } from "../../../server/falhas-passageiras.ts";
 import { isSameOrigin } from "../../../server/http.ts";
 import { exigirModulo } from "../../../server/modulos.ts";
 import { personIdFromRequest } from "../../../server/session.ts";
@@ -23,7 +24,8 @@ import { ErroParaTela } from "../../../lib/erros.ts";
  * manda ao webhook — o registro que chegar primeiro fica.
  */
 
-const json = (corpo: unknown, status: number) => new Response(JSON.stringify(corpo), { status, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });
+const json = (corpo: unknown, status: number, causa?: WhatsAppError) =>
+  new Response(JSON.stringify(corpo), { status, headers: { "Content-Type": "application/json", "Cache-Control": "no-store", ...(causa ? { [MARCA_CAUSA]: causaDoWhatsApp(causa) } : {}) } });
 const MAX = 16 * 1024 * 1024;
 
 export const Route = createFileRoute("/api/whatsapp/postar-status")({
@@ -67,11 +69,13 @@ export const Route = createFileRoute("/api/whatsapp/postar-status")({
           return json({ ok: true, contatos: r.contatos }, 200);
         } catch (error) {
           if (error instanceof ErroParaTela) return json({ erro: error.message }, 400);
+          // A Evolution reiniciando ou o número reconectando: volta em segundos.
+          if (foraDoArAgora(error) || linhaReconectando(error)) return respostaPassageira("O WhatsApp está reconectando. Tente de novo em instantes.", "json");
           // Sem resposta no prazo, o status pode ter saído (a ponte segue enviando): conferir antes de repetir.
           if (error instanceof WhatsAppError && error.status === 504) {
-            return json({ erro: "O WhatsApp está demorando para confirmar. Confira o seu status no celular antes de postar de novo." }, 502);
+            return json({ erro: "O WhatsApp está demorando para confirmar. Confira o seu status no celular antes de postar de novo." }, 502, error);
           }
-          if (error instanceof WhatsAppError) return json({ erro: "O WhatsApp não aceitou o status agora. Tente de novo." }, 502);
+          if (error instanceof WhatsAppError) return json({ erro: "O WhatsApp não aceitou o status agora. Tente de novo." }, 502, error);
           console.error("[whatsapp] status não saiu:", (error as Error).name);
           return json({ erro: "Não foi possível postar o status." }, 500);
         }

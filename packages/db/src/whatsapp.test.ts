@@ -250,6 +250,37 @@ describe.skipIf(!available)("WhatsApp: permissões e webhook", () => {
     expect((await owner.query("SELECT count(*)::int AS n FROM whatsapp_messages WHERE chat_id = $1", [id])).rows[0].n).toBe(0);
   });
 
+  it("nomes e fotos e mensagem juntando a mesma pessoa ao mesmo tempo: travam na mesma ordem, sem deadlock (0123)", async () => {
+    const tel = "5547933334444";
+    const jid = `${tel}@s.whatsapp.net`;
+    const lid = "887766554433221@lid";
+    await owner.query("SELECT app.whatsapp_conversa($1, $2, $2, false, NULL, NULL)", [numero, lid]);
+    await owner.query("SELECT app.whatsapp_conversa($1, $2, NULL, false, $3, NULL)", [numero, jid, tel]);
+    const [gravando, nomes] = [new pg.Client({ connectionString: urls.owner }), new pg.Client({ connectionString: urls.owner })];
+    await Promise.all([gravando.connect(), nomes.connect()]);
+    try {
+      // Quem grava a mensagem já tem a conversa do número; os nomes chegam pelo @lid e esperam por ela.
+      await gravando.query("BEGIN");
+      await gravando.query("SELECT app.whatsapp_conversa($1, $2, NULL, false, $3, NULL)", [numero, jid, tel]);
+      const { pid } = (await nomes.query<{ pid: number }>("SELECT pg_backend_pid() AS pid")).rows[0]!;
+      const perfil = nomes.query("SELECT app.whatsapp_perfil_conversa($1, $2, 'Maria da Obra', NULL, true, $3) AS mudou", [numero, lid, tel]).then(
+        (r) => r.rows[0].mudou as boolean,
+        (e: { code?: string }) => e.code,
+      );
+      const esperando = () => owner.query<{ n: number }>("SELECT count(*)::int AS n FROM pg_stat_activity WHERE pid = $1 AND wait_event_type = 'Lock'", [pid]).then((r) => r.rows[0]!.n === 1);
+      for (let i = 0; i < 100 && !(await esperando()); i += 1) await new Promise((r) => setTimeout(r, 20));
+      expect(await esperando()).toBe(true);
+      // Agora a mensagem traz o @lid: junta as duas conversas sem esperar pelos nomes.
+      await gravando.query("SELECT app.whatsapp_conversa($1, $2, $3, false, $4, NULL)", [numero, jid, lid, tel]);
+      await gravando.query("COMMIT");
+      expect(await perfil).toBe(true);
+    } finally {
+      await Promise.all([gravando.end(), nomes.end()]);
+    }
+    const { rows } = await owner.query("SELECT jid, lid, name FROM whatsapp_chats WHERE number_id = $1 AND (jid IN ($2, $3) OR lid = $3)", [numero, jid, lid]);
+    expect(rows).toEqual([{ jid, lid, name: "Maria da Obra" }]);
+  });
+
   it("status pelo número ou pelo @lid; só avança; avisa a tela marcado como status (0061)", async () => {
     const jid = "5547911112222@s.whatsapp.net";
     const lid = "998877665544332@lid";

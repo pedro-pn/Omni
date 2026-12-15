@@ -1,7 +1,7 @@
 import { WhatsAppError } from "@omni/integrations/whatsapp";
 import { describe, expect, it } from "vitest";
 
-import { falhasPassageiras, foraDoArAgora, MARCA_PASSAGEIRA, respostaPassageira, TOLERANCIA_MS } from "./falhas-passageiras.ts";
+import { causaDoWhatsApp, falhasPassageiras, foraDoArAgora, linhaReconectando, MARCA_PASSAGEIRA, respostaPassageira, TOLERANCIA_MS } from "./falhas-passageiras.ts";
 
 describe("falha passageira de outro sistema numa rota", () => {
   it("a Evolution reiniciando no deploy (segundos) não vira erro", () => {
@@ -54,5 +54,25 @@ describe("falha passageira de outro sistema numa rota", () => {
     expect(r.headers.get(MARCA_PASSAGEIRA)).toBe("1");
     expect(await r.text()).toBe("Não foi possível buscar o arquivo agora.");
     expect(respostaPassageira("", "vazio").body).toBeNull();
+  });
+
+  it("número reconectando: só o 409 da ponte que diz que a linha caiu", () => {
+    expect(linhaReconectando(new WhatsAppError("Ponte de ações respondeu 409", 409, "linha_indisponivel"))).toBe(true);
+    expect(linhaReconectando(new WhatsAppError("Ponte de ações respondeu 409", 409, "colecao_fora_de_sincronia"))).toBe(false);
+    expect(linhaReconectando(new WhatsAppError("Ponte de ações respondeu 502", 502, "falhou"))).toBe(false);
+  });
+
+  it("resposta em JSON, para a tela que lê o erro do corpo", async () => {
+    const r = respostaPassageira("O WhatsApp está reconectando.", "json");
+    expect(r.status).toBe(503);
+    expect(r.headers.get(MARCA_PASSAGEIRA)).toBe("1");
+    expect(await r.json()).toEqual({ erro: "O WhatsApp está reconectando." });
+  });
+
+  it("causa do 5xx: só o status e o código, em texto que cabe num cabeçalho", () => {
+    expect(causaDoWhatsApp(new WhatsAppError("Ponte de ações sem resposta no prazo", 504, "indisponivel"))).toBe("WhatsApp 504 indisponivel");
+    expect(causaDoWhatsApp(new WhatsAppError("Resposta inesperada da ponte", 502))).toBe("WhatsApp 502");
+    const r = new Headers({ x: causaDoWhatsApp(new WhatsAppError("x", 502, `fal\r\nhou ✓ ${"a".repeat(200)}`)) });
+    expect(r.get("x")!.length).toBeLessThanOrEqual(80);
   });
 });

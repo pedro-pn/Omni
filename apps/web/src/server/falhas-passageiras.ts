@@ -19,10 +19,30 @@ export function foraDoArAgora(erro: unknown): boolean {
   return erro instanceof WhatsAppError && erro.code === "indisponivel" && erro.status === 503;
 }
 
-export function respostaPassageira(mensagem: string, corpo: "texto" | "vazio" = "texto"): Response {
+/**
+ * A linha do número caiu e está voltando (a ponte responde 409 `linha_indisponivel` antes de mandar
+ * qualquer coisa): cada número reconecta algumas vezes por dia, em segundos (lib/whatsapp-conexao.ts).
+ */
+export function linhaReconectando(erro: unknown): boolean {
+  return erro instanceof WhatsAppError && erro.status === 409 && erro.code === "linha_indisponivel";
+}
+
+export function respostaPassageira(mensagem: string, corpo: "texto" | "vazio" | "json" = "texto"): Response {
   const headers: Record<string, string> = { "Cache-Control": "no-store", "Retry-After": "10", [MARCA_PASSAGEIRA]: "1" };
   if (corpo === "vazio") return new Response(null, { status: 503, headers });
+  if (corpo === "json") return Response.json({ erro: mensagem }, { status: 503, headers });
   return new Response(mensagem, { status: 503, headers: { ...headers, "Content-Type": "text/plain; charset=utf-8" } });
+}
+
+/**
+ * Causa de um 5xx que a rota respondeu com mensagem própria (15/12/2026): sem ela, o erro do sistema
+ * dizia só "Resposta 502" e não dava para saber se o WhatsApp recusou, demorou ou caiu. Vai num
+ * cabeçalho interno, que a entrada do servidor lê e tira; só o status e o código, nunca a mensagem.
+ */
+export const MARCA_CAUSA = "x-omni-causa-do-erro";
+
+export function causaDoWhatsApp(erro: WhatsAppError): string {
+  return `WhatsApp ${erro.status} ${erro.code ?? ""}`.replace(/[^\w .-]/g, "").trim().slice(0, 80);
 }
 
 /** Por local da requisição (método e rota): desde quando falha sem uma resposta boa no meio. */
