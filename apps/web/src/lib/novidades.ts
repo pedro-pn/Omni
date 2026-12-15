@@ -29,6 +29,20 @@ const ATE_16_12 = "2026-12-16T00:00:00-03:00";
 
 export const NOVIDADES: Novidade[] = [
   {
+    id: "formatacao-de-texto",
+    titulo: "Mensagens com formatação",
+    texto: "Negrito, itálico, listas, citações, tabelas e código com as cores da linguagem agora aparecem formatados nas conversas, no Interno e no Gerencial. Escreva com as marcas da imagem ou selecione o texto: a barra de formatação abre em cima da caixa.",
+    // Imagem parada (as outras são GIFs): todas as marcas à vista de uma vez, desenhadas pelo TextoFormatado. O dobro do tamanho.
+    imagem: {
+      src: "/novidades/formatacao-de-texto.png",
+      largura: 720,
+      altura: 476,
+      alt: "As marcas e como cada uma aparece. No WhatsApp e no Omni: asteriscos para negrito, sublinhados para itálico, tis para riscado, crases para código, hífen para lista, 1. para lista numerada e > para citação. Só no Omni: dois sublinhados de cada lado para sublinhado, # para título, - [x] para tarefa, três crases com a linguagem para código com cores e barras para tabela.",
+    },
+    // De 15/12 a 21/12/2026: até a meia-noite de 22/12 em Brasília.
+    ate: "2026-12-22T00:00:00-03:00",
+  },
+  {
     id: "contatos-do-cliente",
     titulo: "Contatos do cliente na missão",
     texto: "Abra uma missão e toque em Contatos: as pessoas do cliente, do Prisma e dos e-mails e grupos da missão, com Conversar no WhatsApp e E-mail. Marque vários para mandar um e-mail para todos ou a mesma mensagem no WhatsApp para até 5 que já conversam com você.",
