@@ -1,4 +1,4 @@
-import { dddDoTelefone, formatarTelefone } from "@omni/core";
+import { dddDoTelefone, formatarTelefone, semFormatacao } from "@omni/core";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Archive,
@@ -883,7 +883,7 @@ export function ListaDeFavoritas({ conversas, onVoltar, onSelecionar }: { conver
                   <Star size={13} aria-hidden className="mt-1 shrink-0 fill-current text-amber-500" />
                   <span className="line-clamp-2">
                     <b className="font-medium">{f.deMim ? "Você" : (f.autor ?? "Contato")}:</b>{" "}
-                    {f.texto ?? (f.tipo ? `${ROTULO_TIPO[f.tipo as MensagemWhatsApp["tipo"]] ?? "Mensagem"}${f.arquivo ? `: ${f.arquivo}` : ""}` : "Mensagem do histórico deste aparelho")}
+                    {semFormatacao(f.texto) ?? (f.tipo ? `${ROTULO_TIPO[f.tipo as MensagemWhatsApp["tipo"]] ?? "Mensagem"}${f.arquivo ? `: ${f.arquivo}` : ""}` : "Mensagem do histórico deste aparelho")}
                   </span>
                 </span>
               </button>
@@ -1238,7 +1238,7 @@ function Balao({
       {...(m.waId ? { [ATRIBUTO_SELECIONAVEL]: m.waId } : {})}
     >
       {selecionando && m.waId && <input type="checkbox" readOnly checked={marcada} aria-label="Selecionar mensagem" className={`mt-2 ${m.deMim ? "order-first mr-auto" : ""}`} />}
-      <div className={`flex max-w-[80%] flex-col ${m.deMim ? "items-end" : "items-start"}`}>
+      <div className={`flex min-w-0 max-w-[80%] flex-col ${m.deMim ? "items-end" : "items-start"}`}>
       <MenuDaMensagem m={m}>
       <div
         className={`max-w-full rounded-lg px-3 py-2 text-sm shadow-sm ${

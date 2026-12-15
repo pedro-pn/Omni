@@ -1,4 +1,4 @@
-import { formatarTelefone, missoesNoNomeDoGrupo, tituloMissao } from "@omni/core";
+import { formatarTelefone, missoesNoNomeDoGrupo, semFormatacao, tituloMissao } from "@omni/core";
 import { schema, withPerson, type Db, type DetalheDaMensagem } from "@omni/db";
 import { cortarTexto } from "@omni/integrations/whatsapp";
 import { createServerFn } from "@tanstack/react-start";
@@ -255,7 +255,7 @@ async function resumir(db: Db, filtro: ReturnType<typeof and> | undefined, limit
     telefone: x.phone,
     foto: x.photoUrl ? `/api/whatsapp/foto/${x.id}?v=${x.profileSyncAt?.getTime() ?? 0}` : null,
     ultimaEm: x.lastMessageAt?.toISOString() ?? null,
-    previa: previas.get(x.id) ?? x.lastPreview,
+    previa: semFormatacao(previas.get(x.id) ?? x.lastPreview),
     podeResponder: Boolean(podeResponder),
     podeLigar: Boolean(podeLigar),
     numeroRemovido,

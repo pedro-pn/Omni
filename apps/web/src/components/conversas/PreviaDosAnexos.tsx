@@ -3,6 +3,7 @@ import { useEffect, useState, type KeyboardEvent, type RefObject } from "react";
 
 import { tamanhoLegivel } from "../../lib/anexos.ts";
 import { vaiEmPartes } from "../../lib/arquivo-grande.ts";
+import { CampoFormatado } from "../comum/CampoFormatado.tsx";
 import { BotaoEmojis } from "./Emojis.tsx";
 
 /**
@@ -133,10 +134,10 @@ export function PreviaDosAnexos({
             {erro}
           </p>
         )}
-        <div className="flex items-end gap-2 rounded-lg border border-linha bg-superficie px-2 py-1.5">
+        <div className="relative flex items-end gap-2 rounded-lg border border-linha bg-superficie px-2 py-1.5">
           <BotaoEmojis aoEscolher={(e) => aoMudarLegenda(legenda + e)} />
-          <textarea
-            ref={refLegenda}
+          <CampoFormatado
+            campo={refLegenda}
             value={legenda}
             onChange={(e) => aoMudarLegenda(e.target.value)}
             onKeyDown={(e) => {

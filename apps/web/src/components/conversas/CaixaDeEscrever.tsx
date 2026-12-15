@@ -21,6 +21,7 @@ import { consultaDeResposta, filtrarRespostas, inserirResposta, type RespostaRap
 import { MAX_ARQUIVO_DIRETO, MAX_ARQUIVO_WHATSAPP, vaiEmPartes } from "../../lib/arquivo-grande.ts";
 import { enviarArquivo } from "../../lib/enviar-arquivo-whatsapp.ts";
 import { EVENTO_EDITAR_IMAGEM, IMAGEM_EDITAVEL, type PedidoDeEdicao } from "../../lib/editar-imagem.ts";
+import { CampoFormatado } from "../comum/CampoFormatado.tsx";
 import { avisar } from "../comum/Confirmacao.tsx";
 import { colarAcrescenta, nomearColados, selecionadoDepoisDeTirar } from "../../lib/anexos.ts";
 import { PreviaDosAnexos } from "./PreviaDosAnexos.tsx";
@@ -671,8 +672,8 @@ export function CaixaDeEscrever({
             }}
           />
           {!editando && <MenuDeAnexar conversa={conversa} abrirArquivos={() => seletor.current?.click()} />}
-          <textarea
-            ref={caixaTexto}
+          <CampoFormatado
+            campo={caixaTexto}
             value={editando ? textoEdicao : texto}
             onChange={(e) => {
               if (editando) return setTextoEdicao(e.target.value);

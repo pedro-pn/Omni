@@ -40,6 +40,12 @@
   --fundo-traco: rgb(0 0 0 / 0.07);
   /* Véu sobre a imagem própria de fundo (0113), para as mensagens continuarem legíveis. */
   --fundo-veu: rgb(232 232 232 / 0.18);
+  /* Cores do código nas mensagens (TextoFormatado): sobre --superficie-2, com contraste AA. */
+  --codigo-palavra: #7a2b9a;
+  --codigo-texto: #1f6f43;
+  --codigo-numero: #9a4a00;
+  --codigo-nome: #11437e;
+  --codigo-marca: #b01217;
   color-scheme: light;
 }
 
@@ -67,6 +73,11 @@
     --fundo-grafite: #0b0d0c;
     --fundo-traco: rgb(255 255 255 / 0.06);
     --fundo-veu: rgb(15 18 16 / 0.35);
+    --codigo-palavra: #d2a8ff;
+    --codigo-texto: #9ad8a8;
+    --codigo-numero: #f0b37e;
+    --codigo-nome: #8bb0e0;
+    --codigo-marca: #ff9a9c;
     color-scheme: dark;
   }
 }
@@ -94,6 +105,11 @@
   --fundo-grafite: #0b0d0c;
   --fundo-traco: rgb(255 255 255 / 0.06);
   --fundo-veu: rgb(15 18 16 / 0.35);
+  --codigo-palavra: #d2a8ff;
+  --codigo-texto: #9ad8a8;
+  --codigo-numero: #f0b37e;
+  --codigo-nome: #8bb0e0;
+  --codigo-marca: #ff9a9c;
   color-scheme: dark;
 }
 
@@ -213,3 +229,14 @@ html.tela-unica body {
 :root[data-theme="dark"] .fundo-conversa { background-image: var(--desenho-escuro, none); }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .fundo-conversa { background-image: var(--desenho-escuro, none); } }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .omni-carregando { --omni-carregando-centro: brightness(0) invert(1); } }
+
+/* Código colorido nas mensagens (classes do highlight.js, postas por lib/colorir-codigo.ts). */
+.omni-codigo :is(.hljs-comment, .hljs-quote, .hljs-meta) { color: var(--muted); }
+.omni-codigo :is(.hljs-comment, .hljs-quote) { font-style: italic; }
+.omni-codigo :is(.hljs-keyword, .hljs-selector-tag, .hljs-literal, .hljs-type, .hljs-doctag) { color: var(--codigo-palavra); }
+.omni-codigo :is(.hljs-string, .hljs-regexp, .hljs-addition, .hljs-char) { color: var(--codigo-texto); }
+.omni-codigo :is(.hljs-number, .hljs-symbol, .hljs-bullet, .hljs-link) { color: var(--codigo-numero); }
+.omni-codigo :is(.hljs-title, .hljs-section, .hljs-built_in, .hljs-selector-id, .hljs-selector-class) { color: var(--codigo-nome); }
+.omni-codigo :is(.hljs-name, .hljs-attr, .hljs-attribute, .hljs-variable, .hljs-template-variable, .hljs-deletion) { color: var(--codigo-marca); }
+.omni-codigo .hljs-strong { font-weight: 600; }
+.omni-codigo .hljs-emphasis { font-style: italic; }
