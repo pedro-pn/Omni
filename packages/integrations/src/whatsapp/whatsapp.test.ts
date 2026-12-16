@@ -17,6 +17,35 @@ function evolution(respostas: Record<string, Array<{ status: number; body: unkno
   return { c: new EvolutionClient({ url: "http://evolution:8080/", chave: CHAVE, fetch: fetchImpl }), chamadas };
 }
 
+describe("editar mensagem (16/12/2026)", () => {
+  const TEL = "554700000001@s.whatsapp.net";
+  const LID = "100000000000001@lid";
+  const gravada = (remoteJid: string, messageType = "conversation") => ({ status: 200, body: { messages: { total: 1, pages: 1, records: [{ key: { id: "MSG1", fromMe: true, remoteJid }, messageType }] } } });
+  const preparar = (achado: { status: number; body: unknown }) =>
+    evolution({ "POST chat/findMessages/omni-abc123": [achado], "POST chat/updateMessage/omni-abc123": [{ status: 200, body: {} }] });
+
+  it("digitada no celular: gravada pelo @lid, é editada pelo @lid (a Evolution recusa outro endereço)", async () => {
+    const { c, chamadas } = preparar(gravada(LID));
+    await c.editar("omni-abc123", { remoteJid: TEL, fromMe: true, id: "MSG1" }, "texto novo");
+    expect(chamadas[0]!.body).toMatchObject({ where: { key: { id: "MSG1" } } });
+    expect(chamadas[1]!.body).toEqual({ number: LID, key: { remoteJid: LID, fromMe: true, id: "MSG1" }, text: "texto novo" });
+  });
+
+  it("enviada pelo Omni: gravada pelo telefone, segue pelo telefone, mesmo com a conversa guardada pelo @lid", async () => {
+    const { c, chamadas } = preparar(gravada(TEL, "imageMessage"));
+    await c.editar("omni-abc123", { remoteJid: LID, fromMe: true, id: "MSG1" }, "legenda nova");
+    expect(chamadas[1]!.body).toEqual({ number: TEL, key: { remoteJid: TEL, fromMe: true, id: "MSG1" }, text: "legenda nova" });
+  });
+
+  it("o que a Evolution não edita ou não tem diz o motivo, sem tentar", async () => {
+    const embrulhada = preparar(gravada(TEL, "ephemeralMessage"));
+    await expect(embrulhada.c.editar("omni-abc123", { remoteJid: TEL, fromMe: true, id: "MSG1" }, "x")).rejects.toMatchObject({ code: "mensagem_nao_editavel" });
+    const sumida = preparar({ status: 200, body: { messages: { total: 0, pages: 0, records: [] } } });
+    await expect(sumida.c.editar("omni-abc123", { remoteJid: TEL, fromMe: true, id: "MSG1" }, "x")).rejects.toMatchObject({ code: "mensagem_inexistente" });
+    expect([...embrulhada.chamadas, ...sumida.chamadas].some((x) => x.rota.startsWith("chat/updateMessage"))).toBe(false);
+  });
+});
+
 const webhookGravado = { enabled: true, url: WEBHOOK.url, events: [...EVENTOS_WEBHOOK], webhookBase64: false, headers: { [CABECALHO_WEBHOOK]: SEGREDO } };
 
 describe("Evolution", () => {

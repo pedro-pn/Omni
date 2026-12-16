@@ -57,6 +57,12 @@ async function conversa(db: Db, personId: string, chatId: string) {
   return { ...c, responde: c.dono === personId };
 }
 
+/** Recusas em que tentar de novo não adianta: dizem o que fazer. */
+const RECUSAS: Record<string, string> = {
+  mensagem_inexistente: "O Omni não encontrou esta mensagem no WhatsApp conectado. Edite pelo celular.",
+  mensagem_nao_editavel: "Esta mensagem só dá para editar pelo celular.",
+};
+
 /** Faz no WhatsApp (modo real) — em ensaio não sai nada; desligado recusa. */
 async function noWhatsApp(c: { conectado: boolean }, fazer: (w: NonNullable<ReturnType<typeof getWhatsApp>>["whatsapp"]) => Promise<void>): Promise<"ensaio" | "real"> {
   const modo = getEnv().WHATSAPP_ENVIO;
@@ -67,8 +73,10 @@ async function noWhatsApp(c: { conectado: boolean }, fazer: (w: NonNullable<Retu
   try {
     await fazer(w.whatsapp);
   } catch (error) {
-    if (error instanceof WhatsAppError) throw new ErroParaTela("O WhatsApp não aceitou agora. Tente de novo.");
-    throw error;
+    if (!(error instanceof WhatsAppError)) throw error;
+    // O motivo só no log do servidor (rota e status, sem conversa nem texto): a tela mostra a frase curta.
+    console.error("[whatsapp] ação recusada:", error.status, error.code ?? "", error.message);
+    throw new ErroParaTela(RECUSAS[error.code ?? ""] ?? "O WhatsApp não aceitou agora. Tente de novo.");
   }
   return "real";
 }
