@@ -446,13 +446,13 @@ describe("cliente do Graph", () => {
     expect((await g.mensagensDaPasta(CX, "AAMkPastaIN01", { busca: "proposta", naoLidas: true })).mensagens).toEqual([]);
     expect(decodeURIComponent(chamadas.at(-1)!.url)).not.toContain("$filter");
     // Só de uma caixa de origem (Enviados): no filtro e, na pesquisa, dentro dela (que não aceita filtro).
-    await g.mensagensDaPasta(CX, "AAMkPastaIN01", { de: "d'avila@filtrovali.com.br", naoLidas: true, inicio: 50 });
+    await g.mensagensDaPasta(CX, "AAMkPastaIN01", { de: "d'avila@exemplo.invalid", naoLidas: true, inicio: 50 });
     const deUrl = decodeURIComponent(chamadas.at(-1)!.url);
-    expect(deUrl).toContain("$filter=receivedDateTime ge 1900-01-01T00:00:00Z and from/emailAddress/address eq 'd''avila@filtrovali.com.br' and isRead eq false&");
+    expect(deUrl).toContain("$filter=receivedDateTime ge 1900-01-01T00:00:00Z and from/emailAddress/address eq 'd''avila@exemplo.invalid' and isRead eq false&");
     expect(deUrl).toContain("$skip=50");
-    await g.mensagensDaPasta(CX, "AAMkPastaIN01", { de: "comercial@filtrovali.com.br", busca: "proposta (4711" });
-    expect(decodeURIComponent(chamadas.at(-1)!.url)).toContain('$search="from:comercial@filtrovali.com.br AND (proposta  4711)"');
-    for (const de of ["", "comercial", 'a"b@filtrovali.com.br', "a)b@filtrovali.com.br"]) await expect(g.mensagensDaPasta(CX, "AAMkPastaIN01", { de })).rejects.toThrow(GraphError);
+    await g.mensagensDaPasta(CX, "AAMkPastaIN01", { de: "comercial@exemplo.invalid", busca: "proposta (4711" });
+    expect(decodeURIComponent(chamadas.at(-1)!.url)).toContain('$search="from:comercial@exemplo.invalid AND (proposta  4711)"');
+    for (const de of ["", "comercial", 'a"b@exemplo.invalid', "a)b@exemplo.invalid"]) await expect(g.mensagensDaPasta(CX, "AAMkPastaIN01", { de })).rejects.toThrow(GraphError);
     await expect(g.mensagensDaPasta(CX, "../users/outro")).rejects.toThrow(GraphError);
   });
 });
