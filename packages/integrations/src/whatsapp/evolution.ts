@@ -52,6 +52,8 @@ export const telefoneDoJid = (jid: string | null | undefined) => (jid ? (jid.mat
 /** Destino aceito: número com DDI (só dígitos) ou JID de pessoa/grupo. */
 const DESTINO = /^(\d{10,15}|\d{8,15}@s\.whatsapp\.net|[\d-]{6,40}@g\.us)$/;
 const GRUPO = /^[\d-]{6,40}@g\.us$/;
+/** O que o chat/updateMessage da Evolution edita (texto e legenda de foto ou vídeo). */
+const TIPOS_EDITAVEIS = new Set(["conversation", "extendedTextMessage", "imageMessage", "videoMessage"]);
 /** Tempo limite da chamada e, se houver, o sinal de quem pediu (o navegador que desistiu). */
 const comPrazo = (ms: number, sinal?: AbortSignal) => (sinal ? AbortSignal.any([AbortSignal.timeout(ms), sinal]) : AbortSignal.timeout(ms));
 
@@ -336,8 +338,28 @@ export class EvolutionClient implements WhatsApp {
 
   async editar(instancia: string, chave: ChaveDaMensagem, texto: string): Promise<void> {
     if (!texto.trim() || texto.length > 4096) throw new WhatsAppError("Mensagem vazia ou longa demais", 400, "texto_invalido");
-    const r = await this.chamar("POST", "chat/updateMessage", instancia, { number: chave.remoteJid, key: chaveEvolution(chave), text: texto });
+    const gravada = await this.mensagemGravada(instancia, chave.id);
+    if (!gravada) throw new WhatsAppError("Mensagem não encontrada na Evolution", 404, "mensagem_inexistente");
+    if (!TIPOS_EDITAVEIS.has(gravada.tipo)) throw new WhatsAppError("A Evolution não edita este tipo de mensagem", 400, "mensagem_nao_editavel");
+    const key = chaveEvolution({ ...chave, remoteJid: gravada.remoteJid });
+    const r = await this.chamar("POST", "chat/updateMessage", instancia, { number: gravada.remoteJid, key, text: texto });
     if (r.status >= 400) this.falha("chat/updateMessage", r.status);
+  }
+
+  /**
+   * O endereço e o tipo com que a Evolution gravou a mensagem. A edição só passa pelo mesmo endereço
+   * ("RemoteJid does not match", 400): a mensagem digitada no celular fica gravada pelo @lid do contato,
+   * e o Omni guarda a conversa pelo telefone — a Evolution troca um pelo outro só no webhook (16/12/2026).
+   */
+  private async mensagemGravada(instancia: string, id: string): Promise<{ remoteJid: string; tipo: string } | null> {
+    const r = await this.chamar("POST", "chat/findMessages", instancia, { where: { key: { id } }, page: 1, offset: 1 });
+    if (r.status !== 200) this.falha("chat/findMessages", r.status);
+    const m = z
+      .object({ messages: z.object({ records: z.array(z.object({ key: z.object({ id: z.string(), remoteJid: z.string() }).loose(), messageType: z.string() }).loose()) }) })
+      .safeParse(r.dados);
+    if (!m.success) throw new WhatsAppError("Resposta inesperada da Evolution", 502);
+    const x = m.data.messages.records.find((y) => y.key.id === id);
+    return x ? { remoteJid: x.key.remoteJid, tipo: x.messageType } : null;
   }
 
   async fotoDoPerfil(instancia: string, jid: string): Promise<string | null> {
