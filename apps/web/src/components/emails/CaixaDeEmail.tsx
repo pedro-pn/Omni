@@ -2,7 +2,7 @@ import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tansta
 import { ArrowLeft, ExternalLink, Forward, Inbox, Mail, MailOpen, Paperclip, PenSquare, Reply, ReplyAll, Target, Trash2, TriangleAlert, X } from "lucide-react";
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 
-import { abrirDaMinhaCaixa, enviarDaMinhaCaixa, excluirDaMinhaCaixa, listarMinhaCaixa, marcarLidoNaMinhaCaixa, minhaCaixa } from "../../lib/caixa-fns.ts";
+import { abrirDaMinhaCaixa, caixasDosEnviados, enviarDaMinhaCaixa, excluirDaMinhaCaixa, listarMinhaCaixa, marcarLidoNaMinhaCaixa, minhaCaixa } from "../../lib/caixa-fns.ts";
 import type { ResumoDeEmail } from "@omni/integrations/graph";
 import { TentarDeNovo } from "../comum/TentarDeNovo.tsx";
 import { acaoLida, BotaoLida, useDeslizarLados, useMenuDeContexto } from "../comum/MarcarLida.tsx";
@@ -10,6 +10,7 @@ import { CorpoEmail, Escrever, tituloDoRascunho, type Rascunho } from "../missio
 import { Carregando } from "../comum/Carregando.tsx";
 import { FiltroNaoLidas, useSoNaoLidas } from "../comum/FiltroNaoLidas.tsx";
 import { confirmar } from "../comum/Confirmacao.tsx";
+import { FiltroDeEnvio, useCaixaDeEnvio } from "./FiltroDeEnvio.tsx";
 
 /**
  * Aba E-mails: a caixa da própria pessoa, lida na hora no Microsoft 365 (pastas,
@@ -236,12 +237,22 @@ export function EmailsLista({
   // Só não lidas (filtro no Exchange): o e-mail aberto fica na lista até abrir outro, como no WhatsApp.
   const [soNaoLidas, setSoNaoLidas] = useSoNaoLidas("emails");
   const [aberto, setAberto] = useState<ResumoDeEmail | null>(null);
+  // Enviados: quem também envia por outra caixa (de setor) separa por qual saiu.
+  const enviados = pasta?.sistema === "sentitems";
+  const envio = useCaixaDeEnvio();
+  const origens = useQuery({ queryKey: ["caixa", "origens"], queryFn: () => caixasDosEnviados(), enabled: enviados, staleTime: 5 * 60_000 });
+  const caixasDeEnvio = enviados ? (origens.data ?? []) : [];
+  // A escolha guardada só vale se a caixa ainda está entre as da pessoa (outra conta no mesmo aparelho).
+  const de = caixasDeEnvio.find((c) => c.endereco === envio.escolhida)?.endereco ?? null;
+  // Com uma caixa já escolhida, espera saber as caixas: a lista não abre misturada para trocar em seguida.
+  const esperandoOrigem = enviados && (!envio.lida || (envio.escolhida !== null && origens.isPending));
   const lista = useInfiniteQuery({
-    queryKey: ["caixa", "mensagens", pasta?.id ?? null, termo, soNaoLidas],
-    queryFn: ({ pageParam }) => listarMinhaCaixa({ data: { pastaId: pasta!.id, inicio: pageParam, ...(termo ? { busca: termo } : {}), ...(soNaoLidas ? { naoLidas: true } : {}) } }),
+    queryKey: ["caixa", "mensagens", pasta?.id ?? null, termo, soNaoLidas, de],
+    queryFn: ({ pageParam }) =>
+      listarMinhaCaixa({ data: { pastaId: pasta!.id, inicio: pageParam, ...(termo ? { busca: termo } : {}), ...(soNaoLidas ? { naoLidas: true } : {}), ...(de ? { de } : {}) } }),
     initialPageParam: 0,
     getNextPageParam: (ultima, todas) => (ultima.haMais ? todas.length * 50 : undefined),
-    enabled: Boolean(pasta),
+    enabled: Boolean(pasta) && !esperandoOrigem,
     refetchInterval: termo ? false : 60_000,
     staleTime: 30_000,
   });
@@ -292,7 +303,22 @@ export function EmailsLista({
         </button>
       </div>
       <FiltroNaoLidas so={soNaoLidas} onMudar={setSoNaoLidas} rotulo="Filtrar os e-mails" />
-      {termo && <p className="px-4 pt-2 text-xs text-muted">Resultados em "{pasta?.nome}" para "{termo}".</p>}
+      {caixasDeEnvio.length > 0 && (
+        <FiltroDeEnvio
+          caixas={caixasDeEnvio}
+          escolhida={de}
+          onEscolher={(c) => {
+            // O aberto de outra caixa não fica preso na lista desta (só não lidas).
+            setAberto(null);
+            envio.escolher(c);
+          }}
+        />
+      )}
+      {termo && (
+        <p className="px-4 pt-2 text-xs text-muted">
+          Resultados em "{pasta?.nome}"{de ? ` (${caixasDeEnvio.find((c) => c.endereco === de)!.nome})` : ""} para "{termo}".
+        </p>
+      )}
       {lista.isPending && <Carregando className="px-6 py-10" />}
       {lista.isError && (
         <div className="flex flex-col items-center gap-3 px-6 py-10 text-center">
@@ -303,12 +329,14 @@ export function EmailsLista({
       {lista.isSuccess && !mensagens.length && (
         <div className="flex flex-col items-center gap-2 px-6 py-10 text-center text-muted">
           <Inbox size={28} strokeWidth={1.6} aria-hidden />
-          <p>{termo ? "Nada encontrado nesta pasta." : soNaoLidas ? "Nenhum e-mail não lido nesta pasta." : "Nenhum e-mail nesta pasta."}</p>
+          <p>{termo ? "Nada encontrado nesta pasta." : soNaoLidas ? "Nenhum e-mail não lido nesta pasta." : de ? "Nenhum e-mail enviado por esta caixa." : "Nenhum e-mail nesta pasta."}</p>
         </div>
       )}
       <ul className="min-h-0 flex-1 overflow-y-auto">
         {mensagens.map((m) => {
           const quem = pasta?.sistema === "sentitems" || pasta?.sistema === "drafts" ? m.para.map((p) => p.nome || p.endereco).join(", ") || "(sem destinatário)" : (m.de?.nome || m.de?.endereco || "(sem remetente)");
+          // Todas as caixas juntas: o que saiu por outra caixa mostra por qual.
+          const porOutra = de ? undefined : caixasDeEnvio.find((c) => !c.principal && c.endereco === m.de?.endereco);
           return (
             <ItemDaLista
               key={m.id}
@@ -334,7 +362,14 @@ export function EmailsLista({
                   {m.anexos && <Paperclip size={12} aria-label="Com anexo" className="shrink-0 text-muted" />}
                   <span className="truncate">{m.rascunho ? `[Rascunho] ${m.assunto}` : m.assunto}</span>
                 </span>
-                <span className="block truncate text-xs text-muted">{m.previa}</span>
+                <span className="flex items-center gap-2 text-xs text-muted">
+                  <span className="min-w-0 flex-1 truncate">{m.previa}</span>
+                  {porOutra && (
+                    <span className="max-w-40 shrink-0 truncate rounded-full bg-superficie-2 px-2" title={`Enviado por ${porOutra.endereco}`}>
+                      {porOutra.nome}
+                    </span>
+                  )}
+                </span>
                 </>
               )}
             </ItemDaLista>

@@ -17,7 +17,10 @@ export type Versao = {
 export const VERSOES: Versao[] = [
   {
     numero: "2026.12.16",
-    novidades: ["WhatsApp: agora dá para enviar arquivos de até 2 GB, o limite do próprio WhatsApp (antes, 500 MB). Acima de 16 MB, saem como documento, sem perder qualidade."],
+    novidades: [
+      "WhatsApp: agora dá para enviar arquivos de até 2 GB, o limite do próprio WhatsApp (antes, 500 MB). Acima de 16 MB, saem como documento, sem perder qualidade.",
+      "E-mail: em Itens Enviados, quem também envia por outra caixa (a de um setor, por exemplo) escolhe de qual caixa quer ver: todas, só a sua ou cada uma das outras.",
+    ],
     correcoes: [
       "WhatsApp: dá para editar pelo Omni também a mensagem que você escreveu no celular. Antes aparecia \"O WhatsApp não aceitou agora\".",
       "Arquivo grande: se a internet cair por alguns segundos, o envio continua de onde parou.",

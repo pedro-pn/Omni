@@ -13,6 +13,7 @@ import { limparHtmlEmail, politicaDoQuadro } from "../server/email-html.ts";
 import { getEnv } from "../server/env.ts";
 import { getGraph } from "../server/graph.ts";
 import { personIdFromRequest } from "../server/session.ts";
+import { caixasDeEnvio, type CaixaDeEnvio } from "./caixas-de-envio.ts";
 import type { EmailAberto } from "./emails-fns.ts";
 import { ErroParaTela } from "./erros.ts";
 import { enderecoDoProxy } from "../server/email-imagem.ts";
@@ -85,13 +86,45 @@ export const minhaCaixa = createServerFn({ method: "GET" }).handler(async (): Pr
   }
 });
 
+/**
+ * Por quais caixas a pessoa enviou (a dela e, por exemplo, a de um setor), para separar os Enviados.
+ * Dos cabeçalhos dos Enviados guardados no Omni (0067; só os dela, RLS): a janela inicial é de 90
+ * dias, então caixa usada só antes disso não entra (os e-mails dela seguem em "Todas as caixas").
+ */
+export const caixasDosEnviados = createServerFn({ method: "GET" }).handler(async (): Promise<CaixaDeEnvio[]> => {
+  const personId = await pessoa();
+  return withPerson(getPool(), personId, async (db) => {
+    const [c] = (await db.execute<{ caixa: string | null }>(sql`SELECT app.minha_caixa_email() AS caixa`)).rows;
+    if (!c?.caixa) return [];
+    const usadas = await db.execute<{ endereco: string; nome: string | null; vezes: number }>(sql`
+      SELECT lower(from_address) AS endereco,
+             (array_agg(from_name ORDER BY received_at DESC NULLS LAST) FILTER (WHERE nullif(btrim(from_name), '') IS NOT NULL))[1] AS nome,
+             count(*)::int AS vezes
+        FROM mail_items
+       WHERE owner_person_id = ${personId} AND folder = 'sentitems' AND from_address LIKE '%_@_%'
+       GROUP BY 1
+       ORDER BY 3 DESC
+       LIMIT 30`);
+    return caixasDeEnvio(usadas.rows, c.caixa);
+  });
+});
+
 export const listarMinhaCaixa = createServerFn({ method: "GET" })
-  .validator(z.object({ pastaId: ID_GRAPH, inicio: z.number().int().min(0).max(5000).default(0), busca: z.string().trim().max(120).optional(), naoLidas: z.boolean().optional() }))
+  .validator(
+    z.object({
+      pastaId: ID_GRAPH,
+      inicio: z.number().int().min(0).max(5000).default(0),
+      busca: z.string().trim().max(120).optional(),
+      naoLidas: z.boolean().optional(),
+      /** Nos Enviados: só os que saíram por esta caixa. */
+      de: z.email("Caixa inválida.").transform((e) => e.toLowerCase()).optional(),
+    }),
+  )
   .handler(async ({ data }): Promise<{ mensagens: ResumoDeEmail[]; haMais: boolean }> => {
     const { graph, caixa } = await minhaCaixaEGraph();
     if (!graph || !caixa) throw new ErroParaTela("Sua caixa de e-mail ainda não está conectada ao Omni.");
     try {
-      return await graph.mensagensDaPasta(caixa, data.pastaId, { inicio: data.inicio, ...(data.busca ? { busca: data.busca } : {}), ...(data.naoLidas ? { naoLidas: true } : {}) });
+      return await graph.mensagensDaPasta(caixa, data.pastaId, { inicio: data.inicio, ...(data.busca ? { busca: data.busca } : {}), ...(data.naoLidas ? { naoLidas: true } : {}), ...(data.de ? { de: data.de } : {}) });
     } catch (error) {
       erroDoGraph(error);
     }

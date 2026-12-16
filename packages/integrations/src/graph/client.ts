@@ -430,16 +430,25 @@ export class GraphClient {
       .sort((x, y) => (ordem.get(x.id)?.i ?? 99) - (ordem.get(y.id)?.i ?? 99) || x.nome.localeCompare(y.nome, "pt-BR"));
   }
 
-  /** Mensagens de uma pasta, mais recentes primeiro, de 50 em 50; com `busca`, a pesquisa do Exchange (até 50). */
-  async mensagensDaPasta(caixa: string, pastaId: string, opcoes: { inicio?: number; busca?: string; naoLidas?: boolean } = {}): Promise<{ mensagens: ResumoDeEmail[]; haMais: boolean }> {
+  /**
+   * Mensagens de uma pasta, mais recentes primeiro, de 50 em 50; com `busca`, a pesquisa do Exchange
+   * (até 50). `de`: só as enviadas por este endereço (nos Enviados, a caixa de origem). Quem
+   * filtra é o Exchange, na pasta inteira: filtrar cada página de 50 aqui deixaria páginas quase vazias.
+   */
+  async mensagensDaPasta(caixa: string, pastaId: string, opcoes: { inicio?: number; busca?: string; naoLidas?: boolean; de?: string } = {}): Promise<{ mensagens: ResumoDeEmail[]; haMais: boolean }> {
     if (!ID_MENSAGEM.test(pastaId)) throw new GraphError("Identificador da pasta inválido", 400, "invalidId");
+    if (opcoes.de !== undefined && (!EMAIL.test(opcoes.de) || /["\\():]/.test(opcoes.de))) throw new GraphError("Endereço de remetente inválido", 400, "invalidSender");
     const campos = "id,subject,from,toRecipients,receivedDateTime,sentDateTime,bodyPreview,hasAttachments,isRead,importance,isDraft";
     const busca = opcoes.busca?.replace(/["\\]/g, " ").trim().slice(0, 120);
     const base = `${this.caixa(caixa)}/mailFolders/${encodeURIComponent(pastaId)}/messages?$select=${campos}&$top=50`;
-    // Só não lidas: o Graph recusa $filter com $orderby se a propriedade ordenada não vier antes no
-    // filtro (InefficientFilter). Com a pesquisa ($search não aceita $filter), o filtro é feito aqui.
-    const filtro = opcoes.naoLidas && !busca ? `&$filter=${encodeURIComponent("receivedDateTime ge 1900-01-01T00:00:00Z and isRead eq false")}` : "";
-    const url = busca ? `${base}&$search=${encodeURIComponent(`"${busca}"`)}` : `${base}${filtro}&$orderby=receivedDateTime desc&$skip=${Math.max(0, Math.min(opcoes.inicio ?? 0, 5000))}`;
+    // Com filtro: o Graph recusa $filter com $orderby se a propriedade ordenada não vier antes no
+    // filtro (InefficientFilter). A pesquisa ($search) não aceita $filter: o remetente vai na própria
+    // pesquisa (KQL; sem os parênteses do texto, para não desequilibrar os nossos) e só não lidas é feito aqui.
+    const condicoes = [...(opcoes.de ? [`from/emailAddress/address eq '${opcoes.de.replace(/'/g, "''")}'`] : []), ...(opcoes.naoLidas ? ["isRead eq false"] : [])];
+    const filtro = condicoes.length ? `&$filter=${encodeURIComponent(["receivedDateTime ge 1900-01-01T00:00:00Z", ...condicoes].join(" and "))}` : "";
+    const termos = opcoes.de ? busca?.replace(/[()]/g, " ").trim() : busca;
+    const pesquisa = opcoes.de ? `from:${opcoes.de}${termos ? ` AND (${termos})` : ""}` : termos;
+    const url = busca ? `${base}&$search=${encodeURIComponent(`"${pesquisa}"`)}` : `${base}${filtro}&$orderby=receivedDateTime desc&$skip=${Math.max(0, Math.min(opcoes.inicio ?? 0, 5000))}`;
     const item = z
       .object({
         id: z.string(),
