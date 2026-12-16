@@ -73,7 +73,7 @@ export const NOVIDADES: Novidade[] = [
   {
     id: "qualquer-arquivo",
     titulo: "Envie qualquer tipo de arquivo",
-    texto: "ZIP, RAR, 7z, DWG, APK e todo arquivo que o WhatsApp aceita agora saem pelo Omni, como documento e com o nome do arquivo. Foto, vídeo e áudio continuam aparecendo no balão. Até 500 MB por arquivo.",
+    texto: "ZIP, RAR, 7z, DWG, APK e todo arquivo que o WhatsApp aceita agora saem pelo Omni, como documento e com o nome do arquivo. Foto, vídeo e áudio continuam aparecendo no balão. Até 2 GB por arquivo.",
     imagem: {
       src: "/novidades/qualquer-arquivo.gif",
       largura: 720,

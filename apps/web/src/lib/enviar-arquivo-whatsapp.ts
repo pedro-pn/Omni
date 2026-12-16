@@ -1,4 +1,4 @@
-import { MAX_ARQUIVO_DIRETO, MAX_ARQUIVO_WHATSAPP, porcentagem, vaiEmPartes } from "./arquivo-grande.ts";
+import { LIMITE_DO_ARQUIVO, MAX_ARQUIVO_DIRETO, MAX_ARQUIVO_WHATSAPP, porcentagem, vaiEmPartes } from "./arquivo-grande.ts";
 import { fotoEmPe } from "./foto-em-pe.ts";
 
 /**
@@ -23,16 +23,26 @@ export async function enviarArquivo(chatId: string, original: File, legenda: str
   if (!r.ok) throw new Error(corpo.erro ?? `Não foi possível enviar ${arquivo.name}.`);
 }
 
-type RespostaDoEnvio = { erro?: string; id?: string; parte?: number; recebidos?: number };
+type RespostaDoEnvio = { erro?: string; id?: string; parte?: number; recebidos?: number; enviando?: boolean };
 const lerResposta = (r: Response) => r.json().catch(() => ({})) as Promise<RespostaDoEnvio>;
 
+const esperar = (ms: number) => new Promise((ok) => setTimeout(ok, ms));
+/** Falhas seguidas toleradas: 2 GB levam tempo para subir, e a internet pode cair por alguns segundos no meio. */
+const FALHAS_SEGUIDAS = 8;
+/** Servidor sem responder (reiniciando) ou limite de pedidos: passa sozinho, tenta de novo. */
+const passageira = (r: Response | null) => !r || r.status === 429 || r.status === 502 || r.status === 503 || r.status === 504;
+/** 1 s, 2 s, 3 s… até 10 s entre as tentativas; no limite de pedidos, o tempo que o servidor pede (até 1 min). */
+const pausa = (r: Response | null, falhas: number) =>
+  esperar(r?.status === 429 ? Math.min(60, Number(r.headers.get("retry-after")) || 10) * 1000 : Math.min(10, falhas) * 1000);
+
 /**
- * Arquivo acima de 16 MB, até 500 MB (02/12/2026): sobe em partes de 8 MB, em ordem; se uma parte
- * falha, o servidor diz de onde continuar e ela vai de novo (até 3 vezes seguidas). Com tudo lá, o
- * servidor manda como documento. Desistiu ou deu erro: o que subiu é apagado.
+ * Arquivo acima de 16 MB, até 2 GB (02/12/2026): sobe em partes, em ordem; se uma parte falha, o
+ * servidor diz de onde continuar e ela vai de novo. Com tudo lá, o servidor manda como documento, o que
+ * pode levar minutos: a tela pergunta até terminar (perguntar de novo não manda outra vez). Desistiu ou
+ * deu erro: o que subiu é apagado.
  */
 async function enviarEmPartes(chatId: string, arquivo: File, legenda: string, aoProgredir?: (pct: number) => void) {
-  if (arquivo.size > MAX_ARQUIVO_WHATSAPP) throw new Error(`${arquivo.name}: grande demais (até 500 MB).`);
+  if (arquivo.size > MAX_ARQUIVO_WHATSAPP) throw new Error(`${arquivo.name}: grande demais (até ${LIMITE_DO_ARQUIVO}).`);
   const inicio = await fetch("/api/whatsapp/arquivo-grande", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -55,14 +65,33 @@ async function enviarEmPartes(chatId: string, arquivo: File, legenda: string, ao
         continue;
       }
       // Rede que caiu ou parte que não chegou inteira: continua de onde o servidor parou.
-      const daPraContinuar = !r || ((r.status === 400 || r.status === 409) && typeof c.recebidos === "number");
-      if (!daPraContinuar || ++falhas > 3) throw new Error(c.erro ?? `${arquivo.name} não subiu inteiro. Tente de novo.`);
+      const daPraContinuar = passageira(r) || ((r!.status === 400 || r!.status === 409) && typeof c.recebidos === "number");
+      if (!daPraContinuar || ++falhas > FALHAS_SEGUIDAS) throw new Error(c.erro ?? `${arquivo.name} não subiu inteiro. Tente de novo.`);
       if (typeof c.recebidos === "number") feito = c.recebidos;
-      await new Promise((ok) => setTimeout(ok, 1000 * falhas));
+      await pausa(r, falhas);
     }
-    const fim = await fetch(endereco, { method: "POST" });
-    const c = await lerResposta(fim);
-    if (!fim.ok) throw new Error(c.erro ?? `Não foi possível enviar ${arquivo.name}.`);
+    // Do primeiro pedido em diante o arquivo pode já ter saído: sem resposta, quem mandou confere antes de repetir.
+    let saindo = false;
+    for (falhas = 0; ; ) {
+      const r = await fetch(endereco, { method: "POST" }).catch(() => null);
+      const c = r ? await lerResposta(r) : {};
+      if (r?.ok && !c.enviando) return;
+      if (r?.ok) {
+        saindo = true;
+        falhas = 0;
+        continue;
+      }
+      if (passageira(r) && ++falhas <= FALHAS_SEGUIDAS) {
+        saindo = true;
+        await pausa(r, falhas);
+        continue;
+      }
+      // 404 depois de começar: o servidor reiniciou e não sabe mais deste envio.
+      if (passageira(r) || (saindo && r!.status === 404)) {
+        throw new Error(`Não deu para confirmar o envio de ${arquivo.name}. Confira na conversa se ele saiu antes de mandar de novo.`);
+      }
+      throw new Error(c.erro ?? `Não foi possível enviar ${arquivo.name}.`);
+    }
   } catch (error) {
     void fetch(endereco, { method: "DELETE" }).catch(() => {});
     throw error;

@@ -4,7 +4,7 @@ import { WhatsAppError } from "@omni/integrations/whatsapp";
 import { eq, sql } from "drizzle-orm";
 import { createReadStream } from "node:fs";
 
-import { MAX_ARQUIVO_WHATSAPP } from "../lib/arquivo-grande.ts";
+import { LIMITE_DO_ARQUIVO, MAX_ARQUIVO_WHATSAPP } from "../lib/arquivo-grande.ts";
 import { ErroParaTela } from "../lib/erros.ts";
 import { ESPERA_DO_ENVIO_MS, reconectando } from "../lib/whatsapp-conexao.ts";
 import { getPool } from "./db.ts";
@@ -270,7 +270,7 @@ export async function conferirConversaParaArquivo(personId: string, chatId: stri
 export type ArquivoGrande = { caminho: string; tamanho: number; mimetype: string; nome: string };
 
 /**
- * Arquivo acima de 16 MB e até 500 MB (02/12/2026): sai como documento (o WhatsApp aceita documento
+ * Arquivo acima de 16 MB e até 2 GB (02/12/2026): sai como documento (o WhatsApp aceita documento
  * de até 2 GB e não comprime) pela ponte de ações, lido do disco em fluxo — a Evolution só aceitaria
  * em base64. Mesmas travas do envio de sempre; em ensaio, registra e não sai.
  */
@@ -278,7 +278,7 @@ export async function enviarArquivoGrande(personId: string, chatId: string, lege
   if (!podeSairPeloWhatsApp("conversa")) throw new ErroParaTela("Envio não permitido.");
   const modo = getEnv().WHATSAPP_ENVIO;
   if (modo === "desligado") throw new ErroParaTela("O envio pelo WhatsApp está desligado neste ambiente.");
-  if (arquivo.tamanho <= MAX_ARQUIVO || arquivo.tamanho > MAX_ARQUIVO_WHATSAPP) throw new ErroParaTela(`${arquivo.nome}: grande demais (até 500 MB).`);
+  if (arquivo.tamanho <= MAX_ARQUIVO || arquivo.tamanho > MAX_ARQUIVO_WHATSAPP) throw new ErroParaTela(`${arquivo.nome}: grande demais (até ${LIMITE_DO_ARQUIVO}).`);
   const mimetype = mimetypeDoArquivo(arquivo.mimetype, arquivo.nome);
   const ponte = getPonteDeAcoes();
   if (modo === "real" && !ponte) throw new ErroParaTela("Arquivos acima de 16 MB ainda não saem por este ambiente.");

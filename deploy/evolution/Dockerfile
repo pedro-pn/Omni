@@ -54,6 +54,14 @@ RUN node /tmp/omni-pedido/patch-reenvio-pedido.mjs \
     && node -e 'import("/evolution/node_modules/baileys/lib/index.js").then(() => console.log("BAILEYS_MODULE_LOAD_OK"))' \
     && node /tmp/omni-pedido/reenvio-pedido.test.mjs \
     && rm -r /tmp/omni-pedido
+# Arquivo grande sem encher a memória (até 2 GB): a cifragem espera o disco e o envio vai por https com Content-Length, como no Baileys 7.2.
+# Depois do patch-reenvio-pedido, que mexe no mesmo messages-media.js.
+COPY patch-midia-em-fluxo.mjs midia-em-fluxo.test.mjs /tmp/omni-midia/
+RUN node /tmp/omni-midia/patch-midia-em-fluxo.mjs \
+    && node --check /evolution/node_modules/baileys/lib/Utils/messages-media.js \
+    && node -e 'import("/evolution/node_modules/baileys/lib/index.js").then(() => console.log("BAILEYS_MODULE_LOAD_OK"))' \
+    && node /tmp/omni-midia/midia-em-fluxo.test.mjs \
+    && rm -r /tmp/omni-midia
 # Status: o Omni liga o readStatus (sem ele o status@broadcast nem chega); a leitura automática sai e o status não pede a foto de status@broadcast (60 s de espera na fila do número).
 COPY patch-status.mjs status.test.mjs /tmp/omni-status/
 RUN node /tmp/omni-status/patch-status.mjs \
@@ -77,6 +85,7 @@ LABEL com.filtrovali.patch-lid="evolution-lid-mapping-2"
 LABEL com.filtrovali.patch-ligacoes="historico-ligacoes-1"
 LABEL com.filtrovali.patch-reenvio-midia="baileys-media-retry-timeout-1"
 LABEL com.filtrovali.patch-reenvio-pedido="baileys-media-retry-request-1"
+LABEL com.filtrovali.patch-midia-em-fluxo="baileys-media-streaming-1"
 LABEL com.filtrovali.app="omni"
 # Trava do Omni: não sobe sem chave geral forte nem sem senha do banco (o compose
 # de produção não pode exigir as variáveis fora do perfil "whatsapp").

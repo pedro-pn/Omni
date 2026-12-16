@@ -16,6 +16,14 @@ export type Versao = {
 
 export const VERSOES: Versao[] = [
   {
+    numero: "2026.12.16",
+    novidades: ["WhatsApp: agora dá para enviar arquivos de até 2 GB, o limite do próprio WhatsApp (antes, 500 MB). Acima de 16 MB, saem como documento, sem perder qualidade."],
+    correcoes: [
+      "Arquivo grande: se a internet cair por alguns segundos, o envio continua de onde parou.",
+      "Arquivo grande: depois de subir, a conversa mostra que ele está sendo entregue ao WhatsApp, e não fica parada em 100%.",
+    ],
+  },
+  {
     numero: "2026.12.15",
     novidades: [
       "Reagir com qualquer emoji: o + na fileira de reações abre todos os emojis, com pesquisa em português (\"coração\", \"parabéns\", \"caminhão\").",

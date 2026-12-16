@@ -101,7 +101,7 @@ Mensagens de pessoa e de grupo chegaram em tempo real; a foto do grupo abriu pel
 
 ## Ponte de ações do Omni (agenda do celular, adicionar contato, fixar e favoritar)
 
-A Evolution 2.3.7 não expõe em rota o que o WhatsApp Web faz com a agenda e com o fixar/favoritar. A ponte de ações (`experiments/whatsapp-chamada/evolution-bridge/acoes.mjs`, instalada dentro do Baileys da imagem `omni-evolution:2.3.7-chamadas.35`) faz isso pelo próprio socket, só na rede interna, com token:
+A Evolution 2.3.7 não expõe em rota o que o WhatsApp Web faz com a agenda e com o fixar/favoritar. A ponte de ações (`experiments/whatsapp-chamada/evolution-bridge/acoes.mjs`, instalada dentro do Baileys da imagem `omni-evolution:2.3.7-chamadas.36`) faz isso pelo próprio socket, só na rede interna, com token:
 
 - **Agenda:** os contatos **salvos** no celular, com o nome salvo (não o nome de perfil). Na primeira leitura de cada sessão, baixa de novo a coleção dos contatos do WhatsApp (`critical_unblock_low`). O worker lê a cada 6 h (`whatsapp-agenda`, tabela `whatsapp_contacts`, migration 0088). Com a agenda lida, quem não está salvo aparece pelo número e o nome de perfil fica discreto ("~ Nome"), como no WhatsApp Web.
 - **Adicionar contato** (cabeçalho da conversa e menu da mensagem no grupo): salva na agenda do celular, e por ela em todos os aparelhos.
@@ -118,11 +118,14 @@ A Evolution 2.3.7 não expõe em rota o que o WhatsApp Web faz com a agenda e co
   - **Na tela:** aparecem em Chamadas e na aba Ligações da conversa, marcadas "pelo celular", sem gravação.
   - **Ficam de fora:** ligações de grupo e por link.
   - **Número que já estava conectado:** para trazer o histórico antigo, é preciso desconectar e conectar de novo depois da imagem nova, porque o histórico só vem no pareamento.
-- **Arquivo grande** (`POST /v1/arquivo`, 02/12/2026): arquivo acima de 16 MB e até 500 MB, como documento. Funciona assim:
-  - **Por que não pela Evolution:** a `sendMedia` só aceita o arquivo em base64, num JSON de até 136 MB, e o Node não monta o base64 de 500 MB.
-  - **Do navegador ao Omni:** o arquivo sobe em partes de 8 MB para uma pasta temporária do web (`apps/web/src/server/arquivos-grandes.ts`; rotas `/api/whatsapp/arquivo-grande`). Começar conta no limite de uploads; as partes, no teto geral.
+- **Arquivo grande** (`POST /v1/arquivo`, 02/12/2026): arquivo acima de 16 MB e até 2 GB, como documento (o limite do WhatsApp; até 16/12/2026, 500 MB). Funciona assim:
+  - **Por que não pela Evolution:** a `sendMedia` só aceita o arquivo em base64, num JSON de até 136 MB.
+  - **Do navegador ao Omni:** o arquivo sobe em partes de 8 MB (16 MB acima de 500 MB) para uma pasta temporária do web (`apps/web/src/server/arquivos-grandes.ts`; rotas `/api/whatsapp/arquivo-grande`). Começar conta no limite de uploads; as partes, no teto geral.
   - **Do Omni à ponte:** com tudo recebido, o web manda o arquivo em fluxo. O corpo do pedido é o próprio arquivo e os dados vão no cabeçalho `X-Omni-Envio`.
-  - **Da ponte ao WhatsApp:** a ponte grava numa pasta temporária, manda pelo Baileys (que lê do disco em fluxo) e apaga.
+  - **Da ponte ao WhatsApp:** a ponte entrega o corpo do pedido direto à cifragem do Baileys, que grava só o arquivo cifrado numa pasta temporária, manda e apaga. Pedido cortado no meio não manda nada.
+  - **Memória** (imagem `chamadas.36`, `deploy/evolution/patch-midia-em-fluxo.mjs`): o Baileys rc.9 cifrava sem esperar o disco e mandava pelo `fetch`, que guarda o corpo. Com o limite de 768 MB da Evolution, 2 GB derrubavam o processo, e com ele o WhatsApp de todos; 500 MB já encostavam no teto. O patch traz a correção do Baileys 7.2 (espera o disco; envia por `https` com Content-Length). Medido em 16/12/2026 com um servidor falso no lugar do WhatsApp: cerca de 100 MB acima do uso normal, também com quatro arquivos de 2 GB ao mesmo tempo. **O web com 2 GB só vai ao ar com essa imagem da Evolution.**
+  - **Demora:** com 2 GB, entregar ao WhatsApp leva minutos. O `POST` que conclui responde `{ enviando: true }` a cada 20 s e a tela pergunta de novo; perguntar de novo nunca manda outra vez, e o resultado fica guardado por 30 min.
+  - **Disco:** cada arquivo usa até o dobro do tamanho (a cópia no web e a cifrada na Evolution), só durante o envio. O Omni aceita até 8 GB em andamento, 3 por pessoa, e recusa (507, que vira erro do sistema) se sobrariam menos de 5 GB livres no disco da VPS.
   - **Como chega:** sai como documento, inclusive foto e vídeo, porque o WhatsApp aceita documento de até 2 GB sem comprimir. Até 16 MB, tudo continua pela Evolution, com foto e vídeo como mídia.
   - **No Omni:** abrir arquivo acima de 64 MB continua só pelo celular.
 - **Tiques das minhas mensagens** (sem ação; a ponte só escuta o socket, 02/12/2026, migration 0110). Funciona assim:

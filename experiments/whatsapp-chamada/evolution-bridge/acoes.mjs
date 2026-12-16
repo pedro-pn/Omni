@@ -5,20 +5,19 @@
 // OMNI_ACOES_TOKEN. Cada linha é achada pelo número da sessão (creds.me).
 import { createServer } from 'node:http';
 import { createCipheriv, createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
-import { createWriteStream, promises as fsp } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { Transform } from 'node:stream';
-import { pipeline } from 'node:stream/promises';
+import { Readable } from 'node:stream';
 
 const PESSOA = /^\d{5,20}@(s\.whatsapp\.net|lid)$/;
 const GRUPO = /^[\d-]{6,40}@g\.us$/;
 const ID = /^[A-Za-z0-9_-]{4,128}$/;
 // Pedidos pequenos; o envio numa conversa temporária leva o arquivo (até 16 MB em base64).
 const MAX_CORPO = 23 * 1024 * 1024;
-// Arquivo grande (02/12/2026): até 500 MB, em fluxo em POST /v1/arquivo (sem base64 nem JSON),
-// mandado como documento (o WhatsApp aceita documento de até 2 GB).
-export const MAX_ARQUIVO = 500 * 1024 * 1024;
+// Arquivo grande (02/12/2026): em fluxo em POST /v1/arquivo (sem base64 nem JSON), mandado como
+// documento. Até 2 GB, o limite do WhatsApp (16/12/2026; antes 500 MB — precisa do
+// patch-midia-em-fluxo: sem ele, o Baileys põe o arquivo na memória e derruba a Evolution).
+export const MAX_ARQUIVO = 2 * 1024 * 1024 * 1024;
+// O pedido só termina quando a cifragem leu o arquivo inteiro, no ritmo do disco (o Node corta em 5 min).
+const RECEBER_MS = 60 * 60_000;
 const MIME = /^[\w.+-]+\/[\w.+-]+$/;
 // Mensagens temporárias: as durações que o WhatsApp oferece (24 h, 7 e 90 dias).
 const DURACOES = new Set([86400, 604800, 7776000]);
@@ -237,7 +236,7 @@ export class PonteDeAcoes {
     this.ligacoesDoHistorico = new Map(); // telefone -> Map<callId, ligação>
     this.baileys = baileys ? async () => baileys : baileysDaImagem;
     if (escutar) {
-      this.http = createServer((req, res) => void this.atender(req, res));
+      this.http = createServer({ requestTimeout: RECEBER_MS }, (req, res) => void this.atender(req, res));
       this.http.listen(port, host);
     }
   }
@@ -1062,8 +1061,8 @@ export class PonteDeAcoes {
 
   /**
    * Arquivo grande como documento: o corpo é o arquivo (Content-Length = tamanho anunciado) e os dados
-   * vêm em X-Omni-Envio (JSON em base64url). Grava numa pasta temporária, manda pelo Baileys (que lê
-   * do disco em fluxo) e apaga, tenha dado certo ou não.
+   * vêm em X-Omni-Envio (JSON em base64url). O corpo vai direto para a cifragem do Baileys, que grava
+   * só o arquivo cifrado numa pasta temporária, manda e apaga. Pedido cortado no meio: nada sai.
    */
   async enviarArquivo(req) {
     let d = null;
@@ -1084,24 +1083,12 @@ export class PonteDeAcoes {
     const l = this.linha(d.telefone);
     const nome = String(d.nome ?? '').replace(/[\x00-\x1f\x7f/\\]/g, '_').trim().slice(0, 255) || 'arquivo';
     const legenda = typeof d.legenda === 'string' && d.legenda.trim() ? d.legenda.trim().slice(0, 1024) : undefined;
-    const caminho = join(tmpdir(), `omni-envio-${randomBytes(12).toString('hex')}`);
-    try {
-      let recebidos = 0;
-      const contar = new Transform({
-        transform(parte, _c, feito) {
-          recebidos += parte.length;
-          feito(recebidos > tamanho ? Object.assign(new Error('grande_demais'), { status: 413 }) : null, parte);
-        },
-      });
-      await pipeline(req, contar, createWriteStream(caminho, { flags: 'wx', mode: 0o600 }));
-      if (recebidos !== tamanho) throw Object.assign(new Error('incompleto'), { status: 400 });
-      const r = await l.sock.sendMessage(jid, { document: { url: caminho }, mimetype, fileName: nome, caption: legenda }, exp ? { ephemeralExpiration: exp } : {});
-      if (!r?.key?.id) throw Object.assign(new Error('falhou'), { status: 502 });
-      avisarQueSaiu(l.sock, r);
-      return { id: r.key.id, jid: r.key.remoteJid };
-    } finally {
-      await fsp.rm(caminho, { force: true });
-    }
+    // Se o Baileys desistir no meio, o pedido continua aberto para responder o erro (atender lê o resto).
+    const corpo = Readable.from(req.iterator({ destroyOnReturn: false }), { objectMode: false });
+    const r = await l.sock.sendMessage(jid, { document: { stream: corpo }, mimetype, fileName: nome, caption: legenda }, exp ? { ephemeralExpiration: exp } : {});
+    if (!r?.key?.id) throw Object.assign(new Error('falhou'), { status: 502 });
+    avisarQueSaiu(l.sock, r);
+    return { id: r.key.id, jid: r.key.remoteJid };
   }
 
   autorizado(req) {
