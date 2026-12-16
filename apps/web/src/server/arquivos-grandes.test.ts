@@ -5,24 +5,28 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { MB, PARTE_DO_ARQUIVO } from "../lib/arquivo-grande.ts";
+import { MAX_ARQUIVO_WHATSAPP, MB, PARTE_DO_ARQUIVO } from "../lib/arquivo-grande.ts";
 import { ErroParaTela } from "../lib/erros.ts";
 import { criarEnviosGrandes, type DadosDoEnvio } from "./arquivos-grandes.ts";
 
 /** Arquivo grande pelo WhatsApp: partes em ordem, conferidas, e o arquivo some depois de mandar. */
 const fluxo = (b: Buffer) => new Blob([new Uint8Array(b)]).stream();
 
-async function montar(o: { agora?: () => number; conferir?: (p: string, c: string) => Promise<void> } = {}) {
+type Opcoes = Partial<Pick<Parameters<typeof criarEnviosGrandes>[0], "agora" | "conferir" | "livre" | "esperaDaSaidaMs">> & { antesDeEnviar?: () => Promise<void> };
+const GB = 1024 * MB;
+async function montar({ antesDeEnviar, ...o }: Opcoes = {}) {
   const pasta = await mkdtemp(join(tmpdir(), "omni-envios-teste-"));
   const enviados: Array<{ personId: string; chatId: string; nome: string; conteudo: Buffer; caminho: string; legenda: string }> = [];
   const envios = criarEnviosGrandes({
     pasta,
-    conferir: o.conferir ?? (async () => {}),
+    conferir: async () => {},
+    livre: async () => 100 * GB,
+    ...o,
     enviar: async (personId, d) => {
+      await antesDeEnviar?.();
       enviados.push({ personId, chatId: d.chatId, nome: d.nome, conteudo: readFileSync(d.caminho), caminho: d.caminho, legenda: d.legenda });
       return { modo: "real" };
     },
-    ...(o.agora ? { agora: o.agora } : {}),
   });
   return { pasta, envios, enviados };
 }
@@ -52,6 +56,62 @@ describe("arquivos grandes", () => {
     expect(existsSync(enviados[0]!.caminho)).toBe(false);
     expect(await readdir(pasta)).toEqual([]);
     expect(envios.emAndamento).toBe(0);
+    // A resposta se perdeu e a tela perguntou de novo: o mesmo resultado, sem mandar outra vez.
+    expect(await envios.concluir("ana", id)).toEqual({ modo: "real" });
+    expect(enviados).toHaveLength(1);
+    await expect(envios.concluir("bia", id)).rejects.toMatchObject({ status: 404 });
+  });
+
+  async function tudoNoServidor(envios: ReturnType<typeof criarEnviosGrandes>) {
+    const { id } = await envios.iniciar("ana", dados(17 * MB));
+    for (let i = 0; i < 17 * MB; i += 8 * MB) {
+      const tamanho = Math.min(8 * MB, 17 * MB - i);
+      await envios.receberParte("ana", id, i, tamanho, fluxo(Buffer.alloc(tamanho, 1)));
+    }
+    return id;
+  }
+
+  it("envio demorado: responde que ainda está saindo, e perguntar de novo espera o mesmo envio", async () => {
+    let soltar = () => {};
+    const { pasta, envios, enviados } = await montar({ esperaDaSaidaMs: 20, antesDeEnviar: () => new Promise<void>((ok) => (soltar = ok)) });
+    const id = await tudoNoServidor(envios);
+    expect(await envios.concluir("ana", id)).toEqual({ enviando: true });
+    expect(await envios.concluir("ana", id)).toEqual({ enviando: true });
+    // Saindo: desistir não apaga o arquivo no meio, e ele ainda conta nos que estão em andamento.
+    await envios.cancelar("ana", id);
+    expect(envios.emAndamento).toBe(1);
+    soltar();
+    expect(await envios.concluir("ana", id)).toEqual({ modo: "real" });
+    expect(enviados).toHaveLength(1);
+    expect(envios.emAndamento).toBe(0);
+    expect(await readdir(pasta)).toEqual([]);
+  });
+
+  it("envio que falha depois da primeira resposta: quem pergunta de novo recebe o erro, e o arquivo some", async () => {
+    let falhar = (_: Error) => {};
+    const { pasta, envios } = await montar({ esperaDaSaidaMs: 20, antesDeEnviar: () => new Promise<void>((_ok, erro) => (falhar = erro)) });
+    const id = await tudoNoServidor(envios);
+    expect(await envios.concluir("ana", id)).toEqual({ enviando: true });
+    falhar(new ErroParaTela("O arquivo não saiu."));
+    await expect(envios.concluir("ana", id)).rejects.toThrow("O arquivo não saiu.");
+    expect(await readdir(pasta)).toEqual([]);
+  });
+
+  it("até 2 GB, em partes de 16 MB; só com espaço em disco para o arquivo, a cópia cifrada e a reserva", async () => {
+    let livre = 9 * GB;
+    const { envios } = await montar({ livre: async () => livre });
+    const { id, parte } = await envios.iniciar("ana", dados(MAX_ARQUIVO_WHATSAPP));
+    expect(parte).toBe(2 * PARTE_DO_ARQUIVO);
+    const pedaco = Buffer.alloc(parte, 3);
+    expect(await envios.receberParte("ana", id, 0, parte, fluxo(pedaco))).toEqual({ recebidos: parte });
+    // O primeiro ainda vai ocupar quase 4 GB: com os mesmos 9 GB livres, o segundo não cabe.
+    await expect(envios.iniciar("bia", dados(MAX_ARQUIVO_WHATSAPP))).rejects.toMatchObject({ status: 507 });
+    livre = 13 * GB;
+    await envios.iniciar("bia", dados(MAX_ARQUIVO_WHATSAPP));
+    livre = 100 * GB;
+    for (const quem of ["caio", "duda"]) await envios.iniciar(quem, dados(MAX_ARQUIVO_WHATSAPP));
+    // 8 GB em andamento, de todos: o quinto espera.
+    await expect(envios.iniciar("eva", dados(20 * MB))).rejects.toMatchObject({ status: 429 });
   });
 
   it("parte maior ou menor que o anunciado não entra e pode ser mandada de novo", async () => {
@@ -76,7 +136,7 @@ describe("arquivos grandes", () => {
       },
     });
     await expect(envios.iniciar("ana", dados(16 * MB))).rejects.toMatchObject({ status: 413 });
-    await expect(envios.iniciar("ana", dados(500 * MB + 1))).rejects.toMatchObject({ status: 413 });
+    await expect(envios.iniciar("ana", dados(MAX_ARQUIVO_WHATSAPP + 1))).rejects.toMatchObject({ status: 413 });
     await expect(envios.iniciar("ana", { ...dados(20 * MB), chatId: "proibida" })).rejects.toThrow("Conversa não encontrada.");
     const ids = [];
     for (let i = 0; i < 3; i++) ids.push((await envios.iniciar("ana", dados(20 * MB))).id);

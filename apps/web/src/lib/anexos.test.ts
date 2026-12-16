@@ -36,6 +36,6 @@ describe("arquivos para enviar (prévia como no WhatsApp)", () => {
   });
 
   it("tamanho legível", () => {
-    expect([500, 2048, 5 * 1024 * 1024 + 300_000].map(tamanhoLegivel)).toEqual(["500 B", "2 KB", "5,3 MB"]);
+    expect([500, 2048, 5 * 1024 * 1024 + 300_000, 1.5 * 1024 ** 3, 2 * 1024 ** 3].map(tamanhoLegivel)).toEqual(["500 B", "2 KB", "5,3 MB", "1,5 GB", "2,0 GB"]);
   });
 });

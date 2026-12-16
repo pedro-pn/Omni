@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
-import { EventEmitter } from 'node:events';
+import { EventEmitter, once } from 'node:events';
 import { test } from 'node:test';
 
 import { createDecipheriv, createHash, createHmac } from 'node:crypto';
-import { existsSync, readFileSync } from 'node:fs';
+import { request } from 'node:http';
 
-import { cifrarVoto, ligacaoDoRegistro, PonteDeAcoes, tiqueDoGrupo } from './acoes.mjs';
+import { cifrarVoto, ligacaoDoRegistro, MAX_ARQUIVO, PonteDeAcoes, tiqueDoGrupo } from './acoes.mjs';
 
 const TOKEN = 'x'.repeat(40);
 
@@ -675,17 +675,26 @@ test('gif: vídeo com gifPlayback (e a expiração na conversa temporária); rec
   await assert.rejects(p.executar({ telefone: '5547900000001', acao: 'gif', jid: 'x@broadcast', base64: mp4 }), /dados_invalidos/);
 });
 
-test('arquivo grande: POST /v1/arquivo em fluxo vira documento; o arquivo temporário some; tamanho e dados conferidos', async () => {
+test('arquivo grande: POST /v1/arquivo em fluxo vira documento, sem passar pelo disco; tamanho e dados conferidos', async () => {
   const porta = 20000 + Math.floor(Math.random() * 20000);
   const p = new PonteDeAcoes({ token: TOKEN, port: porta });
   await new Promise((ok) => p.http.once('listening', ok));
   try {
     const s = sessao('5547900000001');
     let lido = null;
-    let caminho = null;
+    let falha = null;
     s.sock.sendMessage = async (jid, m, o) => {
-      caminho = m.document.url;
-      lido = readFileSync(caminho);
+      // Como a cifragem do Baileys: lê em fluxo e destrói no fim ou no erro.
+      const partes = [];
+      for await (const parte of m.document.stream) {
+        partes.push(parte);
+        if (falha) {
+          m.document.stream.destroy();
+          throw falha;
+        }
+      }
+      lido = Buffer.concat(partes);
+      m.document.stream.destroy();
       s.chamadas.push(['send', jid, { ...m, document: null }, o]);
       return { key: { id: 'DOC1', remoteJid: jid } };
     };
@@ -702,7 +711,6 @@ test('arquivo grande: POST /v1/arquivo em fluxo vira documento; o arquivo tempor
     assert.equal(r.status, 200);
     assert.deepEqual(await r.json(), { id: 'DOC1', jid: '5547900000011@s.whatsapp.net' });
     assert.ok(lido.equals(arquivo));
-    assert.equal(existsSync(caminho), false);
     assert.deepEqual(s.chamadas.at(-1), ['send', '5547900000011@s.whatsapp.net', { document: null, mimetype: 'video/mp4', fileName: 'obra_visita.mp4', caption: 'Vídeo da visita' }, { ephemeralExpiration: 604800 }]);
     // Tamanho anunciado diferente do corpo, destino inválido, sem token, linha que não está aqui.
     assert.equal((await enviar({ ...dados, tamanho: arquivo.length + 1 })).status, 400);
@@ -710,6 +718,36 @@ test('arquivo grande: POST /v1/arquivo em fluxo vira documento; o arquivo tempor
     assert.equal((await enviar({ ...dados, expiracao: 5 })).status, 400);
     assert.equal((await enviar(dados, arquivo, 'y'.repeat(40))).status, 401);
     assert.equal((await enviar({ ...dados, telefone: '5547900000002' })).status, 409);
+    assert.equal(s.chamadas.filter((c) => c[0] === 'send').length, 1);
+    // O Baileys falhou no meio do arquivo: a resposta ainda chega, com o erro.
+    falha = new Error('Media upload failed on all hosts');
+    const erro = await enviar(dados);
+    assert.equal(erro.status, 502);
+    assert.deepEqual(await erro.json(), { erro: 'falhou' });
+    falha = null;
+    // Até 2 GB (o WhatsApp não aceita mais): acima, recusado antes de ler; quem desiste no meio não manda nada.
+    assert.equal(MAX_ARQUIVO, 2 * 1024 ** 3);
+    const pedido = (tamanho) => {
+      const req = request(`http://127.0.0.1:${porta}/v1/arquivo`, { method: 'POST', headers: { authorization: `Bearer ${TOKEN}`, 'content-length': tamanho, 'x-omni-envio': Buffer.from(JSON.stringify({ ...dados, tamanho })).toString('base64url') } });
+      req.on('error', () => {});
+      req.write(arquivo);
+      return req;
+    };
+    const grande = pedido(MAX_ARQUIVO + 1);
+    const [resposta] = await once(grande, 'response');
+    assert.equal(resposta.statusCode, 400);
+    grande.destroy();
+    const chegou = new Promise((ok) => {
+      const original = s.sock.sendMessage;
+      s.sock.sendMessage = (...a) => {
+        const r = original(...a);
+        r.then(() => ok('saiu'), () => ok('nada saiu'));
+        return r;
+      };
+    });
+    const cortado = pedido(MAX_ARQUIVO);
+    setTimeout(() => cortado.destroy(), 100);
+    assert.equal(await chegou, 'nada saiu');
     assert.equal(s.chamadas.filter((c) => c[0] === 'send').length, 1);
   } finally {
     p.http.close();

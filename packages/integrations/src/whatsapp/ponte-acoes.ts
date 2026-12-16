@@ -146,7 +146,7 @@ export class PonteDeAcoes {
   }
 
   /**
-   * Arquivo grande (acima de 16 MB, até 500 MB; 02/12/2026) como documento, em fluxo: o corpo do pedido
+   * Arquivo grande (acima de 16 MB, até 2 GB; 02/12/2026) como documento, em fluxo: o corpo do pedido
    * é o próprio arquivo e os dados vão no cabeçalho X-Omni-Envio (JSON em base64url). Por node:http e
    * não pelo fetch: a resposta só vem depois que o arquivo sobe ao WhatsApp, o que pode passar dos 5 min
    * que o fetch do Node espera.
@@ -155,7 +155,8 @@ export class PonteDeAcoes {
     telefone: string,
     jid: string,
     arquivo: { corpo: AsyncIterable<Uint8Array>; tamanho: number; mimetype: string; nome: string; legenda?: string; expiracao?: number | null },
-    timeoutMs = 20 * 60_000,
+    // Tempo sem nada na conexão: com tudo entregue à ponte, é quanto o arquivo leva para subir ao WhatsApp.
+    timeoutMs = 60 * 60_000,
   ): Promise<{ id: string; jid: string }> {
     const http = await import("node:http");
     const { pipeline } = await import("node:stream/promises");

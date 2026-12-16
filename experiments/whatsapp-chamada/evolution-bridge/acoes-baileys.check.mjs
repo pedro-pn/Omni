@@ -41,6 +41,22 @@ const ctx = { enqueteId: '3EB0POLL', criador: '5547900000011@s.whatsapp.net', vo
 const voto = cifrarVoto({ ...ctx, segredo, opcoes: ['Sim', 'Talvez'], encode: (m) => proto.Message.PollVoteMessage.encode(m).finish() });
 const aberto = U.decryptPollVote(voto, { pollCreatorJid: ctx.criador, pollMsgId: ctx.enqueteId, pollEncKey: segredo, voterJid: ctx.votante });
 assert.deepEqual(aberto.selectedOptions.map((b) => Buffer.from(b).toString('hex')), ['Sim', 'Talvez'].map((o) => createHash('sha256').update(o).digest('hex')));
+// Arquivo grande: o documento em fluxo, como a ponte manda, vira a mensagem de verdade; e o tamanho de 2 GB (passa de 32 bits) vai inteiro.
+const { MAX_ARQUIVO } = await import('./acoes.mjs');
+const { Readable } = await import('node:stream');
+const { stat } = await import('node:fs/promises');
+const conteudo = Buffer.alloc(3 * 1024 * 1024 + 7, 5);
+let noDisco = 0;
+const doc = (await U.generateWAMessageContent(
+  { document: { stream: Readable.from([conteudo.subarray(0, 1000), conteudo.subarray(1000)], { objectMode: false }) }, mimetype: 'video/mp4', fileName: 'obra.mp4', caption: 'Visita' },
+  { upload: async (caminho) => ((noDisco = (await stat(caminho)).size), { mediaUrl: 'https://mmg.whatsapp.net/v/x', directPath: '/v/x' }) },
+)).documentMessage;
+assert.equal(noDisco, (Math.floor(conteudo.length / 16) + 1) * 16 + 10);
+assert.equal(Number(doc.fileLength), conteudo.length);
+assert.ok(Buffer.from(doc.fileSha256).equals(createHash('sha256').update(conteudo).digest()));
+assert.deepEqual([doc.fileName, doc.mimetype, doc.caption, doc.directPath], ['obra.mp4', 'video/mp4', 'Visita', '/v/x']);
+const deDoisGb = proto.Message.decode(proto.Message.encode(proto.Message.fromObject({ documentMessage: { fileLength: MAX_ARQUIVO } })).finish());
+assert.equal(Number(deDoisGb.documentMessage.fileLength), MAX_ARQUIVO);
 // Resposta a opção de empresa: cada formato vira a mensagem de verdade do Baileys, citando, e passa pelo encode/decode.
 const { respostaDeOpcao } = await import('./acoes.mjs');
 const quoted = { key: { remoteJid: '5547900000099@s.whatsapp.net', fromMe: false, id: 'wamid.HBgM=+/x' }, message: { conversation: 'Escolha uma opção:' } };

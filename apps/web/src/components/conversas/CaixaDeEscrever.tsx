@@ -18,7 +18,7 @@ import { NOME_TEMPORARIAS } from "./ControleDaConversa.tsx";
 import { MenuDeAnexar } from "./EnviarEspecial.tsx";
 import { useContaComercial } from "./Comercial.tsx";
 import { consultaDeResposta, filtrarRespostas, inserirResposta, type RespostaRapida } from "../../lib/comercial.ts";
-import { MAX_ARQUIVO_DIRETO, MAX_ARQUIVO_WHATSAPP, vaiEmPartes } from "../../lib/arquivo-grande.ts";
+import { LIMITE_DO_ARQUIVO, MAX_ARQUIVO_DIRETO, MAX_ARQUIVO_WHATSAPP, vaiEmPartes } from "../../lib/arquivo-grande.ts";
 import { enviarArquivo } from "../../lib/enviar-arquivo-whatsapp.ts";
 import { EVENTO_EDITAR_IMAGEM, IMAGEM_EDITAVEL, type PedidoDeEdicao } from "../../lib/editar-imagem.ts";
 import { CampoFormatado } from "../comum/CampoFormatado.tsx";
@@ -133,14 +133,14 @@ export function CaixaDeEscrever({
     if (!recebidos.length) return;
     // Arquivo novo é mensagem nova: sai da edição.
     if (editando) onEdicao?.();
-    // Acima de 500 MB nem entra (o WhatsApp aceitaria até 2 GB; o Omni manda até 500 MB). Vazio
-    // também não: é o que chega quando se arrasta uma pasta.
+    // Acima de 2 GB nem entra (é o limite do WhatsApp). Vazio também não: é o que chega quando se
+    // arrasta uma pasta.
     const grandes = recebidos.filter((f) => f.size > MAX_ARQUIVO_WHATSAPP);
     const vazios = recebidos.filter((f) => f.size === 0);
     const novos = recebidos.filter((f) => f.size > 0 && f.size <= MAX_ARQUIVO_WHATSAPP);
     const avisoGrandes =
       [
-        grandes.length ? `${grandes.map((f) => f.name).join(", ")}: grande demais (até 500 MB).` : "",
+        grandes.length ? `${grandes.map((f) => f.name).join(", ")}: grande demais (até ${LIMITE_DO_ARQUIVO}).` : "",
         vazios.length ? `${vazios.map((f) => f.name).join(", ")}: vazio ou pasta (para mandar uma pasta, compacte em ZIP).` : "",
       ]
         .filter(Boolean)
@@ -557,7 +557,7 @@ export function CaixaDeEscrever({
       {progresso && (
         <div className="mb-2 text-sm text-muted" role="status">
           <p className="truncate">
-            Enviando {progresso.nome}… {progresso.pct}%
+            {progresso.pct < 100 ? `Enviando ${progresso.nome}… ${progresso.pct}%` : `Entregando ${progresso.nome} ao WhatsApp… Arquivo grande pode levar alguns minutos.`}
           </p>
           <div className="mt-1 h-1 overflow-hidden rounded-full bg-superficie-2">
             <div className="h-full rounded-full bg-floresta transition-[width]" style={{ width: `${progresso.pct}%` }} />

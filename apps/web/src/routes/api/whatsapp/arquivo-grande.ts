@@ -8,7 +8,7 @@ import { isSameOrigin } from "../../../server/http.ts";
 import { personIdFromRequest } from "../../../server/session.ts";
 
 /**
- * Começar o envio de um arquivo grande (acima de 16 MB, até 500 MB; 02/12/2026): confere a conversa
+ * Começar o envio de um arquivo grande (acima de 16 MB, até 2 GB; 02/12/2026): confere a conversa
  * e o tamanho antes de subir (qualquer tipo de arquivo, como no WhatsApp; sai como documento) e devolve o id do envio e o tamanho de cada parte. As partes vão por
  * PUT /api/whatsapp/arquivo-grande/<id>?inicio=N e o envio sai com POST no mesmo endereço.
  */

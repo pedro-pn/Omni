@@ -35,5 +35,6 @@ export function colarAcrescenta(p: { previaAberta: boolean; naPrevia: boolean; e
 export function tamanhoLegivel(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1).replace(".", ",")} MB`;
+  const mb = bytes / (1024 * 1024);
+  return mb < 1024 ? `${mb.toFixed(1).replace(".", ",")} MB` : `${(mb / 1024).toFixed(1).replace(".", ",")} GB`;
 }

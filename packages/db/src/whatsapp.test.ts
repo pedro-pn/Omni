@@ -429,9 +429,9 @@ describe.skipIf(!available)("WhatsApp: permissões e webhook", () => {
     expect(await enviarArquivo("Medição.pdf", "application/pdf", 1200)).toHaveLength(1); // legenda vazia com arquivo
     await expect(enviarArquivo(null, null, null)).rejects.toThrow(); // sem texto e sem arquivo
     await expect(enviarArquivo("x.pdf", null, 10)).rejects.toThrow(); // arquivo incompleto
-    // Até 500 MB (0109: acima de 16 MB sai em partes, pela ponte); acima disso, recusado.
-    expect(await enviarArquivo("grande.mp4", "video/mp4", 500 * 1024 * 1024)).toHaveLength(1);
-    await expect(enviarArquivo("enorme.mp4", "video/mp4", 500 * 1024 * 1024 + 1)).rejects.toThrow();
+    // Até 2 GB, o limite do WhatsApp (0124: acima de 16 MB sai em partes, pela ponte); acima disso, recusado.
+    expect(await enviarArquivo("grande.mp4", "video/mp4", 2 * 1024 ** 3)).toHaveLength(1);
+    await expect(enviarArquivo("enorme.mp4", "video/mp4", 2 * 1024 ** 3 + 1)).rejects.toThrow();
     await owner.query("DELETE FROM missions WHERE id = $1", [missao]);
   });
 });

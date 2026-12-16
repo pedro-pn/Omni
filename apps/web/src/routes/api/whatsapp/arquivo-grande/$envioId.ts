@@ -8,7 +8,8 @@ import { personIdFromRequest } from "../../../../server/session.ts";
 
 /**
  * Um envio de arquivo grande em andamento (só quem começou): PUT ?inicio=N com uma parte (o corpo é
- * o pedaço do arquivo), POST para mandar quando tudo chegou, DELETE para desistir.
+ * o pedaço do arquivo), POST para mandar quando tudo chegou (`{ enviando: true }` = ainda saindo: chame
+ * de novo, não manda outra vez), DELETE para desistir.
  */
 async function preparar(request: Request, envioId: string) {
   const personId = await personIdFromRequest(request);

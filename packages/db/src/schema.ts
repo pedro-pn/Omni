@@ -1230,7 +1230,7 @@ export const whatsappOutbox = pgTable("whatsapp_outbox", {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   fileName: text("file_name"),
   fileMime: text("file_mime"),
-  fileSize: integer("file_size"),
+  fileSize: bigint("file_size", { mode: "number" }),
 });
 
 // ---------------------------------------------------------------- 0030: sugestão recusada e arquivo enviado

@@ -24,7 +24,7 @@ const ROTAS: Array<{ casa: (caminho: string) => boolean; regra: RegraDeLimite }>
 
 /**
  * Envios de arquivo, por sessão. O arquivo grande do WhatsApp conta uma vez, ao começar
- * (`/api/whatsapp/arquivo-grande`); as partes (PUT, até 63 num arquivo de 500 MB) ficam no teto geral.
+ * (`/api/whatsapp/arquivo-grande`); as partes (PUT, até 128 num arquivo de 2 GB) ficam no teto geral.
  */
 const UPLOADS = ["/api/whatsapp/arquivo", "/api/whatsapp/arquivo-grande", "/api/whatsapp/postar-status", "/api/whatsapp/fundo", "/api/canais/arquivo", "/api/tarefas/anexo"];
 export const LIMITE_UPLOAD: RegraDeLimite = { nome: "upload", max: 30, janelaMs: MIN };
