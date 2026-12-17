@@ -2,7 +2,7 @@ import { formatarTelefone } from "@omni/core";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChartBar, FileText, LocateFixed, MapPin, Paperclip, Plus, Trash2, UserRound, X } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { createPortal } from "react-dom";
+import { createPortal, flushSync } from "react-dom";
 
 import { coordenadasDoTexto } from "../../lib/coordenadas.ts";
 import { enviarContatoNaConversa, enviarEnqueteWhatsApp, enviarLocalizacaoWhatsApp, type ConversaResumo } from "../../lib/conversas-fns.ts";
@@ -55,6 +55,9 @@ function Dialogo({ titulo, fechar, children }: { titulo: string; fechar: () => v
   );
 }
 
+/** O limite do próprio WhatsApp (o servidor confere também). */
+const MAX_OPCOES = 12;
+
 export function DialogoEnquete({ conversa, fechar }: { conversa: ConversaResumo; fechar: () => void }) {
   const [pergunta, setPergunta] = useState("");
   const [opcoes, setOpcoes] = useState(["", ""]);
@@ -65,6 +68,12 @@ export function DialogoEnquete({ conversa, fechar }: { conversa: ConversaResumo;
     onSuccess: enviado,
   });
   const preenchidas = opcoes.filter((o) => o.trim()).length;
+  const ultima = useRef<HTMLInputElement>(null);
+  const adicionar = () => {
+    // Na tela já no toque, para o foco (e o teclado do celular) ir para a opção nova.
+    flushSync(() => setOpcoes((os) => (os.length < MAX_OPCOES ? [...os, ""] : os)));
+    ultima.current?.focus();
+  };
   return (
     <Dialogo titulo="Criar enquete" fechar={fechar}>
       <form
@@ -85,6 +94,7 @@ export function DialogoEnquete({ conversa, fechar }: { conversa: ConversaResumo;
           {opcoes.map((o, i) => (
             <div key={i} className="flex items-center gap-2">
               <input
+                ref={i === opcoes.length - 1 ? ultima : undefined}
                 value={o}
                 maxLength={100}
                 aria-label={`Opção ${i + 1}`}
@@ -93,8 +103,8 @@ export function DialogoEnquete({ conversa, fechar }: { conversa: ConversaResumo;
                   const v = e.target.value;
                   setOpcoes((os) => {
                     const novas = os.map((x, j) => (j === i ? v : x));
-                    // Como no WhatsApp: escreveu na última, aparece mais uma (até 12).
-                    return i === novas.length - 1 && v.trim() && novas.length < 12 ? [...novas, ""] : novas;
+                    // Como no WhatsApp: escreveu na última, aparece mais uma.
+                    return i === novas.length - 1 && v.trim() && novas.length < MAX_OPCOES ? [...novas, ""] : novas;
                   });
                 }}
                 className={campo}
@@ -106,6 +116,13 @@ export function DialogoEnquete({ conversa, fechar }: { conversa: ConversaResumo;
               )}
             </div>
           ))}
+          {opcoes.length < MAX_OPCOES ? (
+            <button type="button" onClick={adicionar} className="flex items-center gap-1.5 rounded-md px-2 py-1.5 font-medium text-floresta-texto hover:bg-superficie-2">
+              <Plus size={16} aria-hidden /> Adicionar opção
+            </button>
+          ) : (
+            <p className="text-xs text-muted">O WhatsApp aceita até {MAX_OPCOES} opções.</p>
+          )}
         </fieldset>
         <label className="flex items-center gap-2 text-sm">
           <input type="checkbox" checked={multipla} onChange={(e) => setMultipla(e.target.checked)} className="accent-floresta" /> Permitir mais de uma resposta

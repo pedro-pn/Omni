@@ -253,7 +253,8 @@ async function resumir(db: Db, filtro: ReturnType<typeof and> | undefined, limit
     grupo: x.isGroup,
     ...nomeDaConversa({ grupo: x.isGroup, nome: x.name, nomeManual: x.nameManual, telefone: x.phone, jid: x.jid, lid: x.lid }, agendas.get(numero.id) ?? null),
     telefone: x.phone,
-    foto: x.photoUrl ? `/api/whatsapp/foto/${x.id}?v=${x.profileSyncAt?.getTime() ?? 0}` : null,
+    // Sempre: sem endereço guardado, a rota pergunta ao WhatsApp; sem foto, a tela fica com as iniciais.
+    foto: `/api/whatsapp/foto/${x.id}?v=${x.profileSyncAt?.getTime() ?? 0}`,
     ultimaEm: x.lastMessageAt?.toISOString() ?? null,
     previa: semFormatacao(previas.get(x.id) ?? x.lastPreview),
     podeResponder: Boolean(podeResponder),

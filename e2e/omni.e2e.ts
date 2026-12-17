@@ -295,7 +295,14 @@ describe("Omni de ponta a ponta", () => {
       [c.id, marca],
     );
     const { page, erros } = await entrar(email, "/?ver=conversas");
-    await page.getByRole("button", { name: /Obra fictícia/ }).first().click();
+    // Grupo sem endereço de foto guardado (17/12/2026): a tela pede a foto mesmo assim (quem acha a atual é a rota).
+    await page.getByRole("button", { name: /Obra fictícia/ }).first().waitFor();
+    await page.route(`**/api/whatsapp/foto/${c.id}*`, (r) => r.fulfill({ contentType: "image/png", path: "apps/web/public/icones/omni-192.png" }));
+    await page.reload();
+    const linha = page.getByRole("button", { name: /Obra fictícia/ }).first();
+    const chegou = (img: { evaluate: (f: (e: HTMLImageElement) => number) => Promise<number> }) => img.evaluate((e) => e.naturalWidth);
+    await expect.poll(() => chegou(linha.locator("img"))).toBeGreaterThan(0);
+    await linha.click();
     const conversa = page.getByRole("main");
     const lado = page.getByRole("complementary", { name: "Dados" });
     // O topo: acende com o mouse em qualquer ponto do bloco (aqui, a foto), e o toque ali abre os dados.
@@ -307,6 +314,7 @@ describe("Omni de ponta a ponta", () => {
     await expect.poll(() => seta.evaluate((e) => getComputedStyle(e).opacity)).toBe("1");
     await page.mouse.click(b.x + 25, b.y + b.height / 2);
     await lado.getByRole("heading", { name: "Dados do grupo" }).waitFor();
+    await expect.poll(() => chegou(lado.locator(`img[src^="/api/whatsapp/foto/${c.id}"]`))).toBeGreaterThan(0);
     // Pelo nome: quem está na agenda, com o telefone embaixo.
     await conversa.getByRole("button", { name: "Ana Campo", exact: true }).click();
     await lado.getByRole("heading", { name: "Ana Campo" }).waitFor();
@@ -319,6 +327,29 @@ describe("Omni de ponta a ponta", () => {
     await lado.getByRole("button", { name: "Adicionar contato" }).waitFor();
     await page.keyboard.press("Escape");
     await expect.poll(() => lado.count()).toBe(0);
+    // Enquete (17/12/2026): o botão acrescenta opções até as 12 do WhatsApp, e todas saem.
+    await conversa.getByRole("button", { name: "Anexar" }).click();
+    await page.getByRole("menuitem", { name: "Enquete" }).click();
+    const enquete = page.getByRole("dialog", { name: "Criar enquete" });
+    await enquete.getByLabel("Pergunta").fill("Qual dia?");
+    const opcoes = enquete.getByRole("textbox", { name: /^Opção \d+$/ });
+    expect(await opcoes.count()).toBe(2);
+    const adicionar = enquete.getByRole("button", { name: "Adicionar opção" });
+    for (let i = 3; i <= 12; i++) {
+      await adicionar.click();
+      expect(await opcoes.count()).toBe(i);
+      expect(await opcoes.nth(i - 1).evaluate((el) => el === document.activeElement)).toBe(true);
+    }
+    expect(await adicionar.count()).toBe(0);
+    for (let i = 0; i < 12; i++) await opcoes.nth(i).fill(`Dia ${i + 1}`);
+    // O envio (ensaio) só passa com o número conectado.
+    await owner.query("UPDATE whatsapp_numbers SET status = 'conectado' WHERE id = $1", [n.id]);
+    await enquete.getByRole("button", { name: "Enviar" }).click();
+    await expect.poll(() => enquete.count(), { timeout: 10_000 }).toBe(0);
+    await owner.query("UPDATE whatsapp_numbers SET status = 'desconectado' WHERE id = $1", [n.id]);
+    const { rows: saidas } = await owner.query("SELECT * FROM whatsapp_outbox o WHERE o::text LIKE '%Qual dia?%'");
+    expect(saidas).toHaveLength(1);
+    expect(JSON.stringify(saidas[0])).toContain("○ Dia 12");
     // Enviar no meio de um deploy (17/12/2026): a resposta é a página de manutenção, e a conversa mostra uma
     // frase, não o HTML; o texto volta para a caixa.
     await page.route("**/_serverFn/**", (r) =>
