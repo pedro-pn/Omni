@@ -1,5 +1,6 @@
 import { LIMITE_DO_ARQUIVO, MAX_ARQUIVO_DIRETO, MAX_ARQUIVO_WHATSAPP, porcentagem, vaiEmPartes } from "./arquivo-grande.ts";
 import { fotoEmPe } from "./foto-em-pe.ts";
+import { pedirAoOmni } from "./pedir-ao-omni.ts";
 
 /**
  * Mandar um arquivo numa conversa do WhatsApp pelo Omni (a caixa de escrever e o envio para
@@ -18,13 +19,15 @@ export async function enviarArquivo(chatId: string, original: File, legenda: str
   form.set("chatId", chatId);
   form.set("legenda", legenda);
   form.set("arquivo", arquivo);
-  const r = await fetch("/api/whatsapp/arquivo", { method: "POST", body: form });
-  const corpo = (await r.json().catch(() => ({}))) as { erro?: string };
-  if (!r.ok) throw new Error(corpo.erro ?? `Não foi possível enviar ${arquivo.name}.`);
+  await pedirAoOmni("/api/whatsapp/arquivo", { method: "POST", body: form }, `Não foi possível enviar ${arquivo.name}.`);
 }
 
 type RespostaDoEnvio = { erro?: string; id?: string; parte?: number; recebidos?: number; enviando?: boolean };
-const lerResposta = (r: Response) => r.json().catch(() => ({})) as Promise<RespostaDoEnvio>;
+/** Na manutenção a /api responde um código no lugar da mensagem: fica a frase deste envio. */
+async function lerResposta(r: Response): Promise<RespostaDoEnvio> {
+  const { erro, ...resto } = (await r.json().catch(() => ({}))) as RespostaDoEnvio;
+  return erro && erro !== "manutencao" ? { ...resto, erro } : resto;
+}
 
 const esperar = (ms: number) => new Promise((ok) => setTimeout(ok, ms));
 /** Falhas seguidas toleradas: 2 GB levam tempo para subir, e a internet pode cair por alguns segundos no meio. */
@@ -43,20 +46,25 @@ const pausa = (r: Response | null, falhas: number) =>
  */
 async function enviarEmPartes(chatId: string, arquivo: File, legenda: string, aoProgredir?: (pct: number) => void) {
   if (arquivo.size > MAX_ARQUIVO_WHATSAPP) throw new Error(`${arquivo.name}: grande demais (até ${LIMITE_DO_ARQUIVO}).`);
-  const inicio = await fetch("/api/whatsapp/arquivo-grande", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ chatId, nome: arquivo.name, mimetype: arquivo.type, tamanho: arquivo.size, legenda }),
-  });
-  const comeco = await lerResposta(inicio);
-  if (!inicio.ok || !comeco.id || !comeco.parte) throw new Error(comeco.erro ?? `Não foi possível enviar ${arquivo.name}.`);
+  const naoDeu = `Não foi possível enviar ${arquivo.name}.`;
+  const comeco = await pedirAoOmni<RespostaDoEnvio>(
+    "/api/whatsapp/arquivo-grande",
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ chatId, nome: arquivo.name, mimetype: arquivo.type, tamanho: arquivo.size, legenda }),
+    },
+    naoDeu,
+  );
+  if (!comeco.id || !comeco.parte) throw new Error(naoDeu);
+  const { parte } = comeco;
   const endereco = `/api/whatsapp/arquivo-grande/${comeco.id}`;
   try {
     let feito = 0;
     let falhas = 0;
     aoProgredir?.(0);
     while (feito < arquivo.size) {
-      const r = await fetch(`${endereco}?inicio=${feito}`, { method: "PUT", body: arquivo.slice(feito, Math.min(arquivo.size, feito + comeco.parte)) }).catch(() => null);
+      const r = await fetch(`${endereco}?inicio=${feito}`, { method: "PUT", body: arquivo.slice(feito, Math.min(arquivo.size, feito + parte)) }).catch(() => null);
       const c = r ? await lerResposta(r) : {};
       if (r?.ok && typeof c.recebidos === "number") {
         feito = c.recebidos;
@@ -90,7 +98,7 @@ async function enviarEmPartes(chatId: string, arquivo: File, legenda: string, ao
       if (passageira(r) || (saindo && r!.status === 404)) {
         throw new Error(`Não deu para confirmar o envio de ${arquivo.name}. Confira na conversa se ele saiu antes de mandar de novo.`);
       }
-      throw new Error(c.erro ?? `Não foi possível enviar ${arquivo.name}.`);
+      throw new Error(c.erro ?? naoDeu);
     }
   } catch (error) {
     void fetch(endereco, { method: "DELETE" }).catch(() => {});

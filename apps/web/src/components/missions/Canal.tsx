@@ -21,6 +21,7 @@ import { dadosDoParser, useContextoTarefas } from "../tarefas/Tarefas.tsx";
 import { useProjetoDaMissao } from "../tarefas/TarefasDaMissao.tsx";
 import { CartaoIA } from "./CartaoIA.tsx";
 import { criarAlertaPorComando } from "../../lib/alertas-fns.ts";
+import { pedirAoOmni } from "../../lib/pedir-ao-omni.ts";
 import { AvisoNaoLidas, SetaParaBaixo, useRolagemDoChat } from "../comum/RolagemDoChat.tsx";
 import { CampoFormatado } from "../comum/CampoFormatado.tsx";
 import { ImagemComPrevia } from "../comum/ImagemComPrevia.tsx";
@@ -277,9 +278,7 @@ export function Canal({
       form.set("channel", channel);
       form.set("texto", texto.trim());
       for (const a of arquivos) form.append("arquivo", a, a.name);
-      const r = await fetch("/api/canais/arquivo", { method: "POST", body: form });
-      const corpo = (await r.json().catch(() => ({}))) as { erro?: string };
-      if (!r.ok) throw new Error(corpo.erro ?? "Não foi possível enviar o arquivo.");
+      await pedirAoOmni("/api/canais/arquivo", { method: "POST", body: form }, "Não foi possível enviar o arquivo.");
     },
     onMutate: () => setErro(null),
     onSuccess: () => {

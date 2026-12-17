@@ -3,6 +3,7 @@ import { createMiddleware, createStart } from "@tanstack/react-start";
 import { getRequest, setResponseHeader, setResponseStatus } from "@tanstack/react-start/server";
 import { avaliarValidacao, ehDesistenciaDoCliente, problemasDeValidacao } from "@omni/core";
 
+import { traduzirFalha } from "./lib/erro-de-rota.ts";
 import { ErroParaTela } from "./lib/erros.ts";
 import { medirFuncao } from "./server/desempenho.ts";
 import { registrarErroDoWeb } from "./server/erros.ts";
@@ -54,4 +55,16 @@ const errosSeguros = createMiddleware({ type: "function" }).server(async ({ next
   }
 });
 
-export const startInstance = createStart(() => ({ functionMiddleware: [errosSeguros] }));
+/**
+ * No navegador: com o Omni fora do ar (deploy) ou sem internet, o erro de toda server function já chega
+ * à tela com uma frase para ler, nunca com o HTML da página de manutenção (lib/erro-de-rota.ts).
+ */
+const foraDoAr = createMiddleware({ type: "function" }).client(async ({ next }) => {
+  try {
+    return await next();
+  } catch (erro) {
+    throw traduzirFalha(erro);
+  }
+});
+
+export const startInstance = createStart(() => ({ functionMiddleware: [foraDoAr, errosSeguros] }));

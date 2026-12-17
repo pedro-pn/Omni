@@ -21,7 +21,10 @@ export const VERSOES: Versao[] = [
       "WhatsApp: nos grupos, toque no nome ou na foto de quem escreveu para ver os dados da pessoa ao lado: foto, telefone, recado, Conversar e Adicionar contato.",
       "Ao passar o mouse na foto e no nome no alto da conversa, da missão ou do contato, eles acendem e uma seta aparece: um toque ali abre os dados.",
     ],
-    correcoes: [],
+    correcoes: [
+      "Enviar uma mensagem enquanto o Omni é atualizado mostrava uma tela cheia de código em vermelho. Agora aparece \"O Omni está sendo atualizado. Tente de novo em instantes\", e o texto volta para a caixa. Vale para todas as ações do Omni.",
+      "Sem internet, o aviso agora diz que o Omni está sem conexão, em português.",
+    ],
   },
   {
     numero: "2026.12.16",

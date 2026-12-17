@@ -3,6 +3,7 @@ import { Download, FileText, Paperclip, Trash2 } from "lucide-react";
 import { useRef, useState } from "react";
 
 import { anexosDaTarefa } from "../../lib/tarefas-fns.ts";
+import { pedirAoOmni } from "../../lib/pedir-ao-omni.ts";
 import { ImagemComPrevia } from "../comum/ImagemComPrevia.tsx";
 import { confirmar } from "../comum/Confirmacao.tsx";
 
@@ -22,15 +23,13 @@ export function AnexosDaTarefa({ tarefaId }: { tarefaId: string }) {
       const form = new FormData();
       form.set("taskId", tarefaId);
       for (const a of arquivos) form.append("arquivo", a);
-      const r = await fetch("/api/tarefas/anexo", { method: "POST", body: form });
-      if (!r.ok) throw new Error(((await r.json().catch(() => null)) as { erro?: string } | null)?.erro ?? "Não foi possível anexar o arquivo.");
+      await pedirAoOmni("/api/tarefas/anexo", { method: "POST", body: form }, "Não foi possível anexar o arquivo.");
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: chave }),
   });
   const apagar = useMutation({
     mutationFn: async (id: string) => {
-      const r = await fetch(`/api/tarefas/anexo/${id}`, { method: "DELETE" });
-      if (!r.ok) throw new Error((await r.text()) || "Não foi possível apagar o arquivo.");
+      await pedirAoOmni(`/api/tarefas/anexo/${id}`, { method: "DELETE" }, "Não foi possível apagar o arquivo.");
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: chave }),
   });
