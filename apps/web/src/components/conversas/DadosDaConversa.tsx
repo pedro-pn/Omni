@@ -1,6 +1,6 @@
 import { formatarTelefone, semFormatacao } from "@omni/core";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, Camera, Send, Share2, Check, ChevronRight, Copy, FileText, Heart, HeartOff, Link2, LoaderCircle, LogOut, MoreVertical, Pencil, Play, Search, Settings2, Star, Store, UserPlus, Users, X } from "lucide-react";
+import { ArrowLeft, Camera, Send, Share2, Check, ChevronRight, Copy, FileText, Heart, HeartOff, Link2, LoaderCircle, LogOut, MoreVertical, Pencil, Play, Search, Settings2, Star, Store, UserPlus, X } from "lucide-react";
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 
 import type { ConversaResumo } from "../../lib/conversas-fns.ts";
@@ -290,13 +290,7 @@ function Topo({ conversa, dados }: { conversa: ConversaResumo; dados: Dados | un
   return (
     <section className="flex flex-col items-center gap-2 bg-superficie px-4 py-6 text-center">
       <div className="relative">
-        {conversa.foto ? (
-          <img src={conversa.foto} alt="" className="size-32 rounded-full object-cover" />
-        ) : (
-          <span className="flex size-32 items-center justify-center rounded-full bg-floresta text-white">
-            {conversa.grupo ? <Users size={48} aria-hidden /> : <span className="text-4xl font-semibold">{conversa.nome.slice(0, 1)}</span>}
-          </span>
-        )}
+        <Avatar src={conversa.foto} nome={conversa.nome} grupo={conversa.grupo} tamanho="size-32" grande />
         {podeEditar && (
           <>
             <button

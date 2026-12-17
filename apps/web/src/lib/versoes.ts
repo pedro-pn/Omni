@@ -24,6 +24,8 @@ export const VERSOES: Versao[] = [
     correcoes: [
       "Enviar uma mensagem enquanto o Omni é atualizado mostrava uma tela cheia de código em vermelho. Agora aparece \"O Omni está sendo atualizado. Tente de novo em instantes\", e o texto volta para a caixa. Vale para todas as ações do Omni.",
       "Sem internet, o aviso agora diz que o Omni está sem conexão, em português.",
+      "WhatsApp: ao criar uma enquete, o botão Adicionar opção deixa claro que dá para ter mais de duas opções (até 12, o limite do WhatsApp).",
+      "WhatsApp: grupos e contatos que ficaram muito tempo sem mensagem nova apareciam sem foto. Agora o Omni busca a foto atual no WhatsApp.",
     ],
   },
   {
