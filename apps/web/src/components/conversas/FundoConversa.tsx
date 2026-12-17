@@ -6,6 +6,7 @@ import { aplicarFundoEmTodos, meusFundos, salvarFundo, type MeusFundos } from ".
 import { camadaDoDesenho } from "../../lib/fundos-desenhos.ts";
 import { CORES_DE_FUNDO, DESENHOS_LIVRES, lerFundo, NOME_DO_DESENHO, type Desenho } from "../../lib/fundos.ts";
 import { prepararImagemDeFundo } from "../../lib/imagem-de-fundo.ts";
+import { pedirAoOmni } from "../../lib/pedir-ao-omni.ts";
 import { confirmar } from "../comum/Confirmacao.tsx";
 
 /**
@@ -149,10 +150,9 @@ export function EscolherFundo({ chatId }: { chatId: string }) {
     setEnviando(true);
     try {
       const imagem = await prepararImagemDeFundo(escolhido);
-      const r = await fetch(`/api/whatsapp/fundo?conversa=${encodeURIComponent(chatId)}`, { method: "POST", body: imagem, headers: { "Content-Type": imagem.type } });
-      const corpo = (await r.json().catch(() => ({}))) as { fundo?: string; erro?: string };
-      if (!r.ok || !corpo.fundo) throw new Error(corpo.erro ?? "Não foi possível usar esta imagem.");
-      const fundo = corpo.fundo;
+      const naoDeu = "Não foi possível usar esta imagem.";
+      const { fundo } = await pedirAoOmni<{ fundo: string }>(`/api/whatsapp/fundo?conversa=${encodeURIComponent(chatId)}`, { method: "POST", body: imagem, headers: { "Content-Type": imagem.type } }, naoDeu);
+      if (!fundo) throw new Error(naoDeu);
       mudarNaTela((base) => ({ ...base, conversas: { ...base.conversas, [chatId]: fundo } }));
       void qc.invalidateQueries({ queryKey: CHAVE });
     } catch (error) {

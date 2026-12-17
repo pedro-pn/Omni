@@ -10,6 +10,7 @@ import { apagarMeuStatus, marcarStatusVisto, statusDoWhatsApp, type StatusDeAlgu
 import { Carregando } from "../comum/Carregando.tsx";
 import { avisar, confirmar } from "../comum/Confirmacao.tsx";
 import { fotoEmPe } from "../../lib/foto-em-pe.ts";
+import { pedirAoOmni } from "../../lib/pedir-ao-omni.ts";
 import { TextoFormatado } from "../comum/TextoFormatado.tsx";
 import { Avatar } from "./Avatar.tsx";
 
@@ -317,9 +318,7 @@ function DialogoPostarStatus({ real, fechar }: { real: boolean; fechar: () => vo
       form.set("texto", texto);
       if (modo === "texto") form.set("fundo", fundo);
       if (modo === "midia" && arquivo) form.set("arquivo", await fotoEmPe(arquivo));
-      const r = await fetch("/api/whatsapp/postar-status", { method: "POST", body: form });
-      const corpo = (await r.json().catch(() => ({}))) as { erro?: string };
-      if (!r.ok) throw new Error(corpo.erro ?? "O status não saiu.");
+      await pedirAoOmni("/api/whatsapp/postar-status", { method: "POST", body: form }, "O status não saiu.");
     },
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: CHAVE_STATUS });

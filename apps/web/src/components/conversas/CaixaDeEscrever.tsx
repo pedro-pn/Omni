@@ -20,6 +20,7 @@ import { useContaComercial } from "./Comercial.tsx";
 import { consultaDeResposta, filtrarRespostas, inserirResposta, type RespostaRapida } from "../../lib/comercial.ts";
 import { LIMITE_DO_ARQUIVO, MAX_ARQUIVO_DIRETO, MAX_ARQUIVO_WHATSAPP, vaiEmPartes } from "../../lib/arquivo-grande.ts";
 import { enviarArquivo } from "../../lib/enviar-arquivo-whatsapp.ts";
+import { pedirAoOmni } from "../../lib/pedir-ao-omni.ts";
 import { EVENTO_EDITAR_IMAGEM, IMAGEM_EDITAVEL, type PedidoDeEdicao } from "../../lib/editar-imagem.ts";
 import { CampoFormatado } from "../comum/CampoFormatado.tsx";
 import { avisar } from "../comum/Confirmacao.tsx";
@@ -282,10 +283,7 @@ export function CaixaDeEscrever({
       form.set("chatId", conversa.id);
       form.set("voz", "1");
       form.set("arquivo", voz);
-      const r = await fetch("/api/whatsapp/arquivo", { method: "POST", body: form });
-      const corpo = (await r.json().catch(() => ({}))) as { erro?: string };
-      if (!r.ok) throw new Error(corpo.erro ?? "Não foi possível enviar o áudio.");
-      return corpo;
+      return pedirAoOmni("/api/whatsapp/arquivo", { method: "POST", body: form }, "Não foi possível enviar o áudio.");
     },
     onMutate: () => avisarEnvioNaConversa(conversa.id),
     onSuccess: () => void qc.invalidateQueries({ queryKey: ["whatsapp", "mensagens", conversa.id] }),

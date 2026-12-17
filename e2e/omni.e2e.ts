@@ -319,6 +319,20 @@ describe("Omni de ponta a ponta", () => {
     await lado.getByRole("button", { name: "Adicionar contato" }).waitFor();
     await page.keyboard.press("Escape");
     await expect.poll(() => lado.count()).toBe(0);
+    // Enviar no meio de um deploy (17/12/2026): a resposta é a página de manutenção, e a conversa mostra uma
+    // frase, não o HTML; o texto volta para a caixa.
+    await page.route("**/_serverFn/**", (r) =>
+      r.request().method() === "POST"
+        ? r.fulfill({ status: 503, contentType: "text/html; charset=utf-8", body: "<!doctype html><html><head><title>Omni em manutenção</title></head><body></body></html>" })
+        : r.continue(),
+    );
+    const caixa = conversa.getByPlaceholder(/^Responder pelo/);
+    await caixa.fill("Mensagem no meio do deploy");
+    await caixa.press("Enter");
+    await conversa.getByText("O Omni está sendo atualizado. Tente de novo em instantes.").waitFor();
+    expect(await conversa.getByText(/doctype/i).count()).toBe(0);
+    expect(await caixa.inputValue()).toBe("Mensagem no meio do deploy");
+    await page.unroute("**/_serverFn/**");
     expect(erros).toEqual([]);
     await owner.query("DELETE FROM whatsapp_numbers WHERE id = $1", [n.id]);
     await owner.query("UPDATE people SET active = false WHERE email = $1", [email]);
