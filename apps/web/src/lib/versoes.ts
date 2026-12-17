@@ -16,6 +16,14 @@ export type Versao = {
 
 export const VERSOES: Versao[] = [
   {
+    numero: "2026.12.17",
+    novidades: [
+      "WhatsApp: nos grupos, toque no nome ou na foto de quem escreveu para ver os dados da pessoa ao lado: foto, telefone, recado, Conversar e Adicionar contato.",
+      "Ao passar o mouse na foto e no nome no alto da conversa, da missão ou do contato, eles acendem e uma seta aparece: um toque ali abre os dados.",
+    ],
+    correcoes: [],
+  },
+  {
     numero: "2026.12.16",
     novidades: [
       "WhatsApp: agora dá para enviar arquivos de até 2 GB, o limite do próprio WhatsApp (antes, 500 MB). Acima de 16 MB, saem como documento, sem perder qualidade.",

@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAbrirDados } from "../conversas/DadosDaConversa.tsx";
+import { BotaoDoTopo, TopoClicavel } from "../comum/TopoClicavel.tsx";
 import { separadorDoDia } from "../../lib/datas-sp.ts";
 import {
   ArrowLeft,
@@ -542,22 +543,17 @@ export function PainelContatoEmail({
           <ArrowLeft size={20} />
         </button>
         {/* Tocar no nome abre os dados do contato ao lado (agenda da empresa, Prisma). */}
-        <button
-          type="button"
-          onClick={() => abrirDados?.("dados")}
-          disabled={!abrirDados}
-          title={abrirDados ? "Dados do contato" : undefined}
-          className="flex min-w-0 items-center gap-3 text-left disabled:cursor-default"
-        >
-          <Avatar c={contato} />
-          <span className="min-w-0">
-            <span className="block truncate font-semibold">{contato.nome}</span>
-            <span className="block truncate text-sm text-muted">
-              {contato.enderecos.join(", ")}
-              {contato.empresa ? ` · ${contato.empresa}` : ""}
-            </span>
-          </span>
-        </button>
+        <TopoClicavel foto={<Avatar c={contato} />}>
+          <h2 className="font-semibold">
+            <BotaoDoTopo onAbrir={abrirDados ? () => abrirDados("dados") : undefined} titulo="Dados do contato">
+              {contato.nome}
+            </BotaoDoTopo>
+          </h2>
+          <p className="truncate text-sm text-muted">
+            {contato.enderecos.join(", ")}
+            {contato.empresa ? ` · ${contato.empresa}` : ""}
+          </p>
+        </TopoClicavel>
         <div className="ml-auto flex items-center gap-2">
           <button
             type="button"

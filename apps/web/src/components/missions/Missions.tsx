@@ -54,6 +54,7 @@ import {
   useRelatoriosDaMissao,
 } from "./RelatoriosMissao.tsx";
 import { useAbrirDados } from "../conversas/DadosDaConversa.tsx";
+import { BotaoDoTopo, TopoClicavel } from "../comum/TopoClicavel.tsx";
 import { TudoDaMissao } from "./TudoDaMissao.tsx";
 import { ParticipantesMissao } from "./ParticipantesMissao.tsx";
 import { AcessoMissao } from "./AcessoMissao.tsx";
@@ -619,25 +620,20 @@ export function MissionDetail({
           <ArrowLeft size={20} />
         </button>
         {/* Como no WhatsApp Web: tocar no nome abre os dados da missão (e do grupo) ao lado. */}
-        <button
-          type="button"
-          onClick={() => abrirDados?.("dados")}
-          disabled={!abrirDados}
-          title={abrirDados ? "Dados da missão" : undefined}
-          className="flex min-w-0 items-center gap-3 text-left disabled:cursor-default"
+        <TopoClicavel
+          foto={
+            <span className="flex size-10 items-center justify-center rounded-full bg-floresta text-white">
+              <Users size={18} aria-hidden />
+            </span>
+          }
         >
-          <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-floresta text-white">
-            <Users size={18} aria-hidden />
-          </span>
-          <span className="min-w-0">
-            <span className="block truncate font-semibold">
+          <h2 className="font-semibold">
+            <BotaoDoTopo onAbrir={abrirDados ? () => abrirDados("dados") : undefined} titulo="Dados da missão">
               {tituloMissao(missao.code, missao.clientName)}
-            </span>
-            <span className="block truncate text-sm text-muted">
-              {etapaResumo(missao.stage)}
-            </span>
-          </span>
-        </button>
+            </BotaoDoTopo>
+          </h2>
+          <p className="truncate text-sm text-muted">{etapaResumo(missao.stage)}</p>
+        </TopoClicavel>
       </header>
       <nav aria-label="Abas da missão" className="border-b border-linha bg-superficie">
         <FaixaRolavel ativa={aba} classeFaixa="gap-1 px-3">

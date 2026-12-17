@@ -223,6 +223,36 @@ html.tela-unica body {
 /* Tema escuro: o centro (o "F" verde) fica branco, como o modo adaptativo do filtroAPP. */
 :root[data-theme="dark"] .omni-carregando { --omni-carregando-centro: brightness(0) invert(1); }
 
+/* Foto e nome no alto da conversa, da missão e do contato (TopoClicavel.tsx): acende onde o toque abre os
+   dados. O destaque segue o botão do nome, cuja área cobre o bloco; no celular (sem mouse) só o toque. */
+.topo-clicavel { transition: background-color 160ms ease-out; }
+.topo-clicavel__foto { transition: scale 200ms ease-out, box-shadow 160ms ease-out; }
+.topo-clicavel__seta { display: none; opacity: 0; pointer-events: none; transition: opacity 160ms ease-out, translate 200ms ease-out; }
+.topo-clicavel__botao::after { content: ""; position: absolute; inset: 0; }
+.topo-clicavel__botao:focus-visible { outline: none; }
+.topo-clicavel:has(.topo-clicavel__botao:focus-visible) { outline: 2px solid var(--azul); outline-offset: 2px; }
+.topo-clicavel:has(.topo-clicavel__botao:active) { background-color: var(--superficie-2); }
+@media (hover: hover) {
+  .topo-clicavel:has(.topo-clicavel__botao) .topo-clicavel__seta { display: block; }
+  .topo-clicavel:has(.topo-clicavel__botao:is(:hover, :focus-visible)) {
+    background-color: var(--superficie-2);
+    /* O vão separa o anel da foto: sem foto, o avatar é do mesmo verde. */
+    .topo-clicavel__foto { box-shadow: 0 0 0 2px var(--superficie-2), 0 0 0 3.5px var(--floresta-texto); }
+    .topo-clicavel__seta { opacity: 1; }
+  }
+}
+/* Foto de quem escreveu no grupo: o anel mostra que abre os dados da pessoa. */
+.foto-clicavel { transition: scale 200ms ease-out, box-shadow 160ms ease-out; }
+@media (hover: hover) { .foto-clicavel:hover { box-shadow: 0 0 0 2px var(--superficie), 0 0 0 3.5px var(--floresta-texto); } }
+@media (prefers-reduced-motion: no-preference) {
+  .topo-clicavel__seta { translate: -6px 0; }
+  .topo-clicavel:has(.topo-clicavel__botao:active) .topo-clicavel__foto, .foto-clicavel:active { scale: 0.96; }
+  @media (hover: hover) {
+    .topo-clicavel:has(.topo-clicavel__botao:is(:hover, :focus-visible)) .topo-clicavel__seta { translate: 0 0; }
+    .topo-clicavel:has(.topo-clicavel__botao:is(:hover, :focus-visible):not(:active)) .topo-clicavel__foto, .foto-clicavel:hover:not(:active) { scale: 1.06; }
+  }
+}
+
 /* Plano de fundo das conversas (0113): o desenho em SVG tem versão clara e escura nas variáveis do
    elemento (lib/fundos-desenhos.ts); aqui o tema escolhe. A imagem própria vem no estilo do elemento. */
 .fundo-conversa { background-image: var(--desenho-claro, none); }

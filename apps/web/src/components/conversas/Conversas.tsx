@@ -121,6 +121,8 @@ import { blocosDaConversa } from "../../lib/sequencias.ts";
 import { copiaMelhor } from "../../lib/missoes-whatsapp.ts";
 import { favoritarConversa, fixarConversa, mensagensFavoritas, salvarContatoWhatsApp } from "../../lib/whatsapp-acoes-fns.ts";
 import { corDoAutor, FotoDoAutor } from "./AutorDoGrupo.tsx";
+import { BotaoDoTopo, TopoClicavel } from "../comum/TopoClicavel.tsx";
+import { JID_DE_PESSOA, telefoneDoJid } from "../../lib/nomes-whatsapp.ts";
 import { ATRIBUTO_SELECIONAVEL, useArrastarParaSelecionar } from "./ArrastarParaSelecionar.ts";
 import {
   BarraDeFixadas,
@@ -1181,15 +1183,13 @@ async function abrirConversaComTelefone(numberId: string, telefone: string) {
   }
 }
 
-/** Telefone de um endereço do WhatsApp (o @lid não tem). */
-const telefoneDoJid = (jid: string | null | undefined) => /^(\d{8,15})@s\.whatsapp\.net$/.exec(jid ?? "")?.[1] ?? null;
-
 function Balao({
   m,
   grupo,
   numberId,
   meuTelefone = null,
   inicio = true,
+  onAutor,
 }: {
   m: MensagemWhatsApp;
   grupo: boolean;
@@ -1198,6 +1198,8 @@ function Balao({
   /** Telefone do meu número (o DDD do número escrito sem DDD). */
   meuTelefone?: string | null;
   /** Primeira de uma sequência da mesma pessoa (grupo: o nome; a foto fica ao lado da sequência). */ inicio?: boolean;
+  /** Grupo: tocar no nome de quem escreveu abre os dados da pessoa ao lado. */
+  onAutor?: () => void;
 }) {
   if (m.chamada) return <LinhaDeChamada m={m} />;
   const comAutor = grupo && !m.deMim;
@@ -1250,9 +1252,18 @@ function Balao({
         }`}
       >
         {comAutor && inicio && m.autor && (
-          <p className="mb-0.5 flex items-baseline gap-2 text-xs font-semibold" style={{ color: corDoAutor(m.autorId ?? m.autor) }}>
-            <span>{m.autor}</span>
-            {m.autorPerfil && <span className="truncate font-normal text-muted">~ {m.autorPerfil}</span>}
+          <p className="mb-0.5 flex text-xs font-semibold" style={{ color: corDoAutor(m.autorId ?? m.autor) }}>
+            {onAutor ? (
+              <button type="button" onClick={onAutor} title={`Dados de ${m.autor}`} className="group/autor flex min-w-0 cursor-pointer items-baseline gap-2 text-left">
+                <span className="underline-offset-2 group-hover/autor:underline">{m.autor}</span>
+                {m.autorPerfil && <span className="truncate font-normal text-muted">~ {m.autorPerfil}</span>}
+              </button>
+            ) : (
+              <span className="flex min-w-0 items-baseline gap-2">
+                <span>{m.autor}</span>
+                {m.autorPerfil && <span className="truncate font-normal text-muted">~ {m.autorPerfil}</span>}
+              </span>
+            )}
           </p>
         )}
         {m.ensaio && (
@@ -1402,6 +1413,14 @@ export function PainelConversa({
   const [selecionadas, setSelecionadas] = useState<Set<string> | null>(null);
   // Clicar numa mensagem e arrastar até outra seleciona as do caminho (como num gerenciador de arquivos).
   const arrastar = useArrastarParaSelecionar({ ativo: aba === "mensagens", selecionadas, definir: setSelecionadas });
+  // Grupo: tocar no nome ou na foto de quem escreveu abre os dados da pessoa ao lado (17/12/2026). Com a
+  // seleção aberta, o toque marca a mensagem, como no resto do balão.
+  const abrirPessoa = (jid: string | null | undefined) => {
+    if (!conversa.grupo || !abrirDados || selecionadas || !jid || !JID_DE_PESSOA.test(jid)) return undefined;
+    const a = autores.get(jid);
+    return () =>
+      abrirDados({ pessoa: { chatId: conversa.id, jid, nome: a?.nome ?? null, perfil: a?.perfil ?? null, numberId: conversa.numero.id, numeroParaConversar: numeroParaConversar ?? null } });
+  };
   // Esc desfaz a seleção, como no WhatsApp Web — depois do que estiver por cima dela: diálogo, menu da
   // mensagem ou a caixa de escrever, que trata o Esc dela (sair da edição) antes.
   useEffect(() => {
@@ -1568,24 +1587,9 @@ export function PainelConversa({
           <ArrowLeft size={20} />
         </button>
         {/* Como no WhatsApp Web: tocar na foto ou no nome abre os dados da conversa ao lado. */}
-        <button
-          type="button"
-          onClick={() => abrirDados?.("dados")}
-          disabled={!abrirDados}
-          aria-label={conversa.grupo ? "Dados do grupo" : "Dados do contato"}
-          className="shrink-0 rounded-full disabled:cursor-default"
-        >
-          <FotoConversa c={conversa} tamanho="size-10" />
-        </button>
-        <div className="min-w-0">
+        <TopoClicavel foto={<FotoConversa c={conversa} tamanho="size-10" />}>
           <NomeDaConversa conversa={conversa} onAbrir={abrirDados ? () => abrirDados("dados") : undefined} />
-          <button
-            type="button"
-            onClick={() => abrirDados?.("dados")}
-            disabled={!abrirDados}
-            aria-live="polite"
-            className={`block max-w-full truncate text-left text-sm disabled:cursor-default ${presenca?.escrevendo ? "font-medium text-floresta-texto" : "text-muted"}`}
-          >
+          <p aria-live="polite" className={`truncate text-sm ${presenca?.escrevendo ? "font-medium text-floresta-texto" : "text-muted"}`}>
             {presenca ? (
               presenca.texto
             ) : (
@@ -1593,8 +1597,8 @@ export function PainelConversa({
                 {conversa.grupo ? "Grupo" : (formatarTelefone(conversa.telefone) ?? "Contato")} · WhatsApp · {conversa.numero.rotulo}
               </>
             )}
-          </button>
-        </div>
+          </p>
+        </TopoClicavel>
         <div className="ml-auto flex items-center">
           {abrirDados && (
             <button
@@ -1721,7 +1725,7 @@ export function PainelConversa({
             );
             const balao = (x: (typeof itens)[number], inicio: boolean) =>
               x.k === "wa" ? (
-                <Balao m={x.m} grupo={conversa.grupo} numberId={numeroParaConversar} meuTelefone={meuTelefone} inicio={inicio} />
+                <Balao m={x.m} grupo={conversa.grupo} numberId={numeroParaConversar} meuTelefone={meuTelefone} inicio={inicio} onAutor={abrirPessoa(x.m.autorId)} />
               ) : (
                 <CartaoEmail e={x.e} onAbrir={(id) => contato?.onAbrirEmail(id)} />
               );
@@ -1734,13 +1738,22 @@ export function PainelConversa({
               );
             // Grupo: a sequência da mesma pessoa num bloco, com a foto ao lado acompanhando a rolagem
             // até a última mensagem dela (lib/sequencias.ts).
+            const foto = <FotoDoAutor chatId={conversa.id} autorId={autor.id} nome={autor.nome} />;
+            const abrirAutor = abrirPessoa(autor.id);
             return (
               <div key={item.id} data-msg={item.id}>
                 {cabeca}
                 <div className="flex gap-2">
                   <div className="w-8 shrink-0">
                     <div className="sticky top-2">
-                      <FotoDoAutor chatId={conversa.id} autorId={autor.id} nome={autor.nome} />
+                      {abrirAutor ? (
+                        // Só pelo mouse ou toque: no teclado, o mesmo botão é o nome, no balão.
+                        <button type="button" tabIndex={-1} onClick={abrirAutor} aria-label={`Dados de ${autor.nome ?? "quem escreveu"}`} className="foto-clicavel mt-0.5 block cursor-pointer rounded-full">
+                          {foto}
+                        </button>
+                      ) : (
+                        <div className="mt-0.5">{foto}</div>
+                      )}
                     </div>
                   </div>
                   <div className="min-w-0 flex-1 space-y-2">
@@ -2196,13 +2209,9 @@ function NomeDaConversa({ conversa, onAbrir }: { conversa: ConversaResumo; /** T
     return (
       <div className="min-w-0">
         <h2 className="flex min-w-0 items-center gap-1.5 font-semibold">
-          {onAbrir ? (
-            <button type="button" onClick={onAbrir} title={conversa.grupo ? "Dados do grupo" : "Dados do contato"} className="truncate text-left">
-              {conversa.nome}
-            </button>
-          ) : (
-            <span className="truncate">{conversa.nome}</span>
-          )}
+          <BotaoDoTopo onAbrir={onAbrir} titulo={conversa.grupo ? "Dados do grupo" : "Dados do contato"}>
+            {conversa.nome}
+          </BotaoDoTopo>
           {!conversa.salvo && conversa.perfil && <span className="truncate text-xs font-normal text-muted">~ {conversa.perfil}</span>}
           {!conversa.grupo && conversa.podeResponder && (conversa.salvo || !conversa.telefone) && (
             <button
@@ -2210,7 +2219,7 @@ function NomeDaConversa({ conversa, onAbrir }: { conversa: ConversaResumo; /** T
               onClick={() => setEditando(true)}
               aria-label="Editar contato"
               title="Editar contato"
-              className="shrink-0 rounded p-0.5 text-muted hover:text-ink"
+              className="relative z-10 shrink-0 rounded p-0.5 text-muted hover:text-ink"
             >
               <Pencil size={14} aria-hidden />
             </button>
@@ -2219,7 +2228,7 @@ function NomeDaConversa({ conversa, onAbrir }: { conversa: ConversaResumo; /** T
             <button
               type="button"
               onClick={() => setEditando(true)}
-              className="flex shrink-0 items-center gap-1 rounded-md border border-linha px-2 py-0.5 text-xs font-medium text-floresta-texto hover:bg-superficie-2"
+              className="relative z-10 flex shrink-0 items-center gap-1 rounded-md border border-linha bg-superficie px-2 py-0.5 text-xs font-medium text-floresta-texto hover:bg-superficie-2"
             >
               <UserPlus size={13} aria-hidden /> Adicionar contato
             </button>

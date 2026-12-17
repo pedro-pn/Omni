@@ -11,6 +11,12 @@ export type Agenda = Map<string, string>;
 
 const digitos = (s: string | null | undefined) => (s ?? "").replace(/\D/g, "");
 
+/** Endereço de uma pessoa no WhatsApp: pelo telefone ou pelo @lid (que não é o telefone). */
+export const JID_DE_PESSOA = /^\d{6,20}@(s\.whatsapp\.net|lid)$/;
+
+/** Telefone de um endereço do WhatsApp (o @lid não tem). */
+export const telefoneDoJid = (jid: string | null | undefined): string | null => /^(\d{8,15})@s\.whatsapp\.net$/.exec(jid ?? "")?.[1] ?? null;
+
 /** Agenda de um número: o nome salvo pelo JID, pelo @lid e pelo telefone (só dígitos). */
 export function montarAgenda(contatos: Array<{ jid: string; lid: string | null; phone: string | null; savedName: string }>): Agenda {
   const a: Agenda = new Map();

@@ -1,5 +1,7 @@
 import { useState } from "react";
 
+import { JID_DE_PESSOA } from "../../lib/nomes-whatsapp.ts";
+
 /**
  * Quem enviou, nos grupos (como no WhatsApp Web): cada pessoa com uma cor fixa (pelo identificador
  * no WhatsApp) no nome e, na primeira mensagem de uma sequência, a foto (ou as iniciais na cor).
@@ -24,12 +26,12 @@ const iniciais = (nome: string | null) =>
     .map((p) => p[0]!.toUpperCase())
     .join("") || "?";
 
-export function FotoDoAutor({ chatId, autorId, nome }: { chatId: string; autorId: string | null | undefined; nome: string | null }) {
+export function FotoDoAutor({ chatId, autorId, nome, tamanho = "size-8 text-xs" }: { chatId: string; autorId: string | null | undefined; nome: string | null; /** Classes do tamanho e das iniciais. */ tamanho?: string }) {
   const [semFoto, setSemFoto] = useState(false);
   const cor = corDoAutor(autorId ?? nome);
-  const temId = Boolean(autorId && /^\d{6,20}@(s\.whatsapp\.net|lid)$/.test(autorId));
+  const temId = Boolean(autorId && JID_DE_PESSOA.test(autorId));
   return (
-    <span className="mt-0.5 flex size-8 shrink-0 items-center justify-center overflow-hidden rounded-full text-xs font-semibold text-white" style={{ backgroundColor: cor }} aria-hidden>
+    <span className={`flex ${tamanho} shrink-0 items-center justify-center overflow-hidden rounded-full font-semibold text-white`} style={{ backgroundColor: cor }} aria-hidden>
       {temId && !semFoto ? (
         <img
           src={`/api/whatsapp/foto-participante/${chatId}?p=${encodeURIComponent(autorId!)}`}
