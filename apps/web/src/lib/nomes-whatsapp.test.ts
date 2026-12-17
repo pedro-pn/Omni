@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { nomeDaMencao, montarAgenda, nomeDaConversa, nomeDoAutor } from "./nomes-whatsapp.ts";
+import { JID_DE_PESSOA, nomeDaMencao, montarAgenda, nomeDaConversa, nomeDoAutor, telefoneDoJid } from "./nomes-whatsapp.ts";
 
 const agenda = montarAgenda([{ jid: "5547900000011@s.whatsapp.net", lid: "999001@lid", phone: "5547900000011", savedName: "Ana (obra)" }]);
 const pessoa = (extra: Partial<Parameters<typeof nomeDaConversa>[0]>) => ({ grupo: false, nome: "Ana Perfil", nomeManual: false, telefone: "5547900000011", jid: "5547900000011@s.whatsapp.net", lid: null, ...extra });
@@ -18,6 +18,13 @@ describe("nomes do WhatsApp como no WhatsApp Web", () => {
     expect(nomeDaConversa(pessoa({ telefone: "5547900000078", nomeManual: true, nome: "Fornecedor X" }), agenda)).toMatchObject({ nome: "Fornecedor X", salvo: true });
     expect(nomeDaConversa(pessoa({ telefone: "5547900000078" }), null)).toMatchObject({ nome: "Ana Perfil" });
     expect(nomeDaConversa(pessoa({ grupo: true, nome: "Obra" }), agenda)).toMatchObject({ nome: "Obra" });
+  });
+  it("endereço de pessoa: o telefone só quando o JID é o número; grupo e aparelho não são pessoa", () => {
+    expect(telefoneDoJid("5547900000011@s.whatsapp.net")).toBe("5547900000011");
+    expect(telefoneDoJid("999001000000@lid")).toBeNull();
+    expect(telefoneDoJid(null)).toBeNull();
+    for (const j of ["5547900000011@s.whatsapp.net", "999001000000@lid"]) expect(JID_DE_PESSOA.test(j)).toBe(true);
+    for (const j of ["120363000000000000@g.us", "5547900000011:12@s.whatsapp.net", "status@broadcast"]) expect(JID_DE_PESSOA.test(j)).toBe(false);
   });
   it("autor no grupo", () => {
     expect(nomeDoAutor("5547900000011@s.whatsapp.net", "Ana Perfil", agenda)).toEqual({ autor: "Ana (obra)", perfil: null });

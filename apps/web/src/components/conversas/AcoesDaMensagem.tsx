@@ -524,7 +524,7 @@ export function EditandoMensagem({ m, onFechar }: { m: MensagemWhatsApp; onFecha
 }
 
 /** Adicionar contato (pessoa de um grupo): salva na agenda do celular do número, como no WhatsApp Web. */
-function DialogoContato({ numberId, telefone, sugestao, fechar, aoSalvar }: { numberId: string; telefone: string; sugestao: string; fechar: () => void; aoSalvar: (aviso: string) => void }) {
+export function DialogoContato({ numberId, telefone, sugestao, fechar, aoSalvar }: { numberId: string; telefone: string; sugestao: string; fechar: () => void; aoSalvar: (aviso: string) => void }) {
   const dialogo = useRef<HTMLDialogElement>(null);
   const [nome, setNome] = useState(sugestao);
   const qc = useQueryClient();

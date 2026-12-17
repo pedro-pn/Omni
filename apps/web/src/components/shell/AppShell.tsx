@@ -25,7 +25,8 @@ import { acharContato, FiltrosDaCaixa, juntarContatos, ListaUnica, PainelContato
 import { eConversaPrivada, grupoDeCadaMissao } from "../../lib/missoes-whatsapp.ts";
 import { horaComRascunho, useHorasDosRascunhos } from "../../lib/rascunhos.ts";
 import { useSomDasNotificacoes } from "./SomDasNotificacoes.ts";
-import { AbrirDadosContexto, PainelDeBusca, PainelDeDados } from "../conversas/DadosDaConversa.tsx";
+import { AbrirDadosContexto, PainelDeBusca, PainelDeDados, type PainelAoLado } from "../conversas/DadosDaConversa.tsx";
+import { PainelDaPessoa } from "../conversas/PessoaDoGrupo.tsx";
 import { DialogoAtalhos } from "../conversas/Atalhos.tsx";
 import { ListaDeStatus, ProvedorDeStatus, useStatusDoWhatsApp } from "../conversas/Status.tsx";
 import { acaoDoAtalho, vizinhaNaLista, type AcaoDeAtalho } from "../../lib/atalhos.ts";
@@ -82,8 +83,8 @@ export function AppShell({ me }: { me: Me }) {
   const [tarefaDoAviso, setTarefaDoAviso] = useState<string | null>(null);
   const [filtroRevisao, setFiltroRevisao] = useState<FiltroRevisao>("todas");
   // Dados da conversa/missão (como no WhatsApp Web): abre ao tocar no nome no alto; fecha ao trocar.
-  const [painelLado, setPainelLado] = useState<null | "dados" | "busca">(null);
-  const abrirDados = useCallback((qual: "dados" | "busca" = "dados") => setPainelLado(qual), []);
+  const [painelLado, setPainelLado] = useState<null | PainelAoLado>(null);
+  const abrirDados = useCallback((qual: PainelAoLado = "dados") => setPainelLado(qual), []);
   const fecharLado = useCallback(() => setPainelLado(null), []);
   // Links: tarefa (/?task=ID, o formato do Foco, ou /?tarefa=ID), missão (/?missao=ID&aba=interno),
   // conversa (/?conversa=ID) e aba (/?ver=tarefas) — também o que a notificação do celular abre.
@@ -359,7 +360,9 @@ export function AppShell({ me }: { me: Me }) {
   const conversaDaBusca = painelLado === "busca" ? (missao ? (gruposDasMissoes.get(missao.id) ?? null) : conversa) : null;
   // Som de notificação (WhatsApp, e-mail novo e sino), com a conversa aberta como já lida.
   useSomDasNotificacoes(conversas.data, conversa?.id ?? (missao ? (gruposDasMissoes.get(missao.id)?.id ?? null) : null), !semAcesso);
-  const temDados = (painelLado === "dados" && Boolean(missao || conversa || unico)) || Boolean(conversaDaBusca);
+  // Quem escreveu no grupo (tocar no nome ou na foto na conversa).
+  const pessoaDoLado = painelLado && typeof painelLado === "object" && (missao || conversa) ? painelLado.pessoa : null;
+  const temDados = (painelLado === "dados" && Boolean(missao || conversa || unico)) || Boolean(conversaDaBusca) || Boolean(pessoaDoLado);
   // relative + overflow-hidden: nada posicionado lá dentro (ex.: rótulo sr-only no fim de um
   // painel comprido) pode aumentar a página e criar uma rolagem da página inteira.
   return (
@@ -625,7 +628,9 @@ export function AppShell({ me }: { me: Me }) {
           aria-label="Dados"
           className="fixed inset-0 z-40 flex flex-col border-linha bg-superficie pt-[env(safe-area-inset-top)] sm:left-auto sm:w-[400px] sm:border-l sm:shadow-xl xl:static xl:z-auto xl:w-auto xl:pt-0 xl:shadow-none"
         >
-          {conversaDaBusca ? (
+          {pessoaDoLado ? (
+            <PainelDaPessoa key={pessoaDoLado.jid} pessoa={pessoaDoLado} onFechar={fecharLado} />
+          ) : conversaDaBusca ? (
             <PainelDeBusca key={conversaDaBusca.id} conversa={conversaDaBusca} onFechar={fecharLado} />
           ) : missao ? (
             <PainelDeDados

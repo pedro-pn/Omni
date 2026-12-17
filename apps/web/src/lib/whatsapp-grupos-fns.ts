@@ -3,16 +3,17 @@ import { schema, withPerson, type Db } from "@omni/db";
 import { WhatsAppError } from "@omni/integrations/whatsapp";
 import { createServerFn } from "@tanstack/react-start";
 import { getRequest } from "@tanstack/react-start/server";
-import { and, desc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
 import { z } from "zod";
 
 import { getPool } from "../server/db.ts";
 import { getEnv } from "../server/env.ts";
+import { mencoesDasMensagens } from "../server/mencoes.ts";
 import { exigirModulo } from "../server/modulos.ts";
 import { personIdFromRequest } from "../server/session.ts";
 import { getWhatsApp } from "../server/whatsapp.ts";
 import { ErroParaTela } from "./erros.ts";
-import { montarAgenda, nomeDoAutor, type Agenda } from "./nomes-whatsapp.ts";
+import { JID_DE_PESSOA, montarAgenda, nomeDaConversa, nomeDoAutor, telefoneDoJid, type Agenda } from "./nomes-whatsapp.ts";
 import { LINK_POSTGRES } from "./links.ts";
 
 /**
@@ -156,6 +157,73 @@ export const dadosDaConversa = createServerFn({ method: "GET" })
       // WhatsApp fora do ar ou lento: o painel mostra o que o Omni já sabe.
     }
     return r;
+  });
+
+export type DadosDaPessoaDoGrupo = {
+  nome: string;
+  /** Nome de perfil de quem não está na agenda ("~ Nome"). */
+  perfil: string | null;
+  telefone: string | null;
+  /** Dá para salvar na agenda: é do meu número, tem telefone e ainda não está salva. */
+  podeSalvar: boolean;
+  recado: string | null;
+  comercial: { descricao: string | null; email: string | null; site: string | null } | null;
+};
+
+/**
+ * Quem escreveu no grupo (tocar no nome ou na foto dela na conversa; 17/12/2026): nome, telefone —
+ * também quando o WhatsApp só manda o @lid —, recado e dados comerciais. Só de quem está no grupo que
+ * a pessoa vê: sem ser a dona do número, só de quem escreveu nele (não serve para consultar outros números).
+ */
+export const dadosDaPessoaDoGrupo = createServerFn({ method: "GET" })
+  .validator(z.object({ chatId: z.uuid(), jid: z.string().regex(JID_DE_PESSOA, "Participante inválido.") }))
+  .handler(async ({ data }): Promise<DadosDaPessoaDoGrupo> => {
+    const personId = await pessoa();
+    const { c, r } = await withPerson(getPool(), personId, async (db) => {
+      const c = await conversa(db, personId, data.chatId);
+      if (!c.grupo) throw new ErroParaTela("Esta conversa não é um grupo.");
+      const m = schema.whatsappMessages;
+      const [escrita] = await db
+        .select({ nome: m.authorName })
+        .from(m)
+        .where(and(eq(m.chatId, data.chatId), eq(m.authorJid, data.jid)))
+        .orderBy(sql`${m.authorName} IS NULL`, desc(m.sentAt))
+        .limit(1);
+      // A dona do número também vê o histórico do aparelho, que não passa pelo banco.
+      if (!escrita && !c.minha) throw new ErroParaTela("Esta pessoa não escreveu neste grupo.");
+      const telefone =
+        telefoneDoJid(data.jid) ??
+        (await mencoesDasMensagens(db, { id: data.chatId, numberId: c.numberId, jid: c.jid, grupo: true }, [{ id: data.chatId, mentions: [data.jid], authorJid: null, authorName: null }], null)).get(data.chatId)?.[0]?.telefone ??
+        null;
+      const k = schema.whatsappContacts;
+      const salvos = await db
+        .select()
+        .from(k)
+        .where(and(eq(k.numberId, c.numberId), or(inArray(k.jid, telefone ? [data.jid, `${telefone}@s.whatsapp.net`] : [data.jid]), eq(k.lid, data.jid), telefone ? eq(k.phone, telefone) : undefined)));
+      const [privada] = telefone
+        ? await db
+            .select({ nome: schema.whatsappChats.name, manual: schema.whatsappChats.nameManual })
+            .from(schema.whatsappChats)
+            .where(and(eq(schema.whatsappChats.numberId, c.numberId), eq(schema.whatsappChats.isGroup, false), eq(schema.whatsappChats.phone, telefone)))
+            .limit(1)
+        : [];
+      const manual = Boolean(privada?.manual && privada.nome);
+      // A agenda só vale para a dona do número (0088); para os outros, o nome de perfil, como na conversa.
+      const agenda = c.agendaLida && c.minha ? montarAgenda(salvos) : null;
+      const n = nomeDaConversa({ grupo: false, nome: manual ? privada!.nome : (escrita?.nome ?? privada?.nome ?? null), nomeManual: manual, telefone, jid: data.jid, lid: null }, agenda);
+      const r: DadosDaPessoaDoGrupo = { nome: n.nome, perfil: n.perfil, telefone, podeSalvar: Boolean(agenda && telefone && !n.salvo), recado: null, comercial: null };
+      return { c, r };
+    });
+    const w = getWhatsApp();
+    if (!w || !c.conectado || !r.telefone) return r;
+    try {
+      const p = await w.whatsapp.perfil(c.instancia, r.telefone);
+      return { ...r, recado: p?.recado ?? null, comercial: p?.comercial ?? null };
+    } catch (error) {
+      // WhatsApp fora do ar ou lento: fica o que o Omni já sabe.
+      if (!(error instanceof WhatsAppError)) throw error;
+      return r;
+    }
   });
 
 export type ItemDaConversa = { id: string; tipo: string; texto: string | null; arquivo: string | null; em: string; autor: string | null; deMim: boolean };

@@ -269,4 +269,58 @@ describe("Omni de ponta a ponta", () => {
     await owner.query("UPDATE missions SET is_active = false WHERE id = $1", [m.id]);
     await owner.query("UPDATE people SET active = false WHERE email = $1", [email]);
   });
+
+  it("grupo do WhatsApp: o topo abre os dados do grupo; o nome e a foto de quem escreveu, os dados da pessoa", async () => {
+    const marca = String(Date.now());
+    const email = `e2e.grupo.${marca}@omni.invalid`;
+    const eu = await pessoa(email, ["operacao"]);
+    // Desconectado: nada é pedido ao WhatsApp. A agenda lida tem a Ana; o Bruno não está salvo.
+    const [n] = (
+      await owner.query(
+        "INSERT INTO whatsapp_numbers (instance_name, label, purpose, owner_person_id, status, contacts_synced_at) VALUES ($1, 'Número e2e', 'operacao', $2, 'desconectado', now()) RETURNING id",
+        [`omni-e2e${marca}`, eu],
+      )
+    ).rows;
+    await owner.query("INSERT INTO whatsapp_contacts (number_id, jid, phone, saved_name) VALUES ($1, '5547900000011@s.whatsapp.net', '5547900000011', 'Ana Campo')", [n.id]);
+    const [c] = (
+      await owner.query(
+        "INSERT INTO whatsapp_chats (number_id, jid, is_group, name, last_message_at, last_preview) VALUES ($1, $2, true, 'Obra fictícia', now(), 'Tudo certo.') RETURNING id",
+        [n.id, `${marca}00000@g.us`],
+      )
+    ).rows;
+    await owner.query(
+      `INSERT INTO whatsapp_messages (chat_id, wa_id, from_me, author_jid, author_name, kind, body, sent_at) VALUES
+         ($1, $2 || 'A', false, '5547900000011@s.whatsapp.net', 'Ana Perfil', 'texto', 'Chegamos ao cliente.', now() - interval '2 minutes'),
+         ($1, $2 || 'B', false, '5547900000078@s.whatsapp.net', 'Bruno', 'texto', 'Tudo certo.', now() - interval '1 minute')`,
+      [c.id, marca],
+    );
+    const { page, erros } = await entrar(email, "/?ver=conversas");
+    await page.getByRole("button", { name: /Obra fictícia/ }).first().click();
+    const conversa = page.getByRole("main");
+    const lado = page.getByRole("complementary", { name: "Dados" });
+    // O topo: acende com o mouse em qualquer ponto do bloco (aqui, a foto), e o toque ali abre os dados.
+    const topo = conversa.locator(".topo-clicavel");
+    const seta = topo.locator(".topo-clicavel__seta");
+    expect(await seta.evaluate((e) => getComputedStyle(e).opacity)).toBe("0");
+    const b = (await topo.boundingBox())!;
+    await page.mouse.move(b.x + 25, b.y + b.height / 2);
+    await expect.poll(() => seta.evaluate((e) => getComputedStyle(e).opacity)).toBe("1");
+    await page.mouse.click(b.x + 25, b.y + b.height / 2);
+    await lado.getByRole("heading", { name: "Dados do grupo" }).waitFor();
+    // Pelo nome: quem está na agenda, com o telefone embaixo.
+    await conversa.getByRole("button", { name: "Ana Campo", exact: true }).click();
+    await lado.getByRole("heading", { name: "Ana Campo" }).waitFor();
+    await lado.getByText("(47) 90000-0011").waitFor();
+    expect(await lado.getByRole("button", { name: "Adicionar contato" }).count()).toBe(0);
+    // Pela foto: quem não está, pelo número e o nome de perfil, com Adicionar contato.
+    await conversa.getByRole("button", { name: "Dados de (47) 90000-0078" }).click();
+    await lado.getByRole("heading", { name: "(47) 90000-0078" }).waitFor();
+    await lado.getByText("~ Bruno").waitFor();
+    await lado.getByRole("button", { name: "Adicionar contato" }).waitFor();
+    await page.keyboard.press("Escape");
+    await expect.poll(() => lado.count()).toBe(0);
+    expect(erros).toEqual([]);
+    await owner.query("DELETE FROM whatsapp_numbers WHERE id = $1", [n.id]);
+    await owner.query("UPDATE people SET active = false WHERE email = $1", [email]);
+  });
 });

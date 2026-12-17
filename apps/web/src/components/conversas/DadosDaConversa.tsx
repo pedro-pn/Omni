@@ -34,6 +34,7 @@ import { linksDoTexto } from "../../lib/links.ts";
 import { Avatar, fotoDoContato } from "./Avatar.tsx";
 import { TextoComLinks } from "./Links.tsx";
 import { EscolherConversas } from "./EscolherConversas.tsx";
+import type { PessoaDoGrupo } from "./PessoaDoGrupo.tsx";
 import { compartilharContato, listarConversas } from "../../lib/conversas-fns.ts";
 import { confirmar } from "../comum/Confirmacao.tsx";
 
@@ -43,8 +44,9 @@ import { confirmar } from "../comum/Confirmacao.tsx";
  * dá para mudar no grupo. Substitui a coluna fixa da direita ("Missão"/"Contexto").
  */
 
-/** Abre o painel ao lado: os dados ou a pesquisa na conversa (a tela principal fornece; sem ela, o nome no alto não é botão). */
-export const AbrirDadosContexto = createContext<((qual?: "dados" | "busca") => void) | null>(null);
+/** Abre o painel ao lado: os dados, a pesquisa na conversa ou quem escreveu no grupo (a tela principal fornece; sem ela, o nome no alto não é botão). */
+export type PainelAoLado = "dados" | "busca" | { pessoa: PessoaDoGrupo };
+export const AbrirDadosContexto = createContext<((qual?: PainelAoLado) => void) | null>(null);
 export const useAbrirDados = () => useContext(AbrirDadosContexto);
 
 const erroDe = (e: unknown, padrao: string) => (e instanceof Error && e.message ? e.message : padrao);
@@ -94,7 +96,7 @@ export function PainelDeDados({
         {conversa && dados.data && !dados.data.real && dados.data.minha && (
           <p className="mx-4 rounded-md bg-amber-100 px-3 py-2 text-xs text-amber-950">Neste ambiente as mudanças não vão ao WhatsApp (modo de ensaio).</p>
         )}
-        {conversa && !conversa.grupo && <Recado dados={dados.data} />}
+        {conversa && !conversa.grupo && <DadosComerciais perfil={dados.data?.perfil} />}
         {conversa?.grupo && <Descricao conversa={conversa} dados={dados.data} />}
         {conversa && (
           <button type="button" onClick={() => setVista("midia")} className="flex w-full items-center justify-between bg-superficie px-4 py-3 text-left hover:bg-superficie-2">
@@ -367,8 +369,8 @@ function Topo({ conversa, dados }: { conversa: ConversaResumo; dados: Dados | un
   );
 }
 
-function Recado({ dados }: { dados: Dados | undefined }) {
-  const p = dados?.perfil;
+/** Recado e, na conta comercial, descrição, e-mail e site (contato ou quem escreveu no grupo). */
+export function DadosComerciais({ perfil: p }: { perfil: Pick<NonNullable<Dados["perfil"]>, "recado" | "comercial"> | null | undefined }) {
   if (!p || (!p.recado && !p.comercial)) return null;
   return (
     <section className="space-y-3 bg-superficie px-4 py-3 text-sm">
