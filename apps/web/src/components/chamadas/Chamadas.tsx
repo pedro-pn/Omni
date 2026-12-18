@@ -6,7 +6,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { acaoChamada, painelChamadas, type PainelChamadas } from "../../lib/chamadas-fns.ts";
 import { tipoDoErro } from "../../lib/erro-de-rota.ts";
-import { acompanharLigacaoFeita, type LigacaoAcompanhada } from "../../lib/fim-da-ligacao.ts";
+import { acompanharLigacaoFeita, ligacaoPerdida, type LigacaoAcompanhada } from "../../lib/fim-da-ligacao.ts";
 import { suspeitarForaDoAr } from "../../lib/servidor-fora-do-ar.ts";
 import { chamandoOContato, tocarTomDeChamada } from "../../lib/tom-de-chamada.ts";
 import { CampoDeLigar } from "./CampoDeLigar.tsx";
@@ -91,7 +91,8 @@ export function useChamadasPerdidas(personId: string): number {
   const painel = useQuery({ queryKey: ["chamadas", personId, "painel"], queryFn: () => painelChamadas(), staleTime: 30_000 });
   const vistas = Number(lerLocal(CHAVE_VISTAS) ?? 0);
   // As do celular (0108) não acendem o aviso: o histórico de antes do Omni não é "perdida agora".
-  return (painel.data?.chamadas ?? []).filter((c) => c.minha && !c.doCelular && c.direcao === "entrada" && !c.inicio && c.estado === "encerrada" && new Date(c.criadaEm).getTime() > vistas).length;
+  // Atendida no celular ou em outro aparelho da conta também não (ligacaoPerdida).
+  return (painel.data?.chamadas ?? []).filter((c) => c.minha && !c.doCelular && ligacaoPerdida(c) && new Date(c.criadaEm).getTime() > vistas).length;
 }
 
 function nomeDoContato(p: PainelChamadas | undefined, numberId: string, peer: string) {

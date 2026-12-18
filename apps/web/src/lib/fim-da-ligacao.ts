@@ -19,6 +19,29 @@ export function resultadoDaLigacaoFeita(c: { direcao: string; criadaEm: string; 
   return NAO_ATENDIDA.has(c.motivo) ? "nao_atendida" : "falhou";
 }
 
+/**
+ * Ligação recebida que tocou no Omni e foi atendida no celular ou em outro aparelho da conta
+ * (18/12/2026). O serviço de voz reconhece pelo que o WhatsApp avisa aos outros aparelhos e guarda
+ * este motivo; antes, ela virava chamada perdida, com aviso no sino e no celular.
+ */
+export const ATENDIDA_EM_OUTRO_APARELHO = "atendida_em_outro_aparelho";
+
+/** O resultado da ligação recebida sem conversa no Omni: atendida em outro aparelho, ou null. */
+export function resultadoDaLigacaoRecebida(c: { direcao: string; inicio: string | null; motivo: string | null }): "atendida_em_outro" | null {
+  return c.direcao === "entrada" && !c.inicio && c.motivo === ATENDIDA_EM_OUTRO_APARELHO ? "atendida_em_outro" : null;
+}
+
+/** Chamada perdida (aviso no sino e no celular, vermelho na lista, marcador no trilho): recebida, encerrada e não atendida em lugar nenhum. */
+export function ligacaoPerdida(c: { direcao: string; estado: string; inicio: string | null; resultado?: string | null }): boolean {
+  return c.direcao === "entrada" && c.estado === "encerrada" && !c.inicio && c.resultado !== "atendida_em_outro";
+}
+
+/** O evento de fim do serviço de voz vira aviso de chamada perdida? */
+export function avisarComoPerdida(c: { direcao: string; estado: string; inicio: string | null | undefined; motivo: string | null | undefined }): boolean {
+  const motivo = c.motivo ?? null;
+  return ligacaoPerdida({ direcao: c.direcao, estado: c.estado, inicio: c.inicio ?? null, resultado: resultadoDaLigacaoRecebida({ direcao: c.direcao, inicio: c.inicio ?? null, motivo }) });
+}
+
 /** A ligação feita sendo acompanhada na tela: se chamou o contato, se foi atendida e se a pessoa encerrou. */
 export type LigacaoAcompanhada = { id: string; peer: string; chamou: boolean; atendida: boolean; encerrei: boolean };
 type ChamadaDaLinha = { id: string; peer: string; direction: string; state: string } | null | undefined;

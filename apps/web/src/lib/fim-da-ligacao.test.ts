@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 
-import { acompanharLigacaoFeita, resultadoDaLigacaoFeita, type LigacaoAcompanhada } from "./fim-da-ligacao.ts";
+import {
+  acompanharLigacaoFeita,
+  avisarComoPerdida,
+  ligacaoPerdida,
+  resultadoDaLigacaoFeita,
+  resultadoDaLigacaoRecebida,
+  type LigacaoAcompanhada,
+} from "./fim-da-ligacao.ts";
 
 const criadaEm = "2026-12-04T18:30:00.000Z";
 const fimEm = (s: number) => new Date(Date.parse(criadaEm) + s * 1000).toISOString();
@@ -50,5 +57,31 @@ describe("ligação feita que acabou sem conversa: na barra, na hora", () => {
   it("chamada recebida não conta; outra ligação feita logo depois fecha a anterior", () => {
     expect(passar([{ id: "r", state: "recebendo", direction: "entrada" }, null])).toBeNull();
     expect(passar([{ id: "a", state: "tocando" }, { id: "b", state: "ligando" }])).toMatchObject({ id: "a" });
+  });
+});
+
+describe("ligação recebida atendida no celular ou em outro aparelho da conta (18/12/2026)", () => {
+  it("o motivo do serviço de voz vira o resultado na lista", () => {
+    expect(resultadoDaLigacaoRecebida({ direcao: "entrada", inicio: null, motivo: "atendida_em_outro_aparelho" })).toBe("atendida_em_outro");
+    expect(resultadoDaLigacaoRecebida({ direcao: "entrada", inicio: null, motivo: "encerrada_pelo_whatsapp" })).toBeNull();
+    expect(resultadoDaLigacaoRecebida({ direcao: "entrada", inicio: null, motivo: null })).toBeNull();
+    expect(resultadoDaLigacaoRecebida({ direcao: "saida", inicio: null, motivo: "atendida_em_outro_aparelho" })).toBeNull();
+    expect(resultadoDaLigacaoRecebida({ direcao: "entrada", inicio: fimEm(5), motivo: "atendida_em_outro_aparelho" })).toBeNull();
+  });
+  it("não é perdida: nem aviso, nem vermelho, nem marcador", () => {
+    expect(avisarComoPerdida({ direcao: "entrada", estado: "encerrada", inicio: null, motivo: "atendida_em_outro_aparelho" })).toBe(false);
+    expect(ligacaoPerdida({ direcao: "entrada", estado: "encerrada", inicio: null, resultado: "atendida_em_outro" })).toBe(false);
+  });
+  it("tocou e ninguém atendeu, ou o contato desistiu: continua perdida", () => {
+    for (const motivo of ["encerrada_pelo_whatsapp", "tempo_sem_resposta", "conexao_interrompida", null, undefined])
+      expect(avisarComoPerdida({ direcao: "entrada", estado: "encerrada", inicio: null, motivo })).toBe(true);
+    expect(ligacaoPerdida({ direcao: "entrada", estado: "encerrada", inicio: null, resultado: null })).toBe(true);
+    // As do celular (0108) seguem pelo resultado que o WhatsApp registrou.
+    expect(ligacaoPerdida({ direcao: "entrada", estado: "encerrada", inicio: null, resultado: "perdida" })).toBe(true);
+  });
+  it("atendida no Omni, feita ou ainda tocando: não é perdida", () => {
+    expect(avisarComoPerdida({ direcao: "entrada", estado: "encerrada", inicio: fimEm(3), motivo: "encerrada_pelo_whatsapp" })).toBe(false);
+    expect(avisarComoPerdida({ direcao: "saida", estado: "encerrada", inicio: null, motivo: "tempo_sem_resposta" })).toBe(false);
+    expect(avisarComoPerdida({ direcao: "entrada", estado: "recebendo", inicio: null, motivo: null })).toBe(false);
   });
 });

@@ -33,6 +33,8 @@ type realBackend struct {
 	store      *sqlstore.Container
 	connection func(connection)
 	incoming   func(voiceCall)
+	// atendidaEmOutro: outro aparelho da conta atendeu a ligação que tocava (id da ligação no WhatsApp).
+	atendidaEmOutro func(string)
 }
 
 func (b *realBackend) Connect(ctx context.Context) error {
@@ -66,6 +68,7 @@ func (b *realBackend) Connect(ctx context.Context) error {
 			b.incoming(&realCall{call: c, wa: wa})
 		}
 	})
+	ouvirAtendimentoEmOutroAparelho(wa, b.atendidaEmOutro)
 	ready := make(chan error, 1)
 	var authenticated, paired atomic.Bool
 	fail := func(message string) {
@@ -203,6 +206,23 @@ func (b *realBackend) Close() {
 	}
 }
 
+// ouvirAtendimentoEmOutroAparelho: o motor de chamadas ignora o <accept> de uma ligação recebida;
+// vindo de outro aparelho da própria conta, ele avisa que a ligação foi atendida lá.
+func ouvirAtendimentoEmOutroAparelho(wa *whatsmeow.Client, atendida func(string)) {
+	if atendida == nil {
+		return
+	}
+	wa.AddEventHandler(func(evt any) {
+		ev, ok := evt.(*events.CallAccept)
+		if !ok || !aceiteDeOutroAparelhoMeu(wa.Store.GetJID(), wa.Store.GetLID(), ev.From) {
+			return
+		}
+		diag("motor: aceite de outro aparelho da conta (%s)", ev.From.String())
+		// Fora do leitor de eventos: encerrar avisa o Omni pela rede.
+		go atendida(ev.CallID)
+	})
+}
+
 type realCall struct {
 	call *meowcaller.Call
 	wa   *whatsmeow.Client
@@ -234,8 +254,14 @@ func (c *realCall) Group() bool   { _, group := c.call.GroupState(); return grou
 func (c *realCall) Answer() error { return c.call.Answer() }
 func (c *realCall) Reject() error { return c.call.Reject() }
 func (c *realCall) Hangup() error { return c.call.Hangup() }
-func (c *realCall) Bind(b *audioBridge, phase func(string), ended func()) {
-	c.call.OnEnd(func(string) { ended() })
+func (c *realCall) Bind(b *audioBridge, phase func(string), ended func(string)) {
+	// O motor muda a fase para encerrada e, logo depois, chama o OnEnd com o motivo do WhatsApp; o
+	// fim vem só por aqui, para o motivo (atendida em outro aparelho) não perder a corrida.
+	c.call.OnEnd(func(doWhatsApp string) {
+		motivo := motivoDoFim(doWhatsApp)
+		diag("motor: ligação encerrada pelo WhatsApp (%q → %s)", doWhatsApp, motivo)
+		ended(motivo)
+	})
 	// A POC só permite áudio individual, inclusive se alguém mudar o tipo da chamada.
 	c.call.OnGroupState(func(meowcaller.GroupCallState) { go func() { _ = c.call.Hangup() }() })
 	c.call.OnVideoState(func(meowcaller.VideoState) {
@@ -255,9 +281,8 @@ func (c *realCall) Bind(b *audioBridge, phase func(string), ended func()) {
 			}
 		case meowcaller.CallPhaseActive:
 			phase("ativa")
-		case meowcaller.CallPhaseEnded:
-			phase("encerrada")
 		}
+		// CallPhaseEnded: o fim chega pelo OnEnd, com o motivo.
 	}
 	c.call.OnStateChange(update)
 	if c.saida {
@@ -271,9 +296,14 @@ func (c *realCall) Bind(b *audioBridge, phase func(string), ended func()) {
 	c.call.OnReady(func() { phase("ativa") })
 	c.call.Receive(b)
 	c.call.Play(b)
-	// Ringing é esperado na entrada; mantém o botão Atender até ação do operador.
-	if c.call.State() != meowcaller.CallPhaseRinging {
-		update(c.call.State())
+	// Ringing é esperado na entrada; mantém o botão Atender até ação do operador. Encerrada antes do
+	// Bind (o OnEnd ainda não existia): encerra aqui.
+	switch st := c.call.State(); st {
+	case meowcaller.CallPhaseRinging:
+	case meowcaller.CallPhaseEnded:
+		ended(motivoEncerradaPeloWhatsApp)
+	default:
+		update(st)
 	}
 }
 
@@ -297,7 +327,7 @@ type simCall struct {
 	incoming    bool
 	bridge      *audioBridge
 	phase       func(string)
-	ended       func()
+	ended       func(string)
 	stop        chan struct{}
 	once        sync.Once
 	toneEnabled func() bool
@@ -307,7 +337,7 @@ func (c *simCall) ID() string   { return c.id }
 func (c *simCall) Peer() string { return c.peer }
 func (c *simCall) Video() bool  { return false }
 func (c *simCall) Group() bool  { return false }
-func (c *simCall) Bind(b *audioBridge, phase func(string), ended func()) {
+func (c *simCall) Bind(b *audioBridge, phase func(string), ended func(string)) {
 	c.mu.Lock()
 	c.bridge = b
 	c.phase = phase
@@ -385,7 +415,7 @@ func (c *simCall) Hangup() error {
 			close(stop)
 		}
 		if end != nil {
-			end()
+			end(motivoEncerradaPeloWhatsApp)
 		}
 	})
 	return nil

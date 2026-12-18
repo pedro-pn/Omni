@@ -22,10 +22,12 @@ type shadowBackend struct {
 	life       context.Context
 	connection func(connection)
 	incoming   func(voiceCall)
-	mu         sync.Mutex
-	relay      *shadowRelay
-	wa         *whatsmeow.Client
-	calls      *meowcaller.Client
+	// atendidaEmOutro: outro aparelho da conta atendeu a ligação que tocava (id da ligação no WhatsApp).
+	atendidaEmOutro func(string)
+	mu              sync.Mutex
+	relay           *shadowRelay
+	wa              *whatsmeow.Client
+	calls           *meowcaller.Client
 }
 
 type relaySnapshot struct {
@@ -75,6 +77,7 @@ func (b *shadowBackend) Connect(ctx context.Context) error {
 			b.incoming(&realCall{call: c, wa: wa})
 		}
 	})
+	ouvirAtendimentoEmOutroAparelho(wa, b.atendidaEmOutro)
 	b.mu.Lock()
 	b.relay, b.wa, b.calls = r, wa, calls
 	b.mu.Unlock()

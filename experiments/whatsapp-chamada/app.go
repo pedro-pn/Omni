@@ -19,7 +19,8 @@ type voiceCall interface {
 	Peer() string
 	Video() bool
 	Group() bool
-	Bind(*audioBridge, func(string), func())
+	// Bind: o último argumento recebe o motivo do fim que o Omni guarda (motivoDoFim).
+	Bind(*audioBridge, func(string), func(string))
 	Answer() error
 	Reject() error
 	Hangup() error
@@ -108,9 +109,9 @@ func newApp(ctx context.Context, cfg config) (*app, error) {
 	}
 	if cfg.real() {
 		if cfg.transport == "evolution" {
-			a.backend = &shadowBackend{cfg: cfg, life: ctx, connection: a.setConnection, incoming: a.incoming}
+			a.backend = &shadowBackend{cfg: cfg, life: ctx, connection: a.setConnection, incoming: a.incoming, atendidaEmOutro: a.atendidaEmOutroAparelho}
 		} else {
-			a.backend = &realBackend{cfg: cfg, connection: a.setConnection, incoming: a.incoming}
+			a.backend = &realBackend{cfg: cfg, connection: a.setConnection, incoming: a.incoming, atendidaEmOutro: a.atendidaEmOutroAparelho}
 		}
 	} else {
 		a.backend = &simBackend{connection: a.setConnection, toneEnabled: a.simTone.Load}
@@ -209,7 +210,7 @@ func (a *app) bind(s *session, c voiceCall) {
 	s.control = c
 	s.info.ProviderID = c.ID()
 	a.mu.Unlock()
-	c.Bind(s.media, func(state string) { a.phase(s, state) }, func() { a.finish(s, "encerrada_pelo_whatsapp") })
+	c.Bind(s.media, func(state string) { a.phase(s, state) }, func(motivo string) { a.finish(s, motivo) })
 }
 
 func (a *app) dial(peer string) error {
@@ -300,7 +301,7 @@ func (a *app) phase(s *session, state string) {
 		return
 	}
 	if state == "encerrada" {
-		go a.finish(s, "encerrada_pelo_whatsapp")
+		go a.finish(s, motivoEncerradaPeloWhatsApp)
 		return
 	}
 	// Sinalização inicial do motor nunca substitui o aceite do operador.

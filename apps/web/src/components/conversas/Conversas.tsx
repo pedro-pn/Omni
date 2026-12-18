@@ -1131,7 +1131,8 @@ function Documento({ m, url }: { m: MensagemWhatsApp; url: string }) {
 /** Ligação com o contato, na linha do tempo da conversa (com a gravação, se houver). */
 function LinhaDeChamada({ m }: { m: MensagemWhatsApp }) {
   const c = m.chamada!;
-  const perdida = c.direcao === "entrada" && !c.atendida;
+  // Atendida no celular ou em outro aparelho da conta enquanto tocava no Omni: não é perdida (18/12/2026).
+  const perdida = c.direcao === "entrada" && !c.atendida && !c.emOutroAparelho;
   const Icone = perdida
     ? PhoneMissed
     : c.direcao === "entrada"
@@ -1140,11 +1141,13 @@ function LinhaDeChamada({ m }: { m: MensagemWhatsApp }) {
   const quando = horaSP(new Date(m.em));
   const texto = perdida
     ? "Chamada perdida"
-    : !c.atendida
-      ? "Chamada não atendida"
-      : c.direcao === "entrada"
-        ? "Ligação recebida"
-        : "Ligação feita";
+    : c.emOutroAparelho
+      ? "Ligação atendida em outro aparelho"
+      : !c.atendida
+        ? "Chamada não atendida"
+        : c.direcao === "entrada"
+          ? "Ligação recebida"
+          : "Ligação feita";
   return (
     <div className="my-1 flex flex-col items-center gap-1">
       <p
