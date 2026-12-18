@@ -23,7 +23,9 @@ export const VERSOES: Versao[] = [
       "Figurinhas: guarde uma figurinha com som recebida pelo menu dela, ou adicione som numa das suas pelo menu (⋮). As favoritas com som do celular chegam com o som.",
       "Ao digitar uma palavra que tem emoji (como \"obrigado\", \"kkk\" ou \"bom dia\"), aparece um balão com sugestões: toque para trocar a palavra pelo emoji (Tab pega o primeiro), ou escreva \":\" e o começo do nome para pesquisar.",
     ],
-    correcoes: [],
+    correcoes: [
+      "Ligações: a ligação que tocava no Omni e foi atendida no celular (ou em outro aparelho) virava chamada perdida, com aviso. Agora o Omni para de tocar quando você atende lá, não avisa e mostra \"Atendida em outro aparelho\".",
+    ],
   },
   {
     numero: "2026.12.17",

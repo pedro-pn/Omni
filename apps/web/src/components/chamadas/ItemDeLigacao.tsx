@@ -4,6 +4,7 @@ import { MessageCircle, Phone, PhoneIncoming, PhoneMissed, PhoneOutgoing, Share2
 import { useState } from "react";
 
 import { compartilharGravacao, excluirGravacao, type LigacaoNaLista } from "../../lib/chamadas-fns.ts";
+import { ligacaoPerdida } from "../../lib/fim-da-ligacao.ts";
 import { ResumoChamada } from "./ResumoChamada.tsx";
 import { confirmar } from "../comum/Confirmacao.tsx";
 
@@ -55,14 +56,16 @@ export function ItemDeLigacao({
   });
   const remover = useMutation({ mutationFn: excluirGravacao, onMutate: () => setErro(""), onError: (e: Error) => setErro(e.message), onSuccess: atualizar });
 
-  const perdida = c.direcao === "entrada" && !c.inicio && c.estado === "encerrada";
+  const perdida = ligacaoPerdida(c);
   const Icone = perdida ? PhoneMissed : c.direcao === "entrada" ? PhoneIncoming : PhoneOutgoing;
   // Ligação do celular (0108): o resultado que o WhatsApp registrou. Feita pelo Omni sem conversa: não
-  // atendida ou não completada (0114).
+  // atendida ou não completada (0114). Recebida que tocou no Omni e foi atendida no celular ou em outro
+  // aparelho da conta (18/12/2026; a do celular já vem com a duração e fica "Recebida").
   const tipo =
     c.resultado === "recusada" ? "Recusada"
     : c.resultado === "nao_atendida" ? "Não atendida"
     : c.resultado === "falhou" ? "Não completada"
+    : c.resultado === "atendida_em_outro" && !c.inicio ? "Atendida em outro aparelho"
     : perdida ? "Perdida" : c.direcao === "entrada" ? "Recebida" : "Feita";
   const nome = naConversa ? `Ligação ${tipo.toLowerCase()}` : (c.contato?.nome ?? formatarTelefone(c.telefone) ?? (c.telefone || "Contato"));
   const seg = c.inicio && c.fim ? Math.round((new Date(c.fim).getTime() - new Date(c.inicio).getTime()) / 1000) : null;

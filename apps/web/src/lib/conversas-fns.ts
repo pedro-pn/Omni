@@ -19,6 +19,7 @@ import { montarAgenda, nomeDaConversa, nomeDoAutor, type Agenda, type Mencao } f
 import { mencoesDasMensagens, previasComNomes } from "../server/mencoes.ts";
 import { ErroParaTela } from "./erros.ts";
 import { resumoDaChamada } from "./chamadas-fns.ts";
+import { resultadoDaLigacaoRecebida } from "./fim-da-ligacao.ts";
 import { exigirModulo } from "../server/modulos.ts";
 import { respondePeloNumero } from "./whatsapp-conexao.ts";
 
@@ -120,7 +121,8 @@ export type MensagemWhatsApp = {
   /** Endereço do arquivo, quando não é o padrão (mensagem do histórico do aparelho). */
   midia?: string;
   /** Ligação com este contato (só para o dono da linha ou com quem a gravação foi compartilhada). */
-  chamada?: { id: string; direcao: "entrada" | "saida"; atendida: boolean; segundos: number | null; gravacao: boolean; minha: boolean } & ReturnType<typeof resumoDaChamada>;
+  /** `emOutroAparelho`: recebida que tocou no Omni e foi atendida no celular ou em outro aparelho da conta (18/12/2026). */
+  chamada?: { id: string; direcao: "entrada" | "saida"; atendida: boolean; emOutroAparelho: boolean; segundos: number | null; gravacao: boolean; minha: boolean } & ReturnType<typeof resumoDaChamada>;
 };
 
 async function pessoa(): Promise<string> {
@@ -482,6 +484,7 @@ export const mensagensDaConversa = createServerFn({ method: "GET" })
               id: l.id,
               direcao: l.direction,
               atendida: Boolean(l.startedAt),
+              emOutroAparelho: resultadoDaLigacaoRecebida({ direcao: l.direction, inicio: l.startedAt?.toISOString() ?? null, motivo: l.endReason }) === "atendida_em_outro",
               segundos: l.startedAt && l.endedAt ? Math.max(0, Math.round((l.endedAt.getTime() - l.startedAt.getTime()) / 1000)) : null,
               gravacao: l.audio && l.expiresAt > new Date(),
               minha: l.ownerPersonId === personId,

@@ -9,7 +9,7 @@ import { personIdFromRequest } from "../server/session.ts";
 import { getGraph } from "../server/graph.ts";
 import { chamadasConfiguradas, controlarLinha, idTarefaDaChamada, servicoChamadas } from "../server/chamadas.ts";
 import { ErroParaTela } from "./erros.ts";
-import { resultadoDaLigacaoFeita } from "./fim-da-ligacao.ts";
+import { resultadoDaLigacaoFeita, resultadoDaLigacaoRecebida } from "./fim-da-ligacao.ts";
 import { juntarParaLigar } from "./ligar-busca.ts";
 import { reconectando } from "./whatsapp-conexao.ts";
 import { exigirModulo } from "../server/modulos.ts";
@@ -35,8 +35,11 @@ function itemDaLista(c: LinhaChamada, me: string, shares: { callId: string; pers
     contato: contatos[`${c.numberId}:${c.peer}`] ?? null,
     minha: c.ownerPersonId === me, audio: c.audio && c.deletedAt === null && c.expiresAt > new Date(), erroGravacao: c.recordingError,
     compartilhadaCom: shares.filter(s => s.callId === c.id).map(s => s.personId), ...resumoDaChamada(c),
-    // Ligação feita que acabou sem conversa: não atendida ou não completada (0114).
-    doCelular: false, video: false, resultado: resultadoDaLigacaoFeita({ direcao: c.direction, criadaEm, inicio, fim, motivo: c.endReason }) as ResultadoDoCelular | null };
+    // Ligação feita que acabou sem conversa: não atendida ou não completada (0114). Recebida que tocou
+    // aqui e foi atendida no celular ou em outro aparelho da conta: não é perdida (18/12/2026).
+    doCelular: false, video: false,
+    resultado: (resultadoDaLigacaoFeita({ direcao: c.direction, criadaEm, inicio, fim, motivo: c.endReason }) ??
+      resultadoDaLigacaoRecebida({ direcao: c.direction, inicio, motivo: c.endReason })) as ResultadoDoCelular | null };
 }
 export type LigacaoNaLista = ReturnType<typeof itemDaLista>;
 

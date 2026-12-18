@@ -3,6 +3,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { z } from "zod";
 import { getPool } from "../../../server/db.ts";
 import { getEnv } from "../../../server/env.ts";
+import { avisarComoPerdida } from "../../../lib/fim-da-ligacao.ts";
 const event = z.object({ identity: z.object({ numberId: z.uuid(), ownerId: z.uuid() }), expires: z.iso.datetime(), info: z.object({
   id: z.string().regex(/^[a-f0-9]{32}$/), peer: z.string().regex(/^[1-9][0-9]{9,14}$/), direction: z.enum(["entrada", "saida"]),
   state: z.enum(["ligando", "recebendo", "tocando", "conectando", "ativa", "encerrada"]), createdAt: z.iso.datetime(), startedAt: z.iso.datetime().nullish(), endedAt: z.iso.datetime().nullish(),
@@ -27,7 +28,8 @@ export const Route = createFileRoute("/api/chamadas/eventos")({ server: { handle
       // Tempo real para a tela do dono (chamada tocando, atendida, encerrada) e aviso de chamada perdida.
       // Falha aqui não desfaz o registro: a tela também consulta o estado sozinha.
       await pool.query("select pg_notify('omni_chamadas', $1)", [JSON.stringify({ personId: i.ownerId, numberId: i.numberId, estado: c.state })]).catch(() => undefined);
-      if (c.state === "encerrada" && c.direction === "entrada" && !c.startedAt) {
+      // Atendida no celular ou em outro aparelho da conta (18/12/2026) não é perdida.
+      if (avisarComoPerdida({ direcao: c.direction, estado: c.state, inicio: c.startedAt, motivo: c.endReason })) {
         await pool.query("select app.avisar_chamada_perdida($1, $2, $3)", [i.numberId, i.ownerId, c.id]).catch(() => undefined);
       }
     }
