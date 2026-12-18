@@ -24,10 +24,38 @@ export type Novidade = {
   soComputador?: boolean;
 };
 
+// As da versão 2026.12.18: de 18/12 a 24/12/2026, até a meia-noite de 25/12 em Brasília.
+const ATE_25_12 = "2026-12-25T00:00:00-03:00";
 // As da versão 2026.12.09: de 09/12 a 15/12/2026, até a meia-noite de 16/12 em Brasília.
 const ATE_16_12 = "2026-12-16T00:00:00-03:00";
 
 export const NOVIDADES: Novidade[] = [
+  {
+    id: "figurinhas-com-som",
+    titulo: "Figurinhas com som",
+    texto: "As figurinhas com som do WhatsApp agora chegam no Omni: toque no alto-falante para ouvir. No painel de figurinhas, a pasta Com som junta as suas, que continuam em Todas, e o + cria uma nova de um vídeo ou de uma imagem com som gravado na hora.",
+    imagem: {
+      src: "/novidades/figurinhas-com-som.gif",
+      largura: 720,
+      altura: 476,
+      alt: "Numa conversa, um toque no alto-falante da figurinha Bom dia toca o som; no painel de figurinhas, a pasta Com som mostra quatro figurinhas e um toque envia a kkkk; o + da pasta abre Nova figurinha com som, com De um vídeo e Imagem e som.",
+    },
+    // De 18/12 a 24/12/2026: até a meia-noite de 25/12 em Brasília.
+    ate: ATE_25_12,
+    modulo: "whatsapp",
+  },
+  {
+    id: "sugestao-de-emoji",
+    titulo: "Emoji sugerido ao escrever",
+    texto: "Escreva obrigado, parabéns, kkk ou joinha e o Omni sugere o emoji num balão, como o teclado do celular. Toque nele ou aperte Tab para trocar a palavra; Enter continua enviando. Com dois-pontos e duas letras, pesquise qualquer emoji.",
+    imagem: {
+      src: "/novidades/sugestao-de-emoji.gif",
+      largura: 720,
+      altura: 476,
+      alt: "Na caixa de escrever, ao digitar muito obrigado aparece um balão com as mãos juntas; com Tab, a palavra vira o emoji e Enter envia; depois, kkk sugere carinhas rindo e :cora mostra corações, escolhidos com a seta.",
+    },
+    ate: ATE_25_12,
+  },
   {
     id: "formatacao-de-texto",
     titulo: "Mensagens com formatação",

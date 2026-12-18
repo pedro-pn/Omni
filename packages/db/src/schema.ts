@@ -13,6 +13,7 @@ import {
   pgEnum,
   pgTable,
   primaryKey,
+  smallint,
   text,
   time,
   timestamp,
@@ -27,6 +28,8 @@ export type DetalheDaMensagem = {
   gif?: true;
   visualizacaoUnica?: true;
   lottie?: true;
+  /** Figurinha com som (18/12/2026): o som vem à parte (mídia com `?som=1`). */
+  som?: { segundos?: number };
   /** Enquete (0099): as opções e se aceita mais de uma resposta. */
   enquete?: { opcoes: string[]; multipla: boolean; /** Segredo da enquete (base64; para votar — não vai à tela). */ segredo?: string; /** Só na tela: dá para votar pelo Omni. */ votavel?: boolean };
   /** Áudio: duração em segundos que o WhatsApp manda na mensagem (02/12/2026; mostrada antes do play). */
@@ -1864,6 +1867,10 @@ export const whatsappFigurinhas = pgTable(
     usadaEm: timestamp("usada_em", { withTimezone: true }),
     celularId: text("celular_id"),
     pastaId: uuid("pasta_id"),
+    // 0125: figurinha com som (Ogg Opus ou MP4/M4A, até 1 MB e 30 s); os três juntos ou nenhum.
+    som: bytea("som"),
+    somMimetype: text("som_mimetype"),
+    somSegundos: smallint("som_segundos"),
   },
   (t) => [unique().on(t.personId, t.sha256), unique().on(t.id, t.personId)],
 );

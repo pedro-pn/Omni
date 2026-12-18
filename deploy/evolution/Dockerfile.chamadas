@@ -77,6 +77,16 @@ RUN node /tmp/omni-fila/patch-fila-offline.mjs \
     && node -e 'import("/evolution/node_modules/baileys/lib/index.js").then(() => console.log("BAILEYS_MODULE_LOAD_OK"))' \
     && node /tmp/omni-fila/fila-offline.test.mjs \
     && rm -r /tmp/omni-fila
+# Figurinhas com som (o Baileys rc.9 descartava o invólucro audioStickerMessage): os campos no protobuf, o invólucro aberto, mediatype do envio e a Evolution guardando como stickerMessage com o som (e só o som por omniSomDaFigurinha).
+COPY patch-figurinha-com-som.mjs figurinha-com-som.test.mjs /tmp/omni-som/
+RUN node /tmp/omni-som/patch-figurinha-com-som.mjs \
+    && node --check /evolution/node_modules/baileys/WAProto/index.js \
+    && node --check /evolution/node_modules/baileys/lib/Utils/messages.js \
+    && node --check /evolution/node_modules/baileys/lib/Socket/messages-send.js \
+    && node --check /evolution/dist/main.js && node --check /evolution/dist/main.mjs \
+    && node -e 'import("/evolution/node_modules/baileys/lib/index.js").then(() => console.log("BAILEYS_MODULE_LOAD_OK"))' \
+    && node /tmp/omni-som/figurinha-com-som.test.mjs \
+    && rm -r /tmp/omni-som
 COPY --from=ponte *.mjs /evolution/node_modules/baileys/lib/omni-chamada/
 RUN node /evolution/node_modules/baileys/lib/omni-chamada/patch.mjs \
     && node --check /evolution/node_modules/baileys/lib/Socket/index.js \
@@ -89,7 +99,7 @@ LABEL com.filtrovali.patch="baileys-partial-credential-presence-1"
 LABEL com.filtrovali.patch-contatos="evolution-contact-names-2"
 LABEL com.filtrovali.patch-lid="evolution-lid-mapping-2"
 LABEL com.filtrovali.ponte="chamadas-omni-producao-1"
-LABEL com.filtrovali.ponte-acoes="acoes-omni-23"
+LABEL com.filtrovali.ponte-acoes="acoes-omni-24"
 LABEL com.filtrovali.patch-cve="baileys-cve-2026-48063-2"
 LABEL com.filtrovali.patch-chaves="app-state-keys-1"
 LABEL com.filtrovali.patch-ligacoes="historico-ligacoes-1"
@@ -98,6 +108,7 @@ LABEL com.filtrovali.patch-reenvio-pedido="baileys-media-retry-request-1"
 LABEL com.filtrovali.patch-midia-em-fluxo="baileys-media-streaming-1"
 LABEL com.filtrovali.patch-status="evolution-status-no-autoread-3"
 LABEL com.filtrovali.patch-fila="baileys-offline-queue-4"
+LABEL com.filtrovali.patch-figurinha-som="baileys-sound-sticker-1"
 LABEL com.filtrovali.app="omni"
 # Travas do Omni: chave geral forte e senha do banco; com a ponte ligada, token forte.
 ENTRYPOINT ["/bin/bash", "-c", "if [ ${#AUTHENTICATION_API_KEY} -lt 32 ]; then echo 'AUTHENTICATION_API_KEY ausente ou curta (mínimo 32)'; exit 1; fi; case \"$DATABASE_CONNECTION_URI\" in *evolution:@*) echo 'senha do banco da Evolution ausente'; exit 1;; esac; if [ -n \"$OMNI_CHAMADA_PONTE\" ] && [ ${#OMNI_CHAMADA_TOKEN} -lt 32 ]; then echo 'OMNI_CHAMADA_TOKEN ausente ou curto (mínimo 32)'; exit 1; fi; if [ -n \"$OMNI_ACOES_TOKEN\" ] && [ ${#OMNI_ACOES_TOKEN} -lt 32 ]; then echo 'OMNI_ACOES_TOKEN curto (mínimo 32)'; exit 1; fi; . ./Docker/scripts/deploy_database.sh && npm run start:prod"]

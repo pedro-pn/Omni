@@ -102,12 +102,41 @@ export class PonteDeAcoes {
     return r.data;
   }
 
-  /** Figurinhas favoritas do celular (lidas do app state; a ponte guarda por 10 min). */
-  async figurinhas(telefone: string, recarregar = false): Promise<Array<{ id: string; mimetype: string; animada: boolean }>> {
+  /** Figurinhas favoritas do celular (lidas do app state; a ponte guarda por 10 min). `som`: favorita com som. */
+  async figurinhas(telefone: string, recarregar = false): Promise<Array<{ id: string; mimetype: string; animada: boolean; som: boolean }>> {
     const d = await this.chamar({ telefone, acao: "figurinhas", recarregar }, 60_000);
-    const r = z.object({ figurinhas: z.array(z.object({ id: z.string().regex(/^[A-Za-z0-9+/=_-]{4,120}$/), mimetype: z.string().max(60), animada: z.boolean() }).loose()).max(500) }).safeParse(d);
+    const r = z
+      .object({ figurinhas: z.array(z.object({ id: z.string().regex(/^[A-Za-z0-9+/=_-]{4,120}$/), mimetype: z.string().max(60), animada: z.boolean(), som: z.boolean().optional() }).loose()).max(500) })
+      .safeParse(d);
     if (!r.success) throw new WhatsAppError("Resposta inesperada da ponte", 502);
-    return r.data.figurinhas.map(({ id, mimetype, animada }) => ({ id, mimetype, animada }));
+    return r.data.figurinhas.map(({ id, mimetype, animada, som }) => ({ id, mimetype, animada, som: som === true }));
+  }
+
+  /**
+   * Figurinha com som (18/12/2026): a figurinha (WebP; PNG/JPEG a ponte converte) e o som (Ogg Opus ou
+   * MP4/M4A, até 1 MB e 30 s) numa mensagem só, como o WhatsApp manda. Na conversa temporária, com a expiração.
+   */
+  async enviarFigurinhaComSom(telefone: string, jid: string, f: { imagem: Buffer; som: Buffer; segundos: number; expiracao?: number | null }): Promise<{ id: string; jid: string }> {
+    const d = await this.chamar(
+      { telefone, acao: "figurinha-com-som", jid, base64: f.imagem.toString("base64"), som: { base64: f.som.toString("base64"), segundos: f.segundos }, ...(f.expiracao ? { expiracao: f.expiracao } : {}) },
+      120_000,
+    );
+    const r = z.object({ id: z.string().min(1).max(128), jid: z.string().max(80) }).safeParse(d);
+    if (!r.success) throw new WhatsAppError("Resposta inesperada da ponte", 502);
+    return r.data;
+  }
+
+  /**
+   * Prepara uma figurinha com som pelo ffmpeg da imagem da Evolution: de um vídeo, a animação (WebP 512×512,
+   * até 8 s) e o som dele (null se o vídeo é mudo); de um áudio, só o som (Ogg Opus, até 30 s). Até 16 MB.
+   */
+  async prepararFigurinha(origem: Buffer, opcoes: { video: boolean; inicio?: number }): Promise<{ imagem: Buffer | null; som: Buffer | null; segundos: number | null }> {
+    const d = await this.chamar({ acao: "preparar-figurinha", base64: origem.toString("base64"), video: opcoes.video, ...(opcoes.inicio ? { inicio: opcoes.inicio } : {}) }, 120_000);
+    const r = z
+      .object({ imagem: z.string().max(1_500_000).nullable(), som: z.string().max(1_400_000).nullable(), segundos: z.number().int().min(1).max(30).nullable() })
+      .safeParse(d);
+    if (!r.success) throw new WhatsAppError("Resposta inesperada da ponte", 502);
+    return { imagem: r.data.imagem ? Buffer.from(r.data.imagem, "base64") : null, som: r.data.som ? Buffer.from(r.data.som, "base64") : null, segundos: r.data.segundos };
   }
 
   /**
@@ -401,12 +430,19 @@ export class PonteDeAcoes {
     await this.chamar({ telefone, acao: "ler", jid, mensagens: mensagens.slice(0, 100).map((m) => ({ id: m.id, ...(m.participante ? { participante: m.participante } : {}) })) }, 15_000);
   }
 
-  /** A imagem de uma figurinha favorita do celular (até 1 MB). */
-  async figurinha(telefone: string, id: string): Promise<{ mimetype: string; conteudo: Buffer }> {
-    const d = await this.chamar({ telefone, acao: "figurinha", id }, 30_000);
-    const r = z.object({ mimetype: z.string().max(60), base64: z.string().max(1_500_000) }).safeParse(d);
+  /** A imagem de uma figurinha favorita do celular (até 1 MB) e, se ela tem, o som (até 1 MB). */
+  async figurinha(telefone: string, id: string): Promise<{ mimetype: string; conteudo: Buffer; som?: { mimetype: string; conteudo: Buffer; segundos: number | null } }> {
+    const d = await this.chamar({ telefone, acao: "figurinha", id }, 45_000);
+    const r = z
+      .object({
+        mimetype: z.string().max(60),
+        base64: z.string().max(1_500_000),
+        som: z.object({ mimetype: z.string().max(60), base64: z.string().max(1_400_000), segundos: z.number().int().min(1).max(30).nullable() }).optional(),
+      })
+      .safeParse(d);
     if (!r.success) throw new WhatsAppError("Resposta inesperada da ponte", 502);
-    return { mimetype: r.data.mimetype, conteudo: Buffer.from(r.data.base64, "base64") };
+    const som = r.data.som;
+    return { mimetype: r.data.mimetype, conteudo: Buffer.from(r.data.base64, "base64"), ...(som ? { som: { mimetype: som.mimetype, conteudo: Buffer.from(som.base64, "base64"), segundos: som.segundos } } : {}) };
   }
 
   /** Conta comercial: descrição, endereço, e-mail e sites (só os preenchidos mudam). */

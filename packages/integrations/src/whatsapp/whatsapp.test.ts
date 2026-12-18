@@ -283,6 +283,10 @@ describe("eventos do webhook", () => {
     expect(msg("T1", { conversation: "oi" }).detalhe).toBeUndefined();
     expect(msg("F1", { stickerMessage: { isLottie: true, mimetype: "application/was" } })).toMatchObject({ conteudo: "figurinha", detalhe: { lottie: true } });
     expect(msg("F2", { stickerMessage: { mimetype: "image/webp", isAnimated: true } }).detalhe).toBeUndefined();
+    // Figurinha com som (18/12/2026): a Evolution com o patch já entrega como stickerMessage com o som;
+    // sem ele (ou pelo histórico), o invólucro audioStickerMessage. As duas viram figurinha com som.
+    expect(msg("F3", { stickerMessage: { mimetype: "image/webp", audioMessage: { directPath: "/v/som", seconds: 4 } } })).toMatchObject({ conteudo: "figurinha", detalhe: { som: { segundos: 4 } } });
+    expect(msg("F4", { audioStickerMessage: { message: { stickerMessage: { mimetype: "image/webp", audioMessage: { url: "https://mmg.invalid/som" } } } } })).toMatchObject({ conteudo: "figurinha", detalhe: { som: {} } });
   });
 
   it("texto de pessoa, com nome e hora; o apikey do corpo não sai", () => {
@@ -473,6 +477,18 @@ describe("histórico e mídia", () => {
     });
     await expect(c.midia("omni-abc123", "3EB0ABCDEF")).rejects.toMatchObject({ status: 404, code: "inexistente" });
     await expect(c.midia("omni-abc123", "3EB0ABCDEF")).rejects.toMatchObject({ status: 404, code: "inexistente" });
+
+    // Som da figurinha: pede só o som; a Evolution sem o patch devolve a imagem, que não é o som.
+    const som = evolution({
+      "POST chat/getBase64FromMediaMessage/omni-abc123": [
+        { status: 201, body: { base64: Buffer.from("OggS").toString("base64"), mimetype: "audio/ogg; codecs=opus" } },
+        { status: 201, body: { base64: Buffer.from("RIFF").toString("base64"), mimetype: "image/webp" } },
+      ],
+    });
+    const s1 = await som.c.midia("omni-abc123", "3EB0ABCDEF", { som: true });
+    expect([s1.conteudo.toString(), s1.mimetype]).toEqual(["OggS", "audio/ogg"]);
+    expect(som.chamadas[0]!.body).toEqual({ message: { key: { id: "3EB0ABCDEF" } }, convertToMp4: false, omniSomDaFigurinha: true });
+    await expect(som.c.midia("omni-abc123", "3EB0ABCDEF", { som: true })).rejects.toMatchObject({ status: 404, code: "inexistente" });
 
     // Evolution que demora: o sinal de quem pediu interrompe a espera, sem passar por "fora do ar".
     const lenta = new EvolutionClient({
@@ -778,6 +794,33 @@ describe("ponte de ações", () => {
     await expect(p.salvarContato("5547900000001", "5547900000011@s.whatsapp.net", "Ana")).rejects.toMatchObject({ status: 409, code: "linha_indisponivel" });
     expect(() => new PonteDeAcoes({ url: "https://evolution:8099", token: "t".repeat(40) })).toThrow();
   });
+
+  it("figurinhas com som (18/12/2026): a favorita traz o som, o envio leva os dois e a conversão volta em bytes", async () => {
+    const pedidos: unknown[] = [];
+    const b64 = (t: string) => Buffer.from(t).toString("base64");
+    const respostas: unknown[] = [
+      { figurinhas: [{ id: "AAAA", mimetype: "image/webp", animada: false, som: true }, { id: "BBBB", mimetype: "image/webp", animada: false }] },
+      { mimetype: "image/webp", base64: b64("webp"), som: { mimetype: "audio/ogg; codecs=opus", base64: b64("OggS"), segundos: 4 } },
+      { id: "3EB0SOM", jid: "5547900000011@s.whatsapp.net" },
+      { imagem: b64("RIFFanim"), som: b64("OggS"), segundos: 8 },
+    ];
+    const f = (async (_url: string, init: RequestInit) => {
+      pedidos.push(JSON.parse(String(init.body)));
+      return new Response(JSON.stringify(respostas.shift()), { status: 200 });
+    }) as unknown as typeof fetch;
+    const p = new PonteDeAcoes({ url: "http://evolution:8099", token: "t".repeat(40), fetch: f });
+    expect(await p.figurinhas("5547900000001")).toEqual([
+      { id: "AAAA", mimetype: "image/webp", animada: false, som: true },
+      { id: "BBBB", mimetype: "image/webp", animada: false, som: false },
+    ]);
+    const fav = await p.figurinha("5547900000001", "AAAA");
+    expect([fav.conteudo.toString(), fav.som?.conteudo.toString(), fav.som?.segundos]).toEqual(["webp", "OggS", 4]);
+    expect(await p.enviarFigurinhaComSom("5547900000001", "5547900000011@s.whatsapp.net", { imagem: Buffer.from("webp"), som: Buffer.from("OggS"), segundos: 4, expiracao: 86400 })).toEqual({ id: "3EB0SOM", jid: "5547900000011@s.whatsapp.net" });
+    expect(pedidos[2]).toEqual({ telefone: "5547900000001", acao: "figurinha-com-som", jid: "5547900000011@s.whatsapp.net", base64: b64("webp"), som: { base64: b64("OggS"), segundos: 4 }, expiracao: 86400 });
+    const pronta = await p.prepararFigurinha(Buffer.from("mp4"), { video: true });
+    expect([pronta.imagem?.toString(), pronta.som?.toString(), pronta.segundos]).toEqual(["RIFFanim", "OggS", 8]);
+    expect(pedidos[3]).toEqual({ acao: "preparar-figurinha", base64: b64("mp4"), video: true });
+  });
 });
 
 describe("grupos pela Evolution (como no WhatsApp Web)", () => {
@@ -919,7 +962,7 @@ describe("duração dos áudios (tempo total antes do play, 02/12/2026)", () => 
               total: 4,
               pages: 2,
               records: [
-                { key: { id: "3EB0F1", fromMe: true }, messageTimestamp: 1793000000, message: { stickerMessage: { fileSha256: sha(1), mimetype: "image/webp" } } },
+                { key: { id: "3EB0F1", fromMe: true }, messageTimestamp: 1793000000, message: { stickerMessage: { fileSha256: sha(1), mimetype: "image/webp", audioMessage: { directPath: "/v/som" } } } },
                 // A Evolution pode guardar os bytes como objeto ({ 0: …, 1: … }).
                 { key: { id: "3EB0F2", fromMe: false }, messageTimestamp: "1792000000", message: { stickerMessage: { fileSha256: { ...Buffer.alloc(32, 2) }, isLottie: true } } },
                 { key: { id: "3EB0F3" }, messageTimestamp: 1791000000, message: { stickerMessage: {} } },
@@ -932,8 +975,8 @@ describe("duração dos áudios (tempo total antes do play, 02/12/2026)", () => 
     });
     const r = await c.figurinhasDasMensagens("omni-abc123");
     expect(r).toEqual([
-      { waId: "3EB0F1", deMim: true, em: new Date(1793000000 * 1000), sha256: sha(1), lottie: false },
-      { waId: "3EB0F2", deMim: false, em: new Date(1792000000 * 1000), sha256: sha(2), lottie: true },
+      { waId: "3EB0F1", deMim: true, em: new Date(1793000000 * 1000), sha256: sha(1), lottie: false, som: true },
+      { waId: "3EB0F2", deMim: false, em: new Date(1792000000 * 1000), sha256: sha(2), lottie: true, som: false },
     ]);
     expect(chamadas.map((x) => x.body)).toEqual([1, 2].map((page) => ({ where: { messageType: "stickerMessage" }, page, offset: 200 })));
     const falha = evolution({ "POST chat/findMessages/omni-abc123": [{ status: 500, body: {} }] });

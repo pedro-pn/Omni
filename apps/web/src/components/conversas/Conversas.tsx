@@ -72,7 +72,7 @@ import { comRascunhosNoLugar, useHorasDosRascunhos } from "../../lib/rascunhos.t
 import { nomeDaImagem, pedirEdicaoDaImagem } from "../../lib/editar-imagem.ts";
 import { anexosEsperando, avisarAtalho, irDepoisDeAbrir, irParaFeito, irParaPendente, ordemDaLista, ouvirAnexos, ouvirAtalho, respostaPendente } from "../../lib/whatsapp-tela.ts";
 import { LinhaQueRecebeArquivos, soltarSoNasLinhas } from "./SoltarNaLista.tsx";
-import { AudioComVelocidade, CartaoDeContato, Enquete, Gif, Localizacao, VisualizacaoUnica } from "./MidiaEspecial.tsx";
+import { AudioComVelocidade, CartaoDeContato, Enquete, Gif, Localizacao, SomDaFigurinha, VisualizacaoUnica } from "./MidiaEspecial.tsx";
 import { OpcoesDeEmpresa, RodapeDeEmpresa, TituloDeEmpresa } from "./OpcoesDeEmpresa.tsx";
 import { AvisoDaMetaAi, FontesDaMetaAi } from "./RespostaDaMetaAi.tsx";
 import { AvisoDeBloqueio, DialogoSilenciar, silenciadaAgora } from "./ControleDaConversa.tsx";
@@ -1068,7 +1068,7 @@ function Midia({ m }: { m: MensagemWhatsApp }) {
   if (m.tipo === "video" && m.detalhe?.gif) return <Gif src={url} />;
   if (m.tipo === "figurinha" && m.detalhe?.lottie) return <FiguraLottie src={url} />;
   if (m.tipo === "imagem" || m.tipo === "figurinha") {
-    return (
+    const imagem = (
       <ImagemComPrevia
         src={url}
         alt={m.texto ?? "Imagem do WhatsApp"}
@@ -1080,6 +1080,14 @@ function Midia({ m }: { m: MensagemWhatsApp }) {
         }
         className="max-h-72 rounded-md object-contain"
       />
+    );
+    // Figurinha com som: chega muda, com o alto-falante; o som vem pela mesma rota, com ?som=1.
+    if (m.tipo !== "figurinha" || !m.detalhe?.som) return imagem;
+    return (
+      <div className="relative w-fit">
+        {imagem}
+        <SomDaFigurinha src={`${url}${url.includes("?") ? "&" : "?"}som=1`} segundos={m.detalhe.som.segundos ?? null} />
+      </div>
     );
   }
   if (m.tipo === "audio") return <AudioComVelocidade src={url} deMim={deMim} m={m} />;

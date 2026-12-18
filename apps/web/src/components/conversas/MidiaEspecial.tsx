@@ -1,6 +1,6 @@
 import { formatarTelefone } from "@omni/core";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, ChartBar, EyeOff, Loader2, MapPin, MessageCircle, Pause, Play, Radio, UserPlus, UserRound } from "lucide-react";
+import { Check, ChartBar, EyeOff, Loader2, MapPin, MessageCircle, Pause, Play, Radio, UserPlus, UserRound, Volume2, VolumeX } from "lucide-react";
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 
 import { marcarAudioOuvido, modoEnvioWhatsApp, type MensagemWhatsApp } from "../../lib/conversas-fns.ts";
@@ -9,6 +9,8 @@ import { transcreverAudio } from "../../lib/transcricao-fns.ts";
 import { duracaoValida, formatarDuracao, tempoNaTela, useAudioAntecipado } from "../../lib/audio-antecipado.ts";
 import { duracoesDosAudios } from "../../lib/audios-fns.ts";
 import { abrirConversaNova } from "../../lib/whatsapp-aparelho-fns.ts";
+import { rotuloDoSom } from "../../lib/figurinha-com-som.ts";
+import { alternarSomDaFigurinha, useSomDaFigurinha } from "../../lib/tocar-som-da-figurinha.ts";
 import {
   alternar,
   faixaAtual,
@@ -404,5 +406,28 @@ export function AudioComVelocidade({ src, deMim, m }: { src: string; deMim: bool
     {erro && <p className={`mb-1 text-xs ${deMim ? "text-white/90" : "text-vermelho"}`}>Áudio indisponível agora. Toque para tentar de novo.</p>}
     {m && <TranscricaoDoAudio m={m} deMim={deMim} />}
     </>
+  );
+}
+
+/**
+ * O alto-falante da figurinha com som (18/12/2026), como no WhatsApp: a figurinha chega muda; tocar
+ * toca o som três vezes e para (um som por vez no Omni). O som que saiu do WhatsApp fica riscado.
+ */
+export function SomDaFigurinha({ src, segundos }: { src: string; segundos: number | null }) {
+  const estado = useSomDaFigurinha(src);
+  const rotulo = estado === "erro" ? "O som não está mais disponível" : estado === "tocando" ? "Parar o som" : `Ouvir o som da figurinha (${rotuloDoSom(segundos)})`;
+  return (
+    <button
+      type="button"
+      onClick={(e) => {
+        e.stopPropagation();
+        alternarSomDaFigurinha(src);
+      }}
+      aria-label={rotulo}
+      title={rotulo}
+      className={`absolute bottom-1 left-1 flex items-center gap-1 rounded-full px-1.5 py-1 text-xs shadow ${estado === "tocando" ? "bg-floresta text-white" : "bg-black/60 text-white hover:bg-black/75"}`}
+    >
+      {estado === "tocando" ? <Volume2 size={14} aria-hidden /> : <VolumeX size={14} aria-hidden className={estado === "erro" ? "opacity-60" : undefined} />}
+    </button>
   );
 }

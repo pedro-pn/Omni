@@ -16,6 +16,16 @@ export type Versao = {
 
 export const VERSOES: Versao[] = [
   {
+    numero: "2026.12.18",
+    novidades: [
+      "WhatsApp: figurinhas com som. As que chegam mostram um alto-falante; toque nele para ouvir (o som toca três vezes e para).",
+      "Figurinhas: a pasta \"Com som\" junta as suas figurinhas com som, que continuam também em Todas. Crie uma de um vídeo (a animação e o som dele) ou de uma imagem com um som gravado na hora ou escolhido, até 30 segundos.",
+      "Figurinhas: guarde uma figurinha com som recebida pelo menu dela, ou adicione som numa das suas pelo menu (⋮). As favoritas com som do celular chegam com o som.",
+      "Ao digitar uma palavra que tem emoji (como \"obrigado\", \"kkk\" ou \"bom dia\"), aparece um balão com sugestões: toque para trocar a palavra pelo emoji (Tab pega o primeiro), ou escreva \":\" e o começo do nome para pesquisar.",
+    ],
+    correcoes: [],
+  },
+  {
     numero: "2026.12.17",
     novidades: [
       "WhatsApp: nos grupos, toque no nome ou na foto de quem escreveu para ver os dados da pessoa ao lado: foto, telefone, recado, Conversar e Adicionar contato.",

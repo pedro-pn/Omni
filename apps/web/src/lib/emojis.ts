@@ -6,7 +6,19 @@ import { semAcento } from "./contatos-whatsapp.ts";
  * (gerada), carregada só quando o painel ou a fileira de reações abre. Recentes e tom ficam só neste
  * navegador.
  */
-export type Emoji = { emoji: string; nome: string; busca: string[]; tom: boolean; /** Emoji 13 em diante: o aparelho pode não ter o desenho. */ novo: boolean };
+export type Emoji = {
+  emoji: string;
+  nome: string;
+  /** Palavras soltas do nome, das palavras-chave e dos atalhos (sem acento), para a pesquisa do painel. */
+  busca: string[];
+  /** Palavras-chave do CLDR inteiras ("chorando de rir"), sem acento: a sugestão ao digitar compara a expressão. */
+  chaves: string[];
+  /** O jeito de escrever do WhatsApp no Brasil que falta no CLDR ("joinha", "bom dia"), sem acento. */
+  atalhos: string[];
+  tom: boolean;
+  /** Emoji 13 em diante: o aparelho pode não ter o desenho. */
+  novo: boolean;
+};
 export type CategoriaDeEmojis = { nome: string; icone: string; emojis: Emoji[] };
 
 /** Na ordem dos grupos de `emojis-dados.ts`. */
@@ -31,11 +43,22 @@ export const REACOES = ["👍", "❤️", "😂", "😮", "😢", "🙏"];
 export const FAMILIA_EMOJI = `"Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif`;
 
 const palavrasDe = (texto: string) => semAcento(texto).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+/** Uma expressão sem acento, minúscula e com um espaço só entre as palavras. */
+export const expressao = (texto: string) => semAcento(texto).trim().replace(/\s+/g, " ");
+const expressoesDe = (lista: string) => (lista ? lista.split(",").map(expressao).filter(Boolean) : []);
 
-/** Uma linha de `emojis-dados.ts`: emoji|nome|palavras de busca|marcas. */
+/** Uma linha de `emojis-dados.ts`: emoji|nome|palavras-chave|marcas|atalhos (palavras e atalhos separados por vírgula). */
 function daLinha(linha: string): Emoji {
-  const [emoji = "", nome = "", busca = "", marcas = ""] = linha.split("|");
-  return { emoji, nome, busca: palavrasDe(busca), tom: marcas.includes("t"), novo: marcas.includes("n") };
+  const [emoji = "", nome = "", chaves = "", marcas = "", atalhos = ""] = linha.split("|");
+  return {
+    emoji,
+    nome,
+    busca: [...new Set(palavrasDe(`${chaves} ${atalhos}`))],
+    chaves: expressoesDe(chaves),
+    atalhos: expressoesDe(atalhos),
+    tom: marcas.includes("t"),
+    novo: marcas.includes("n"),
+  };
 }
 
 export function montarCategorias(grupos: readonly string[], aparece: (e: Emoji) => boolean = () => true): CategoriaDeEmojis[] {

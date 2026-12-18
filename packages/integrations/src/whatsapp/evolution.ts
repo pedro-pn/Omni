@@ -435,7 +435,8 @@ export class EvolutionClient implements WhatsApp {
         const sha256 = base64(fig?.fileSha256);
         const segundos = Number(x.messageTimestamp);
         if (!fig || !sha256 || !/^[A-Za-z0-9+/]{43}=$/.test(sha256) || !Number.isFinite(segundos) || !/^[A-Za-z0-9]{6,128}$/.test(x.key.id)) continue;
-        r.push({ waId: x.key.id, deMim: x.key.fromMe === true, em: new Date(segundos * 1000), sha256, lottie: fig.isLottie === true || /was|lottie/i.test(String(fig.mimetype ?? "")) });
+        const som = fig.audioMessage && typeof fig.audioMessage === "object" ? Boolean((fig.audioMessage as Record<string, unknown>).directPath) : false;
+        r.push({ waId: x.key.id, deMim: x.key.fromMe === true, em: new Date(segundos * 1000), sha256, lottie: fig.isLottie === true || /was|lottie/i.test(String(fig.mimetype ?? "")), som });
       }
       if (pagina >= m.data.messages.pages) break;
     }
@@ -466,18 +467,28 @@ export class EvolutionClient implements WhatsApp {
     return r;
   }
 
-  async midia(instancia: string, waId: string, opcoes: { sinal?: AbortSignal } = {}) {
+  async midia(instancia: string, waId: string, opcoes: { sinal?: AbortSignal; som?: boolean } = {}) {
     if (!/^[A-Za-z0-9]{6,128}$/.test(waId)) throw new WhatsAppError("Mensagem inválida", 400);
     // Mídia antiga: a Evolution pede o arquivo de novo ao celular do dono e espera até 30 s
     // (deploy/evolution/patch-reenvio-midia.mjs), mais 5 s e o endereço antigo; 60 s cobrem.
-    const r = await this.chamar("POST", "chat/getBase64FromMediaMessage", instancia, { message: { key: { id: waId } }, convertToMp4: false }, { timeoutMs: 60_000, sinal: opcoes.sinal });
+    // Som da figurinha (patch-figurinha-com-som da imagem): as chaves do som ficam na Evolution.
+    const r = await this.chamar(
+      "POST",
+      "chat/getBase64FromMediaMessage",
+      instancia,
+      { message: { key: { id: waId } }, convertToMp4: false, ...(opcoes.som ? { omniSomDaFigurinha: true } : {}) },
+      { timeoutMs: 60_000, sinal: opcoes.sinal },
+    );
     if (r.status === 400 || r.status === 404) throw new WhatsAppError("Arquivo não encontrado", 404, "inexistente");
     // 201 com `null`: a mensagem guardada não tem arquivo (só messageContextInfo).
     if (r.dados === null && (r.status === 200 || r.status === 201)) throw new WhatsAppError("Mensagem sem arquivo", 404, "inexistente");
     if (r.status !== 200 && r.status !== 201) this.falha("chat/getBase64FromMediaMessage", r.status);
     const m = z.object({ base64: z.string().min(1), mimetype: z.string(), fileName: z.string().nullable().optional() }).loose().safeParse(r.dados);
     if (!m.success) throw new WhatsAppError("Resposta inesperada da Evolution", 502);
-    return { conteudo: Buffer.from(m.data.base64, "base64"), mimetype: m.data.mimetype.split(";")[0]!.trim().toLowerCase(), nome: m.data.fileName ?? null };
+    const mimetype = m.data.mimetype.split(";")[0]!.trim().toLowerCase();
+    // Evolution sem o patch ignora o pedido do som e devolve a imagem: não é o som.
+    if (opcoes.som && !mimetype.startsWith("audio/")) throw new WhatsAppError("Figurinha sem som", 404, "inexistente");
+    return { conteudo: Buffer.from(m.data.base64, "base64"), mimetype, nome: m.data.fileName ?? null };
   }
 
   async enviarTexto(instancia: string, para: string, texto: string, opcoes: { citada?: ChaveDaMensagem & { texto?: string | null }; mencoes?: string[]; mencionarTodos?: boolean } = {}) {

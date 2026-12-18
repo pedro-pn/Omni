@@ -661,6 +661,32 @@ describe.skipIf(!available)("RLS e sessões", () => {
       await owner.query("UPDATE people SET active = false WHERE id = $1", [pessoa]);
     });
 
+    it("0125: figurinha com som: o som, o tipo e a duração juntos, nos limites do WhatsApp; só a pessoa", async () => {
+      const webp = Buffer.from("RIFF\0\0\0\0WEBPVP8 som");
+      const ogg = Buffer.from("OggS som");
+      const sha = (b: Buffer) => createHash("sha256").update(b).digest();
+      const [comSom] = await withPerson(app, commonId, (db) =>
+        db
+          .insert(whatsappFigurinhas)
+          .values({ personId: commonId, imagem: webp, mimetype: "image/webp", sha256: sha(Buffer.concat([webp, ogg])), salvaEm: new Date(), som: ogg, somMimetype: "audio/ogg; codecs=opus", somSegundos: 4 })
+          .returning({ id: whatsappFigurinhas.id }),
+      );
+      const errada = (som: Partial<{ som: Buffer; somMimetype: string; somSegundos: number }>, n: number) =>
+        withPerson(app, commonId, (db) => db.insert(whatsappFigurinhas).values({ personId: commonId, imagem: webp, mimetype: "image/webp", sha256: sha(Buffer.from([n])), salvaEm: new Date(), ...som }));
+      // Sem o tipo ou a duração, tipo que o WhatsApp não toca, mais de 30 s ou mais de 1 MB: recusado.
+      await expectDbError(errada({ som: ogg }, 1), /whatsapp_figurinhas_som/);
+      await expectDbError(errada({ som: ogg, somMimetype: "audio/mpeg", somSegundos: 4 }, 2), /whatsapp_figurinhas_som/);
+      await expectDbError(errada({ som: ogg, somMimetype: "audio/mp4", somSegundos: 31 }, 3), /whatsapp_figurinhas_som/);
+      await expectDbError(errada({ som: Buffer.alloc(1_000_001, 1), somMimetype: "audio/mp4", somSegundos: 3 }, 4), /whatsapp_figurinhas_som/);
+      expect(await withPerson(app, adminId, (db) => db.select({ som: whatsappFigurinhas.som }).from(whatsappFigurinhas).where(eq(whatsappFigurinhas.id, comSom!.id)))).toHaveLength(0);
+      const [lida] = await withPerson(app, commonId, (db) => db.select({ som: whatsappFigurinhas.som, s: whatsappFigurinhas.somSegundos }).from(whatsappFigurinhas).where(eq(whatsappFigurinhas.id, comSom!.id)));
+      expect([lida!.som?.toString(), lida!.s]).toEqual(["OggS som", 4]);
+      // "Baixar meus dados": o tamanho, o tipo e a duração do som, sem o som.
+      const dados = await withPerson(app, commonId, async (db) => (await db.execute<{ d: { figurinhas: Array<Record<string, unknown>> } }>(sql`SELECT app.meus_dados() AS d`)).rows[0]!.d);
+      expect(dados.figurinhas.find((x) => x.id === comSom!.id)).toMatchObject({ som_bytes: 8, som_tipo: "audio/ogg; codecs=opus", som_segundos: 4 });
+      await withPerson(app, commonId, (db) => db.delete(whatsappFigurinhas).where(eq(whatsappFigurinhas.id, comSom!.id)));
+    });
+
     it("0119: pastas e estado só da própria pessoa; a figurinha e a capa só em pasta dela", async () => {
       const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 9, 9]);
       const sha = (b: Buffer) => createHash("sha256").update(b).digest();

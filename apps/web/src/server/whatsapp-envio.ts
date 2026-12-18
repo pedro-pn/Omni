@@ -19,7 +19,18 @@ import { getPonteDeAcoes, getWhatsApp } from "./whatsapp.ts";
  */
 
 /** `voz`: gravado no Omni, sai como mensagem de voz (não como arquivo de áudio). */
-export type ArquivoParaEnviar = { conteudo: Buffer; mimetype: string; nome: string; voz?: boolean; /** Sai como figurinha (até 1 MB). */ figurinha?: boolean; /** MP4 que sai como GIF (toca sozinho, sem som). */ gif?: boolean };
+export type ArquivoParaEnviar = {
+  conteudo: Buffer;
+  mimetype: string;
+  nome: string;
+  voz?: boolean;
+  /** Sai como figurinha (até 1 MB). */
+  figurinha?: boolean;
+  /** Figurinha com som (18/12/2026): o som já conferido (Ogg Opus ou MP4/M4A, até 1 MB e 30 s); sai pela ponte. */
+  som?: { conteudo: Buffer; segundos: number };
+  /** MP4 que sai como GIF (toca sozinho, sem som). */
+  gif?: boolean;
+};
 
 /** Gravação do navegador (Chrome: WebM/Opus; Safari: MP4/AAC). */
 export const TIPOS_VOZ = /^audio\/(webm|ogg|mp4|mpeg|aac)$/;
@@ -90,6 +101,8 @@ export async function enviarPeloWhatsApp(
     const e = opcoes.especial;
     // GIF: pela ponte (a Evolution manda o vídeo sem o gifPlayback); sem ela, vai como vídeo.
     const gifPelaPonte = arquivo?.gif && ponte && alvo.linha;
+    // Figurinha com som: só a ponte manda (a Evolution não conhece o som da figurinha).
+    if (arquivo?.figurinha && arquivo.som && (!ponte || !alvo.linha)) throw new WhatsAppError("Ponte de ações indisponível", 503, "indisponivel");
     const jidDaPonte = alvo.grupo ? alvo.jid : alvo.telefone ? `${alvo.telefone}@s.whatsapp.net` : alvo.jid;
     // Opção de mensagem de empresa: só a ponte manda a resposta no formato que o robô lê.
     if (e?.tipo === "opcao" && (!ponte || !alvo.linha)) throw new WhatsAppError("Ponte de ações indisponível", 503, "indisponivel");
@@ -107,6 +120,8 @@ export async function enviarPeloWhatsApp(
           lista: e.lista,
           expiracao: alvo.grupo ? null : alvo.temporarias,
         })
+      : arquivo?.figurinha && arquivo.som
+      ? await ponte!.enviarFigurinhaComSom(alvo.linha!, jidDaPonte, { imagem: arquivo.conteudo, som: arquivo.som.conteudo, segundos: arquivo.som.segundos, expiracao: alvo.grupo ? null : alvo.temporarias })
       : gifPelaPonte
       ? await ponte.enviarGif(alvo.linha!, jidDaPonte, arquivo.conteudo, { legenda: texto || undefined, expiracao: alvo.grupo ? null : alvo.temporarias })
       : e

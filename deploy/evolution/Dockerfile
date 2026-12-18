@@ -77,7 +77,18 @@ RUN node /tmp/omni-fila/patch-fila-offline.mjs \
     && node -e 'import("/evolution/node_modules/baileys/lib/index.js").then(() => console.log("BAILEYS_MODULE_LOAD_OK"))' \
     && node /tmp/omni-fila/fila-offline.test.mjs \
     && rm -r /tmp/omni-fila
+# Figurinhas com som (o Baileys rc.9 descartava o invólucro audioStickerMessage): os campos no protobuf, o invólucro aberto, mediatype do envio e a Evolution guardando como stickerMessage com o som (e só o som por omniSomDaFigurinha).
+COPY patch-figurinha-com-som.mjs figurinha-com-som.test.mjs /tmp/omni-som/
+RUN node /tmp/omni-som/patch-figurinha-com-som.mjs \
+    && node --check /evolution/node_modules/baileys/WAProto/index.js \
+    && node --check /evolution/node_modules/baileys/lib/Utils/messages.js \
+    && node --check /evolution/node_modules/baileys/lib/Socket/messages-send.js \
+    && node --check /evolution/dist/main.js && node --check /evolution/dist/main.mjs \
+    && node -e 'import("/evolution/node_modules/baileys/lib/index.js").then(() => console.log("BAILEYS_MODULE_LOAD_OK"))' \
+    && node /tmp/omni-som/figurinha-com-som.test.mjs \
+    && rm -r /tmp/omni-som
 LABEL com.filtrovali.patch="baileys-partial-credential-presence-1"
+LABEL com.filtrovali.patch-figurinha-som="baileys-sound-sticker-1"
 LABEL com.filtrovali.patch-status="evolution-status-no-autoread-3"
 LABEL com.filtrovali.patch-fila="baileys-offline-queue-4"
 LABEL com.filtrovali.patch-contatos="evolution-contact-names-2"

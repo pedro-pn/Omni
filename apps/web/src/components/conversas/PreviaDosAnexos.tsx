@@ -138,6 +138,7 @@ export function PreviaDosAnexos({
           <BotaoEmojis aoEscolher={(e) => aoMudarLegenda(legenda + e)} />
           <CampoFormatado
             campo={refLegenda}
+            emojis
             value={legenda}
             onChange={(e) => aoMudarLegenda(e.target.value)}
             onKeyDown={(e) => {

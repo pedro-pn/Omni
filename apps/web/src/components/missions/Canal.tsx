@@ -585,6 +585,7 @@ export function Canal({
             </button>
             <CampoFormatado
               sublinhado
+              emojis
               value={texto}
               onChange={(e) => setTexto(e.target.value)}
               onPaste={(e: ClipboardEvent<HTMLTextAreaElement>) => {

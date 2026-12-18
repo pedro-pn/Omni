@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, ChevronLeft, Clock, Folder, FolderPlus, ImageIcon, MoreVertical, Pencil, Plus, RefreshCw, Sticker, Trash2, X } from "lucide-react";
+import { Check, ChevronLeft, Clock, Folder, FolderPlus, ImageIcon, MoreVertical, Pencil, Plus, RefreshCw, Sticker, Trash2, Volume2, VolumeX, X } from "lucide-react";
 import { useEffect, useRef, useState, type MouseEvent as EventoDoMouse } from "react";
 
 import {
@@ -18,57 +18,36 @@ import {
 } from "../../lib/figurinhas-fns.ts";
 import { buscarGifs, enviarGif, type GifNaTela } from "../../lib/gifs-fns.ts";
 import type { MensagemWhatsApp } from "../../lib/conversas-fns.ts";
+import { rotuloDoSom } from "../../lib/figurinha-com-som.ts";
+import { paraFigurinha } from "../../lib/para-figurinha.ts";
+import { alternarSomDaFigurinha, useSomDaFigurinha } from "../../lib/tocar-som-da-figurinha.ts";
 import { avisarEnvioNaConversa, ouvirAtalho } from "../../lib/whatsapp-tela.ts";
 import { Carregando } from "../comum/Carregando.tsx";
 import { FaixaRolavel } from "../comum/FaixaRolavel.tsx";
 import { avisar, confirmar } from "../comum/Confirmacao.tsx";
+import { CriarFigurinhaComSom } from "./CriarFigurinhaComSom.tsx";
 
 /**
  * Figurinhas na caixa de escrever (08/12/2026): em "Minhas", as Recentes (as 8 últimas que a pessoa
  * mandou, pelo Omni ou pelo celular) e as Minhas (criadas, guardadas de uma recebida e as favoritas
  * do celular, copiadas para o Omni ao abrir o painel); as pastas na faixa de cima, cada uma com a
  * sua capa. Tocar manda; o ⋮ (ou o botão direito) guarda, move de pasta, escolhe a capa e apaga.
+ * Com som (18/12/2026): a pasta "Com som" junta as figurinhas com som, que também ficam em Todas
+ * (e nas pastas da pessoa); o alto-falante no canto toca o som; criar de um vídeo ou de uma imagem
+ * com som, e "Adicionar som" numa das minhas.
  */
 
 const erroDe = (e: unknown, padrao: string) => (e instanceof Error && e.message ? e.message : padrao);
 const CHAVE = ["whatsapp", "figurinhas"] as const;
 const urlDa = (id: string) => `/api/whatsapp/figurinha/minha/${id}`;
+const urlDoSom = (id: string) => `${urlDa(id)}?som=1`;
+/** A pasta automática das figurinhas com som (as pastas da pessoa têm id uuid). */
+const COM_SOM = "com-som";
 
 /** Ao abrir o painel, traz do celular no máximo uma vez por minuto (o servidor também segura). */
 let ultimaAtualizacao = 0;
 
-/** Imagem → figurinha 512×512 (WebP onde o navegador gera; senão PNG), centralizada, sem cortar. */
-async function paraFigurinha(arquivo: File): Promise<string> {
-  const url = URL.createObjectURL(arquivo);
-  try {
-    const img = await new Promise<HTMLImageElement>((ok, falhou) => {
-      const i = new Image();
-      i.onload = () => ok(i);
-      i.onerror = () => falhou(new Error("Não foi possível abrir a imagem."));
-      i.src = url;
-    });
-    const tela = document.createElement("canvas");
-    tela.width = 512;
-    tela.height = 512;
-    const ctx = tela.getContext("2d")!;
-    const escala = Math.min(512 / img.width, 512 / img.height);
-    const l = Math.round(img.width * escala);
-    const a = Math.round(img.height * escala);
-    ctx.drawImage(img, Math.round((512 - l) / 2), Math.round((512 - a) / 2), l, a);
-    const blob = await new Promise<Blob | null>((ok) => tela.toBlob(ok, "image/webp", 0.85));
-    if (!blob) throw new Error("Não foi possível criar a figurinha.");
-    if (blob.size > 1024 * 1024) throw new Error("A figurinha ficou grande demais. Use uma imagem mais simples.");
-    const dados = await blob.arrayBuffer();
-    let binario = "";
-    const bytes = new Uint8Array(dados);
-    for (let i = 0; i < bytes.length; i += 0x8000) binario += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-    return btoa(binario);
-  } finally {
-    URL.revokeObjectURL(url);
-  }
-}
-
-type Item = { id: string; guardada: boolean; pastaId: string | null };
+type Item = { id: string; guardada: boolean; pastaId: string | null; /** Segundos do som (null: sem som). */ som: number | null };
 type Menu = { item: Item; x: number; y: number; mover: boolean };
 
 export function BotaoFigurinhas({ chatId, comAtalho = false }: { chatId: string; /** Abre com Ctrl+Alt+S (a caixa da conversa). */ comAtalho?: boolean }) {
@@ -111,7 +90,7 @@ export function BotaoFigurinhas({ chatId, comAtalho = false }: { chatId: string;
   // Como o texto na caixa (09/12/2026): a figurinha e o GIF entram na conversa no toque, com o
   // relógio, e o painel fecha na hora; o envio segue por trás. Antes, o painel esperava o WhatsApp
   // confirmar (subir a mídia, alguns segundos) e o Omni parecia lento. Se der erro, o balão sai.
-  const enviarNaHora = async (previa: Pick<MensagemWhatsApp, "tipo" | "midia" | "arquivo">, enviar: () => Promise<unknown>, falhou: string) => {
+  const enviarNaHora = async (previa: Pick<MensagemWhatsApp, "tipo" | "midia" | "arquivo" | "detalhe">, enviar: () => Promise<unknown>, falhou: string) => {
     setAberto(false);
     avisarEnvioNaConversa(chatId);
     const chave = ["whatsapp", "mensagens", chatId];
@@ -130,9 +109,9 @@ export function BotaoFigurinhas({ chatId, comAtalho = false }: { chatId: string;
   };
   const enviarGifNaHora = (g: GifNaTela) =>
     void enviarNaHora({ tipo: "imagem", midia: g.previa, arquivo: null }, () => enviarGif({ data: { chatId, id: g.id, ...(g.mp4 ? { mp4: g.mp4 } : {}) } }), "O GIF não saiu.");
-  const enviarFigurinhaNaHora = (id: string) =>
+  const enviarFigurinhaNaHora = ({ id, som }: Pick<Item, "id" | "som">) =>
     void enviarNaHora(
-      { tipo: "figurinha", midia: urlDa(id), arquivo: null },
+      { tipo: "figurinha", midia: urlDa(id), arquivo: null, detalhe: som ? { som: { segundos: som } } : null },
       // Vai para o começo das Recentes (o servidor marca quando foi usada).
       () => enviarFigurinha({ data: { chatId, id } }).then(() => qc.invalidateQueries({ queryKey: CHAVE })),
       "A figurinha não saiu.",
@@ -212,17 +191,20 @@ function PainelDeGifs({ aoEscolher }: { aoEscolher: (g: GifNaTela) => void }) {
   );
 }
 
-function PainelDeFigurinhas({ aoEscolher }: { aoEscolher: (id: string) => void }) {
+function PainelDeFigurinhas({ aoEscolher }: { aoEscolher: (item: Pick<Item, "id" | "som">) => void }) {
   const qc = useQueryClient();
   const q = useQuery({ queryKey: CHAVE, queryFn: () => minhasFigurinhas(), staleTime: 30_000 });
   const recarregar = () => void qc.invalidateQueries({ queryKey: CHAVE });
-  /** "minhas" (Recentes e todas) ou o id da pasta aberta. */
+  /** "minhas" (Recentes e todas), "com-som" (a pasta automática) ou o id da pasta aberta. */
   const [vista, setVista] = useState<string>("minhas");
   const pasta = q.data?.pastas.find((p) => p.id === vista) ?? null;
+  const comSom = vista === COM_SOM;
   // A pasta aberta foi apagada (aqui ou noutra aba): volta para Minhas.
   useEffect(() => {
-    if (vista !== "minhas" && q.data && !pasta) setVista("minhas");
-  }, [vista, q.data, pasta]);
+    if (vista !== "minhas" && !comSom && q.data && !pasta) setVista("minhas");
+  }, [vista, comSom, q.data, pasta]);
+  /** Criando uma figurinha com som (`base`: "Adicionar som" numa das minhas). */
+  const [criandoComSom, setCriandoComSom] = useState<{ base: { id: string; url: string } | null } | null>(null);
   const [nomeando, setNomeando] = useState<{ pastaId: string | null; nome: string; moverId?: string } | null>(null);
   const [escolhendoCapa, setEscolhendoCapa] = useState(false);
   const [menu, setMenu] = useState<Menu | null>(null);
@@ -288,7 +270,7 @@ function PainelDeFigurinhas({ aoEscolher }: { aoEscolher: (id: string) => void }
       mexer.mutate(() => capaDaPasta({ data: { pastaId: pasta.id, figurinhaId: item.id } }));
       return;
     }
-    aoEscolher(item.id);
+    aoEscolher(item);
   };
   const abrirMenu = (item: Item, e: EventoDoMouse) => {
     e.preventDefault();
@@ -302,7 +284,8 @@ function PainelDeFigurinhas({ aoEscolher }: { aoEscolher: (id: string) => void }
 
   const d = q.data;
   const minhas = d?.minhas ?? [];
-  const daVista = pasta ? minhas.filter((m) => m.pastaId === pasta.id) : minhas;
+  const daVista = comSom ? minhas.filter((m) => m.som) : pasta ? minhas.filter((m) => m.pastaId === pasta.id) : minhas;
+  const abrir = (v: string) => (setVista(v), setEscolhendoCapa(false), setCriandoComSom(null));
   const grade = "grid grid-cols-4 gap-1";
   return (
     <div className="relative">
@@ -313,10 +296,20 @@ function PainelDeFigurinhas({ aoEscolher }: { aoEscolher: (id: string) => void }
             type="button"
             role="tab"
             aria-selected={vista === "minhas"}
-            onClick={() => (setVista("minhas"), setEscolhendoCapa(false))}
+            onClick={() => abrir("minhas")}
             className={`flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1 text-xs ${vista === "minhas" ? "bg-floresta text-white" : "bg-superficie-2 text-muted hover:text-ink"}`}
           >
             <Sticker size={14} aria-hidden /> Minhas
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={comSom}
+            onClick={() => abrir(COM_SOM)}
+            title="Figurinhas com som"
+            className={`flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1 text-xs ${comSom ? "bg-floresta text-white" : "bg-superficie-2 text-muted hover:text-ink"}`}
+          >
+            <Volume2 size={14} aria-hidden /> Com som
           </button>
           {d?.pastas.map((p) => (
             <button
@@ -325,7 +318,7 @@ function PainelDeFigurinhas({ aoEscolher }: { aoEscolher: (id: string) => void }
               role="tab"
               aria-selected={vista === p.id}
               title={p.nome}
-              onClick={() => (setVista(p.id), setEscolhendoCapa(false))}
+              onClick={() => abrir(p.id)}
               className={`flex shrink-0 items-center gap-1 rounded-full py-0.5 pl-0.5 pr-2.5 text-xs ${vista === p.id ? "bg-floresta text-white" : "bg-superficie-2 text-muted hover:text-ink"}`}
             >
               <span className="flex size-6 items-center justify-center overflow-hidden rounded-full bg-superficie">
@@ -369,6 +362,18 @@ function PainelDeFigurinhas({ aoEscolher }: { aoEscolher: (id: string) => void }
           <button type="button" onClick={() => setNomeando(null)} aria-label="Cancelar" className="rounded-md p-1 text-muted hover:bg-superficie-2">
             <X size={14} aria-hidden />
           </button>
+        </div>
+      )}
+
+      {comSom && !nomeando && (
+        <div className="flex items-center gap-1 border-b border-linha px-1.5 py-1 text-xs">
+          <button type="button" onClick={() => abrir("minhas")} aria-label="Voltar para Minhas" className="rounded p-0.5 text-muted hover:bg-superficie-2">
+            <ChevronLeft size={14} aria-hidden />
+          </button>
+          <span className="min-w-0 flex-1 truncate font-medium">
+            Com som <span className="font-normal text-muted">· {daVista.length}</span>
+          </span>
+          <span className="truncate text-muted">Também ficam em Todas</span>
         </div>
       )}
 
@@ -416,27 +421,38 @@ function PainelDeFigurinhas({ aoEscolher }: { aoEscolher: (id: string) => void }
       )}
 
       <div className="max-h-72 overflow-y-auto p-1.5" onScroll={() => menu && setMenu(null)}>
-        {q.isPending ? (
+        {criandoComSom ? (
+          <CriarFigurinhaComSom
+            base={criandoComSom.base}
+            pastaId={pasta?.id ?? null}
+            onFechar={() => setCriandoComSom(null)}
+            onGuardada={() => {
+              setCriandoComSom(null);
+              recarregar();
+              if (!pasta) setVista(COM_SOM);
+            }}
+          />
+        ) : q.isPending ? (
           <Carregando className="py-4" />
         ) : q.isError ? (
           <p className="p-2 text-sm text-vermelho">{erroDe(q.error, "Não foi possível carregar as figurinhas.")}</p>
         ) : (
           <>
-            {!pasta && d!.recentes.length > 0 && (
+            {!pasta && !comSom && d!.recentes.length > 0 && (
               <section aria-label="Recentes" className="mb-2">
                 <h3 className="mb-1 flex items-center gap-1 px-0.5 text-xs font-medium text-muted">
                   <Clock size={12} aria-hidden /> Recentes
                 </h3>
                 <div className={grade}>
                   {d!.recentes.map((r) => {
-                    const item = { id: r.id, guardada: r.guardada, pastaId: minhas.find((m) => m.id === r.id)?.pastaId ?? null };
+                    const item = { id: r.id, guardada: r.guardada, pastaId: minhas.find((m) => m.id === r.id)?.pastaId ?? null, som: r.som };
                     return <ItemDaGrade key={r.id} item={item} onTocar={tocar} onMenu={abrirMenu} />;
                   })}
                 </div>
               </section>
             )}
-            <section aria-label={pasta ? pasta.nome : "Todas"}>
-              {!pasta && (
+            <section aria-label={pasta ? pasta.nome : comSom ? "Com som" : "Todas"}>
+              {!pasta && !comSom && (
                 <h3 className="mb-1 flex items-center gap-1 px-0.5 text-xs font-medium text-muted">
                   <Sticker size={12} aria-hidden /> Todas
                   {atualizar.isPending ? (
@@ -459,22 +475,25 @@ function PainelDeFigurinhas({ aoEscolher }: { aoEscolher: (id: string) => void }
               <div className={grade}>
                 <button
                   type="button"
-                  onClick={() => arquivo.current?.click()}
+                  onClick={() => (comSom ? setCriandoComSom({ base: null }) : arquivo.current?.click())}
                   disabled={criar.isPending}
-                  title={pasta ? "Criar figurinha nesta pasta" : "Criar figurinha de uma imagem"}
-                  className="flex aspect-square items-center justify-center rounded-md border border-dashed border-linha text-muted hover:bg-superficie-2 disabled:opacity-50"
+                  title={comSom ? "Criar figurinha com som (de um vídeo ou de uma imagem com som)" : pasta ? "Criar figurinha nesta pasta" : "Criar figurinha de uma imagem"}
+                  className="relative flex aspect-square items-center justify-center rounded-md border border-dashed border-linha text-muted hover:bg-superficie-2 disabled:opacity-50"
                 >
-                  {criar.isPending ? <Carregando tamanho="sm" /> : <Plus size={24} aria-label="Criar figurinha" />}
+                  {criar.isPending ? <Carregando tamanho="sm" /> : <Plus size={24} aria-label={comSom ? "Criar figurinha com som" : "Criar figurinha"} />}
+                  {comSom && <Volume2 size={12} className="absolute bottom-1 right-1" aria-hidden />}
                 </button>
                 {daVista.map((m) => (
-                  <ItemDaGrade key={m.id} item={{ id: m.id, guardada: true, pastaId: m.pastaId }} capa={pasta?.capaId === m.id} onTocar={tocar} onMenu={abrirMenu} />
+                  <ItemDaGrade key={m.id} item={{ id: m.id, guardada: true, pastaId: m.pastaId, som: m.som }} capa={pasta?.capaId === m.id} onTocar={tocar} onMenu={abrirMenu} />
                 ))}
               </div>
               {!daVista.length && (
                 <p className="px-1 pt-2 text-xs text-muted">
-                  {pasta
-                    ? "Pasta vazia. Crie uma figurinha aqui (+) ou mova outras pelo menu de cada uma (⋮)."
-                    : "Crie de uma imagem (+) ou guarde uma figurinha recebida pelo menu dela. As favoritas do celular aparecem aqui."}
+                  {comSom
+                    ? "Nenhuma figurinha com som ainda. Crie de um vídeo ou de uma imagem com som (+), guarde uma recebida pelo menu dela ou adicione som numa das suas (⋮)."
+                    : pasta
+                      ? "Pasta vazia. Crie uma figurinha aqui (+) ou mova outras pelo menu de cada uma (⋮)."
+                      : "Crie de uma imagem (+) ou guarde uma figurinha recebida pelo menu dela. As favoritas do celular aparecem aqui."}
                 </p>
               )}
               {!pasta && atualizar.data?.celular === "indisponivel" && <p className="px-1 pt-2 text-[11px] text-muted">Não foi possível ler todas as favoritas do celular agora. Tente de novo mais tarde.</p>}
@@ -492,6 +511,7 @@ function PainelDeFigurinhas({ aoEscolher }: { aoEscolher: (id: string) => void }
           onMover={(mover) => setMenu({ ...menu, mover })}
           onAcao={(f) => (setMenu(null), mexer.mutate(f))}
           onNovaPasta={() => (setMenu(null), setNomeando({ pastaId: null, nome: "", moverId: menu.item.id }))}
+          onAdicionarSom={() => (setMenu(null), setCriandoComSom({ base: { id: menu.item.id, url: urlDa(menu.item.id) } }))}
         />
       )}
 
@@ -517,10 +537,11 @@ function ItemDaGrade({ item, capa = false, onTocar, onMenu }: { item: Item; capa
         type="button"
         onClick={() => onTocar(item)}
         className={`flex aspect-square w-full items-center justify-center rounded-md p-1 hover:bg-superficie-2 ${capa ? "ring-2 ring-floresta" : ""}`}
-        aria-label="Mandar esta figurinha"
+        aria-label={item.som ? "Mandar esta figurinha com som" : "Mandar esta figurinha"}
       >
         <img src={urlDa(item.id)} alt="" loading="lazy" className="max-h-full max-w-full object-contain" />
       </button>
+      {item.som !== null && <OuvirAFigurinha id={item.id} segundos={item.som} />}
       <button
         type="button"
         onClick={(e) => onMenu(item, e)}
@@ -534,6 +555,25 @@ function ItemDaGrade({ item, capa = false, onTocar, onMenu }: { item: Item; capa
   );
 }
 
+/** O alto-falante no canto da figurinha com som: toca o som (três vezes) sem mandar a figurinha. */
+function OuvirAFigurinha({ id, segundos }: { id: string; segundos: number }) {
+  const estado = useSomDaFigurinha(urlDoSom(id));
+  return (
+    <button
+      type="button"
+      onClick={(e) => {
+        e.stopPropagation();
+        alternarSomDaFigurinha(urlDoSom(id));
+      }}
+      aria-label={estado === "tocando" ? "Parar o som" : `Ouvir o som (${rotuloDoSom(segundos)})`}
+      title={estado === "erro" ? "Não foi possível tocar o som" : estado === "tocando" ? "Parar o som" : `Ouvir o som (${rotuloDoSom(segundos)})`}
+      className={`absolute bottom-0 left-0 flex rounded-full p-0.5 shadow ${estado === "tocando" ? "bg-floresta text-white" : "bg-superficie text-muted hover:text-ink"}`}
+    >
+      {estado === "tocando" ? <Volume2 size={12} aria-hidden /> : <VolumeX size={12} aria-hidden className={estado === "erro" ? "text-vermelho" : undefined} />}
+    </button>
+  );
+}
+
 function MenuDaFigurinha({
   menu,
   pastas,
@@ -542,6 +582,7 @@ function MenuDaFigurinha({
   onMover,
   onAcao,
   onNovaPasta,
+  onAdicionarSom,
 }: {
   menu: Menu;
   pastas: Figurinhas["pastas"];
@@ -550,6 +591,7 @@ function MenuDaFigurinha({
   onMover: (mover: boolean) => void;
   onAcao: (f: () => Promise<unknown>) => void;
   onNovaPasta: () => void;
+  onAdicionarSom: () => void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -600,6 +642,15 @@ function MenuDaFigurinha({
           <button type="button" role="menuitem" onClick={() => onMover(true)} className={opcao}>
             <Folder size={14} aria-hidden /> Mover para pasta…
           </button>
+          {item.som !== null ? (
+            <button type="button" role="menuitem" onClick={() => (onFechar(), alternarSomDaFigurinha(urlDoSom(item.id)))} className={opcao}>
+              <Volume2 size={14} aria-hidden /> Ouvir o som ({rotuloDoSom(item.som)})
+            </button>
+          ) : (
+            <button type="button" role="menuitem" onClick={onAdicionarSom} className={opcao}>
+              <Volume2 size={14} aria-hidden /> Adicionar som…
+            </button>
+          )}
           {pastaAberta && item.pastaId === pastaAberta && (
             <button type="button" role="menuitem" onClick={() => onAcao(() => capaDaPasta({ data: { pastaId: pastaAberta, figurinhaId: item.id } }))} className={opcao}>
               <ImageIcon size={14} aria-hidden /> Usar como capa da pasta
