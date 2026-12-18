@@ -13,6 +13,7 @@ import { getWhatsApp } from "../../../../server/whatsapp.ts";
  * Arquivo de uma mensagem do WhatsApp, pelo servidor: o banco confere quem lê
  * a conversa (app.midia_whatsapp) e o arquivo vem da Evolution do Omni. Imagem,
  * áudio e vídeo abrem no navegador; o resto baixa. Nada fica guardado no Omni.
+ * `?som=1`: o som da figurinha com som (18/12/2026); a Evolution entrega só o som.
  */
 
 const texto = (msg: string, status: number) => new Response(msg, { status, headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" } });
@@ -34,8 +35,10 @@ export const Route = createFileRoute("/api/whatsapp/midia/$messageId")({
           (await db.execute<{ instancia: string; wa_id: string; tipo: string; arquivo: string | null }>(sql`SELECT * FROM app.midia_whatsapp(${id.data}::uuid)`)).rows,
         );
         if (!m) return texto("Você não tem acesso a este arquivo.", 403);
+        const som = new URL(request.url).searchParams.get("som") === "1";
+        if (som && m.tipo !== "figurinha") return texto("Esta mensagem não tem som de figurinha.", 400);
         try {
-          const arquivo = await w.whatsapp.midia(m.instancia, m.wa_id, { sinal: request.signal });
+          const arquivo = await w.whatsapp.midia(m.instancia, m.wa_id, { sinal: request.signal, som });
           if (arquivo.conteudo.length > MAX_BYTES) return texto("Arquivo grande demais para abrir pelo Omni.", 413);
           const emLinha = EM_LINHA.test(arquivo.mimetype);
           const nome = nomeSeguro(m.arquivo ?? arquivo.nome ?? `whatsapp-${m.tipo}`);

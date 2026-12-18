@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import { createDecipheriv, createHash, createHmac } from 'node:crypto';
 import { request } from 'node:http';
 
-import { cifrarVoto, ligacaoDoRegistro, MAX_ARQUIVO, PonteDeAcoes, tiqueDoGrupo } from './acoes.mjs';
+import { cifrarVoto, ligacaoDoRegistro, MAX_ARQUIVO, PonteDeAcoes, prepararFigurinha, segundosDoOgg, somDaFavorita, tiqueDoGrupo, tipoDoSom, webpAnimada } from './acoes.mjs';
 
 const TOKEN = 'x'.repeat(40);
 
@@ -202,7 +202,7 @@ test('figurinhas favoritas do celular: lê as coleções só de leitura, tira as
   const s = sessao('5547900000001');
   p.attach(s.sock);
   const r = await p.executar({ telefone: '5547900000001', acao: 'figurinhas' });
-  assert.deepEqual(r, { figurinhas: [{ id: 'AAAA', mimetype: 'image/webp', largura: 512, altura: 512, animada: false }] });
+  assert.deepEqual(r, { figurinhas: [{ id: 'AAAA', mimetype: 'image/webp', largura: 512, altura: 512, animada: false, som: false }] });
   assert.deepEqual(s.chamadas.filter((c) => c[0] === 'query').map((c) => c[1].name), ['regular_high', 'regular_low', 'regular', 'critical_block', 'critical_unblock_low']);
   const f = await p.executar({ telefone: '5547900000001', acao: 'figurinha', id: 'AAAA' });
   assert.equal(Buffer.from(f.base64, 'base64').toString(), 'webp:/d/AAAA');
@@ -211,6 +211,134 @@ test('figurinhas favoritas do celular: lê as coleções só de leitura, tira as
   assert.equal(s.chamadas.filter((c) => c[0] === 'query').length, 5);
   await assert.rejects(p.executar({ telefone: '5547900000001', acao: 'figurinha', id: 'BBBB' }), /inexistente/);
   await assert.rejects(p.executar({ telefone: '5547900000001', acao: 'figurinha', id: '../x' }), /dados_invalidos/);
+});
+
+// Protobuf à mão (só para os testes): campo de bytes/texto e de número.
+const varint = (n) => {
+  const b = [];
+  let v = BigInt(n);
+  do {
+    let x = Number(v & 0x7fn);
+    v >>= 7n;
+    if (v) x |= 0x80;
+    b.push(x);
+  } while (v);
+  return Buffer.from(b);
+};
+const pbBytes = (numero, valor) => Buffer.concat([varint((numero << 3) | 2), varint(valor.length), Buffer.from(valor)]);
+const pbNum = (numero, valor) => Buffer.concat([varint(numero << 3), varint(valor)]);
+/** Ogg Opus mínimo: página com OpusHead (pre-skip 312) e a última com a posição em amostras de 48 kHz. */
+const oggOpus = (segundos) => {
+  const cabeca = Buffer.alloc(19);
+  cabeca.write('OpusHead', 0, 'latin1');
+  cabeca[8] = 1;
+  cabeca[9] = 1;
+  cabeca.writeUInt16LE(312, 10);
+  const pagina = (posicao, dados) => {
+    const h = Buffer.alloc(27);
+    h.write('OggS', 0, 'latin1');
+    h.writeBigUInt64LE(BigInt(posicao), 6);
+    h[26] = 1;
+    return Buffer.concat([h, Buffer.from([dados.length]), dados]);
+  };
+  return Buffer.concat([pagina(0, cabeca), pagina(Math.round(segundos * 48_000) + 312, Buffer.alloc(10, 1))]);
+};
+
+test('figurinha com som: formatos do WhatsApp, duração do Ogg, WebP animada e o som da favorita lido dos bytes', () => {
+  const ogg = oggOpus(4.2);
+  assert.equal(tipoDoSom(ogg), 'audio/ogg; codecs=opus');
+  assert.equal(Math.round(segundosDoOgg(ogg) * 10), 42);
+  const m4a = Buffer.concat([Buffer.from([0, 0, 0, 24]), Buffer.from('ftypM4A '), Buffer.alloc(16)]);
+  assert.equal(tipoDoSom(m4a), 'audio/mp4');
+  assert.equal(tipoDoSom(Buffer.from('ID3\x04\x00 mp3 qualquer')), null);
+  assert.equal(segundosDoOgg(m4a), null);
+  const vp8x = (flags) => Buffer.concat([Buffer.from('RIFF'), Buffer.alloc(4), Buffer.from('WEBPVP8X'), Buffer.alloc(4), Buffer.from([flags]), Buffer.alloc(9)]);
+  assert.equal(webpAnimada(vp8x(0x02)), true);
+  assert.equal(webpAnimada(vp8x(0x10)), false);
+  // SyncActionData { value (2): SyncActionValue { stickerAction (33): StickerAction { directPath (5), audio (14): StickerAudio } } }
+  const audio = Buffer.concat([pbBytes(1, 'https://mmg.invalid/som'), pbBytes(2, 'audio/ogg; codecs=opus'), pbNum(5, 7), pbBytes(7, Buffer.alloc(32, 4)), pbBytes(9, '/v/som')]);
+  const acao = Buffer.concat([pbBytes(5, '/v/fig'), pbNum(9, 1), pbBytes(14, audio)]);
+  const claro = Buffer.concat([pbBytes(1, '["favoriteSticker","AAAA"]'), pbBytes(2, Buffer.concat([pbNum(1, 1700000000), pbBytes(33, acao)])), pbNum(4, 2)]);
+  const som = somDaFavorita(claro);
+  assert.deepEqual({ ...som, mediaKey: som.mediaKey.toString('hex') }, { url: 'https://mmg.invalid/som', directPath: '/v/som', mediaKey: Buffer.alloc(32, 4).toString('hex'), mimetype: 'audio/ogg; codecs=opus', segundos: 7 });
+  // Favorita sem som e bytes que não são protobuf: sem som, sem erro.
+  assert.equal(somDaFavorita(Buffer.concat([pbBytes(2, pbBytes(33, pbBytes(5, '/v/fig')))])), null);
+  assert.equal(somDaFavorita(Buffer.from('{"index":["x"]}')), null);
+});
+
+test('figurinha com som: a favorita do celular traz o som; som vencido no WhatsApp não segura a figurinha', async () => {
+  const fav = (hash, audio) => registroDe(['favoriteSticker', hash], { stickerAction: { imageHash: hash, directPath: `/d/${hash}`, mediaKey: Buffer.alloc(32, 1), url: `https://mmg.invalid/${hash}`, mimetype: 'image/webp', isFavorite: true, ...(audio ? { audio } : {}) } });
+  const colecoes = { regular_high: { snapshot: { version: { version: 3 }, records: [fav('COMSOM', { directPath: '/s/COMSOM', mediaKey: Buffer.alloc(32, 2), seconds: 4 }), fav('VENCIDO', { directPath: '/s/VENCIDO', mediaKey: Buffer.alloc(32, 2) }), fav('MUDA')] }, patches: [], hasMorePatches: false } };
+  const b = baileys({ snapshot: { version: { version: 1 }, records: [] }, patches: [], hasMorePatches: false }, colecoes);
+  const tipos = [];
+  b.downloadContentFromMessage = async (m, tipo) => {
+    tipos.push([m.directPath, tipo]);
+    if (m.directPath === '/s/VENCIDO') throw Object.assign(new Error('Failed to fetch stream'), { isBoom: true, output: { statusCode: 404 } });
+    return [m.directPath.startsWith('/s/') ? oggOpus(4) : Buffer.from(`webp:${m.directPath}`)];
+  };
+  const p = new PonteDeAcoes({ token: TOKEN, escutar: false, baileys: b });
+  const s = sessao('5547900000001');
+  p.attach(s.sock);
+  const lista = await p.executar({ telefone: '5547900000001', acao: 'figurinhas' });
+  assert.deepEqual(Object.fromEntries(lista.figurinhas.map((f) => [f.id, f.som])), { COMSOM: true, VENCIDO: true, MUDA: false });
+  const comSom = await p.executar({ telefone: '5547900000001', acao: 'figurinha', id: 'COMSOM' });
+  assert.equal(comSom.som.mimetype, 'audio/ogg; codecs=opus');
+  assert.equal(comSom.som.segundos, 4);
+  assert.ok(Buffer.from(comSom.som.base64, 'base64').equals(oggOpus(4)));
+  assert.deepEqual(tipos.slice(0, 2), [['/d/COMSOM', 'sticker'], ['/s/COMSOM', 'audio']]);
+  const vencido = await p.executar({ telefone: '5547900000001', acao: 'figurinha', id: 'VENCIDO' });
+  assert.equal(Buffer.from(vencido.base64, 'base64').toString(), 'webp:/d/VENCIDO');
+  assert.equal(vencido.som, undefined);
+  assert.equal((await p.executar({ telefone: '5547900000001', acao: 'figurinha', id: 'MUDA' })).som, undefined);
+});
+
+test('figurinha com som: sobe a figurinha e o som, manda no invólucro audioStickerMessage e volta ao Omni', async () => {
+  const preparadas = [];
+  const relays = [];
+  const p = new PonteDeAcoes({
+    token: TOKEN,
+    escutar: false,
+    sharp: (img) => ({ resize: () => ({ webp: () => ({ toBuffer: async () => Buffer.concat([Buffer.from('RIFF\0\0\0\0WEBPVP8 '), img]) }) }) }),
+    baileys: {
+      prepareWAMessageMedia: async (m, o) => (preparadas.push([m, o.jid, typeof o.upload]), m.sticker ? { stickerMessage: { directPath: '/v/fig', isAnimated: m.isAnimated, mimetype: m.mimetype } } : { audioMessage: { directPath: '/v/som', mimetype: m.mimetype, seconds: m.seconds } }),
+      generateWAMessageFromContent: (jid, message, o) => ({ key: { id: 'SOM1', remoteJid: jid, fromMe: true }, message, o }),
+    },
+  });
+  const s = sessao('5547900000001');
+  s.sock.waUploadToServer = async () => ({});
+  s.sock.relayMessage = async (jid, message, o) => relays.push({ jid, message, o });
+  const emitidos = [];
+  s.ev.on('messages.upsert', (u) => emitidos.push(u));
+  p.attach(s.sock);
+  const webp = Buffer.concat([Buffer.from('RIFF'), Buffer.alloc(4), Buffer.from('WEBPVP8X'), Buffer.alloc(4), Buffer.from([0x02]), Buffer.alloc(9)]);
+  const pedido = { telefone: '5547900000001', acao: 'figurinha-com-som', jid: '5547900000011@s.whatsapp.net', base64: webp.toString('base64'), som: { base64: oggOpus(3).toString('base64'), segundos: 3 }, expiracao: 604800 };
+  const r = await p.executar(pedido);
+  assert.deepEqual(r, { id: 'SOM1', jid: '5547900000011@s.whatsapp.net' });
+  assert.equal(preparadas[0][0].isAnimated, true);
+  assert.equal(preparadas[0][1], '5547900000011@s.whatsapp.net');
+  assert.equal(preparadas[1][0].mimetype, 'audio/ogg; codecs=opus');
+  assert.equal(preparadas[1][0].seconds, 3);
+  const fig = relays[0].message.audioStickerMessage.message.stickerMessage;
+  assert.equal(fig.directPath, '/v/fig');
+  assert.equal(fig.audioMessage.directPath, '/v/som');
+  assert.equal(relays[0].o.messageId, 'SOM1');
+  assert.equal(emitidos[0].messages[0].key.id, 'SOM1');
+  // PNG (criada no Safari) vira WebP antes de subir.
+  await p.executar({ ...pedido, base64: Buffer.from('\x89PNG imagem').toString('base64'), expiracao: 0 });
+  assert.equal(preparadas[2][0].sticker.toString('latin1', 8, 12), 'WEBP');
+  assert.equal(preparadas[2][0].isAnimated, false);
+  // Sem som, som que o WhatsApp não toca, longo demais ou destino inválido: recusa antes de subir.
+  for (const errado of [{ som: undefined }, { som: { base64: Buffer.from('ID3 mp3').toString('base64'), segundos: 3 } }, { som: { base64: oggOpus(3).toString('base64'), segundos: 31 } }, { som: { base64: oggOpus(45).toString('base64'), segundos: 20 } }, { jid: 'status@broadcast' }, { expiracao: 5 }]) {
+    await assert.rejects(p.executar({ ...pedido, ...errado }), /dados_invalidos/);
+  }
+  assert.equal(preparadas.length, 4);
+});
+
+test('figurinha com som: converter sem o ffmpeg da imagem é recusado; origem grande demais também', async () => {
+  const p = new PonteDeAcoes({ token: TOKEN, escutar: false, baileys: baileys({}), ffmpeg: null });
+  await assert.rejects(p.executar({ acao: 'preparar-figurinha', base64: Buffer.from('x').toString('base64'), video: true }), (e) => e.status === 501);
+  await assert.rejects(p.executar({ acao: 'preparar-figurinha', base64: '' }), /dados_invalidos/);
+  await assert.rejects(prepararFigurinha({ ffmpeg: null, origem: Buffer.from('x'), video: false }), (e) => e.status === 501);
 });
 
 test('figurinhas favoritas do celular: uma leitura para o painel todo; arquivo vencido no WhatsApp vira 404 e sai da lista', async () => {

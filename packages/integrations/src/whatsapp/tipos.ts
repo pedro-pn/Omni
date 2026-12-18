@@ -18,7 +18,8 @@ export class WhatsAppError extends Error {
 }
 
 /** Figurinha de uma mensagem guardada na Evolution: o `sha256` (base64 do arquivo) é o mesmo que identifica a favorita do celular. */
-export type FigurinhaNaMensagem = { waId: string; deMim: boolean; em: Date; sha256: string; lottie: boolean };
+/** `som`: figurinha com som (o som vem por `midia(…, { som: true })`). */
+export type FigurinhaNaMensagem = { waId: string; deMim: boolean; em: Date; sha256: string; lottie: boolean; som: boolean };
 
 export type EstadoConexao = "conectado" | "conectando" | "desconectado" | "inexistente";
 
@@ -85,8 +86,11 @@ export interface WhatsApp {
   duracoesDosAudios(instancia: string, jids: string[], maxPaginas?: number): Promise<Map<string, number>>;
   /** Figurinhas das mensagens guardadas na Evolution (histórico e as que chegaram depois), das mais novas, sem baixar arquivo. */
   figurinhasDasMensagens(instancia: string, maxPaginas?: number): Promise<FigurinhaNaMensagem[]>;
-  /** `sinal`: o pedido de quem quer o arquivo; abortado, a espera para (WhatsAppError 499 "cancelado"). */
-  midia(instancia: string, waId: string, opcoes?: { sinal?: AbortSignal }): Promise<{ conteudo: Buffer; mimetype: string; nome: string | null }>;
+  /**
+   * `sinal`: o pedido de quem quer o arquivo; abortado, a espera para (WhatsAppError 499 "cancelado").
+   * `som`: da figurinha com som, o som e não a imagem (sem som: "inexistente").
+   */
+  midia(instancia: string, waId: string, opcoes?: { sinal?: AbortSignal; som?: boolean }): Promise<{ conteudo: Buffer; mimetype: string; nome: string | null }>;
   /** Perfil de um número (nome de perfil, recado, foto e dados da conta comercial). */
   perfil(instancia: string, numero: string): Promise<PerfilWhatsApp | null>;
   /** Catálogo de uma conta comercial (o próprio número sem `numero`). */

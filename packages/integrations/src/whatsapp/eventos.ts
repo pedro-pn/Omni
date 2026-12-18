@@ -24,6 +24,8 @@ export type DetalheDaMensagemWhatsApp = {
   visualizacaoUnica?: true;
   /** Figurinha animada do próprio WhatsApp (Lottie, arquivo .was): a tela anima com o lottie. */
   lottie?: true;
+  /** Figurinha com som (18/12/2026): o som vem à parte (mídia com `?som=1`); a duração, quando o WhatsApp manda. */
+  som?: { segundos?: number };
   /** Enquete: as opções, se aceita mais de uma resposta e o segredo dela (base64; para votar). */
   enquete?: { opcoes: string[]; multipla: boolean; segredo?: string };
   /** Áudio: a duração em segundos que o WhatsApp manda na própria mensagem (mostrada antes do play). */
@@ -147,7 +149,9 @@ function desembrulhar(m: Record<string, unknown>): Record<string, unknown> {
       // Resposta da Meta AI que alguém encaminhou.
       o(m.botForwardedMessage).message ??
       // Foto/vídeo de um álbum: chega embrulhada na mensagem "filha" do álbum.
-      o(m.associatedChildMessage).message;
+      o(m.associatedChildMessage).message ??
+      // Figurinha com som: a figurinha (com o som dentro) num invólucro que o aparelho antigo pula.
+      o(m.audioStickerMessage).message;
     if (!dentro || typeof dentro !== "object") break;
     m = dentro as Record<string, unknown>;
   }
@@ -394,6 +398,11 @@ export function detalheDaMensagem(bruta: Record<string, unknown>): DetalheDaMens
   if (segundos) d.segundos = segundos;
   const fig = o(m.stickerMessage);
   if ("stickerMessage" in m && (fig.isLottie === true || /was|lottie/i.test(String(fig.mimetype ?? "")))) d.lottie = true;
+  const somDaFigurinha = o(fig.audioMessage);
+  if ("stickerMessage" in m && (somDaFigurinha.directPath || somDaFigurinha.url)) {
+    const s = Number(somDaFigurinha.seconds);
+    d.som = Number.isInteger(s) && s > 0 && s <= 60 ? { segundos: s } : {};
+  }
   const loc = o(m.locationMessage ?? m.liveLocationMessage);
   const lat = Number(loc.degreesLatitude);
   const lng = Number(loc.degreesLongitude);

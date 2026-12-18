@@ -13,6 +13,7 @@ import { getWhatsApp } from "../../../../server/whatsapp.ts";
  * Arquivo de uma mensagem do histórico guardado no aparelho (a mensagem não está
  * no banco do Omni): só o dono do número; o arquivo vem da Evolution do Omni e
  * nada fica guardado. Mídia muito antiga pode já ter saído do WhatsApp.
+ * `?som=1`: o som da figurinha com som (18/12/2026).
  */
 
 const texto = (msg: string, status: number) => new Response(msg, { status, headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" } });
@@ -40,8 +41,9 @@ export const Route = createFileRoute("/api/whatsapp/historico/$numberId/$waId")(
         );
         if (!n) return texto("Você não tem acesso a este arquivo.", 403);
         const pedido = new URL(request.url).searchParams.get("nome");
+        const som = new URL(request.url).searchParams.get("som") === "1";
         try {
-          const arquivo = await w.whatsapp.midia(n.instancia, waId.data, { sinal: request.signal });
+          const arquivo = await w.whatsapp.midia(n.instancia, waId.data, { sinal: request.signal, som });
           if (arquivo.conteudo.length > MAX_BYTES) return texto("Arquivo grande demais para abrir pelo Omni.", 413);
           const emLinha = EM_LINHA.test(arquivo.mimetype);
           const nome = nomeSeguro(pedido ?? arquivo.nome ?? "whatsapp");

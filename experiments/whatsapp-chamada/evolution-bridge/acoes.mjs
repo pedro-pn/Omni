@@ -5,6 +5,11 @@
 // OMNI_ACOES_TOKEN. Cada linha é achada pelo número da sessão (creds.me).
 import { createServer } from 'node:http';
 import { createCipheriv, createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { spawn } from 'node:child_process';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { Readable } from 'node:stream';
 
 const PESSOA = /^\d{5,20}@(s\.whatsapp\.net|lid)$/;
@@ -144,7 +149,171 @@ const versaoNum = (v) => Number(v?.toString?.() ?? v ?? 0) || 0;
 /** Peças do Baileys da imagem (lib/omni-chamada/acoes.mjs → lib/Utils, WAProto). Nos testes, injetadas. */
 async function baileysDaImagem() {
   const [u, w] = await Promise.all([import('../Utils/index.js'), import('../../WAProto/index.js')]);
-  return { extractSyncdPatches: u.extractSyncdPatches, downloadExternalPatch: u.downloadExternalPatch, aesDecrypt: u.aesDecrypt, hkdf: u.hkdf, downloadContentFromMessage: u.downloadContentFromMessage, generateWAMessageFromContent: u.generateWAMessageFromContent, proto: w.proto };
+  return { extractSyncdPatches: u.extractSyncdPatches, downloadExternalPatch: u.downloadExternalPatch, aesDecrypt: u.aesDecrypt, hkdf: u.hkdf, downloadContentFromMessage: u.downloadContentFromMessage, generateWAMessageFromContent: u.generateWAMessageFromContent, prepareWAMessageMedia: u.prepareWAMessageMedia, proto: w.proto };
+}
+
+// ——— Figurinhas com som (18/12/2026) ———
+// O WhatsApp manda a figurinha com som em Message.audioStickerMessage (campo 134) → stickerMessage, com o
+// som em StickerMessage.audioMessage (campo 26); o Baileys da imagem só conhece os campos com o
+// patch-figurinha-com-som (deploy/evolution). Os limites são os do WhatsApp Web (WAWebSoundStickerUtils).
+export const MAX_SOM_DA_FIGURINHA = 1_000_000;
+export const MAX_SEGUNDOS_DO_SOM = 30;
+// O que a ponte converte com o ffmpeg da imagem: até 16 MB de origem; do vídeo, até 8 s de animação.
+export const MAX_ORIGEM_DA_FIGURINHA = 16 * 1024 * 1024;
+const SEGUNDOS_DO_VIDEO = 8;
+const MAX_FIGURINHA_ANIMADA = 1024 * 1024;
+const CONVERSOES_SIMULTANEAS = 2;
+const FFMPEG_MS = 60_000;
+
+/** O tipo do som que o WhatsApp toca na figurinha: Ogg Opus ou MP4/M4A (o resto o WhatsApp Web descarta). */
+export function tipoDoSom(b) {
+  if (!Buffer.isBuffer(b) || b.length < 12) return null;
+  if (b.toString('latin1', 0, 4) === 'OggS' && b.subarray(0, 512).includes('OpusHead')) return 'audio/ogg; codecs=opus';
+  if (b.toString('latin1', 4, 8) === 'ftyp') return 'audio/mp4';
+  return null;
+}
+
+/** Duração de um Ogg Opus em segundos (posição da última página menos o pre-skip, a 48 kHz); null se não lê. */
+export function segundosDoOgg(b) {
+  if (!Buffer.isBuffer(b)) return null;
+  const cabeca = b.indexOf('OpusHead');
+  const ultima = b.lastIndexOf('OggS');
+  if (cabeca < 0 || ultima < 0 || ultima + 14 > b.length) return null;
+  const preSkip = b.readUInt16LE(cabeca + 10);
+  const posicao = Number(b.readBigUInt64LE(ultima + 6));
+  const s = (posicao - preSkip) / 48_000;
+  return Number.isFinite(s) && s > 0 ? s : null;
+}
+
+/** WebP com animação (VP8X com a marca de animação). */
+export function webpAnimada(b) {
+  return Buffer.isBuffer(b) && b.length > 21 && b.toString('latin1', 0, 4) === 'RIFF' && b.toString('latin1', 8, 12) === 'WEBP' && b.toString('latin1', 12, 16) === 'VP8X' && (b[20] & 0x02) !== 0;
+}
+
+/** Os campos de uma mensagem protobuf (sem o esquema): número, tipo e o valor (bytes ou número). */
+function camposProto(b) {
+  const campos = [];
+  let i = 0;
+  const varint = () => {
+    let v = 0n;
+    for (let d = 0n; d < 70n; d += 7n) {
+      if (i >= b.length) throw new Error('fim');
+      const x = b[i++];
+      v |= BigInt(x & 0x7f) << d;
+      if (!(x & 0x80)) return v;
+    }
+    throw new Error('varint');
+  };
+  while (i < b.length) {
+    const chave = varint();
+    const numero = Number(chave >> 3n);
+    const tipo = Number(chave & 7n);
+    if (tipo === 0) campos.push({ numero, valor: varint() });
+    else if (tipo === 2) {
+      const n = Number(varint());
+      if (i + n > b.length) throw new Error('fim');
+      campos.push({ numero, valor: b.subarray(i, i + n) });
+      i += n;
+    } else if (tipo === 1) i += 8;
+    else if (tipo === 5) i += 4;
+    else throw new Error('tipo');
+  }
+  return campos;
+}
+
+/**
+ * O som de uma figurinha favorita do celular: SyncActionData.value (2) → stickerAction (33) → audio (14,
+ * StickerAudio: url 1, mimetype 2, seconds 5, mediaKey 7, directPath 9). O Baileys da imagem não conhece o
+ * campo; lido dos bytes já decifrados. null quando não há som (ou não se lê).
+ */
+export function somDaFavorita(claro) {
+  try {
+    const um = (campos, n) => campos.find((c) => c.numero === n)?.valor;
+    const valor = um(camposProto(Buffer.from(claro)), 2);
+    const acao = Buffer.isBuffer(valor) ? um(camposProto(valor), 33) : null;
+    const audio = Buffer.isBuffer(acao) ? um(camposProto(acao), 14) : null;
+    if (!Buffer.isBuffer(audio)) return null;
+    const c = camposProto(audio);
+    const texto = (n) => (Buffer.isBuffer(um(c, n)) ? um(c, n).toString('utf8') : null);
+    const mediaKey = um(c, 7);
+    const directPath = texto(9);
+    if (!Buffer.isBuffer(mediaKey) || mediaKey.length !== 32 || !directPath) return null;
+    const segundos = typeof um(c, 5) === 'bigint' ? Number(um(c, 5)) : null;
+    return { url: texto(1), directPath, mediaKey: Buffer.from(mediaKey), mimetype: (texto(2) ?? 'audio/ogg; codecs=opus').slice(0, 60), segundos };
+  } catch {
+    return null;
+  }
+}
+
+/** O ffmpeg da imagem da Evolution (@ffmpeg-installer, o mesmo que ela usa nos áudios). */
+function ffmpegDaImagem() {
+  try {
+    return createRequire(import.meta.url)('@ffmpeg-installer/ffmpeg').path;
+  } catch {
+    return null;
+  }
+}
+
+function rodarFfmpeg(ffmpeg, args) {
+  return new Promise((ok, falhou) => {
+    const p = spawn(ffmpeg, ['-hide_banner', '-loglevel', 'error', '-nostdin', ...args], { stdio: ['ignore', 'ignore', 'pipe'] });
+    let erro = '';
+    const relogio = setTimeout(() => p.kill('SIGKILL'), FFMPEG_MS);
+    p.stderr.on('data', (d) => (erro = (erro + d).slice(-2000)));
+    p.on('error', (e) => (clearTimeout(relogio), falhou(e)));
+    p.on('close', (codigo) => (clearTimeout(relogio), codigo === 0 ? ok() : falhou(Object.assign(new Error('conversao_falhou'), { status: 422, detalhe: erro }))));
+  });
+}
+
+/**
+ * Prepara a figurinha com som a partir do que a pessoa escolheu: de um vídeo, a animação (WebP animado,
+ * 512×512 com fundo transparente, até 8 s) e o som dele; de um áudio (arquivo ou gravação do navegador),
+ * só o som. O som sai em Ogg Opus mono (o que o WhatsApp grava), até 30 s e 1 MB.
+ */
+export async function prepararFigurinha({ ffmpeg, origem, video, inicio = 0 }) {
+  if (!ffmpeg) throw Object.assign(new Error('indisponivel'), { status: 501 });
+  const pasta = await mkdtemp(join(tmpdir(), 'omni-figurinha-'));
+  try {
+    const entrada = join(pasta, 'origem');
+    await writeFile(entrada, origem);
+    const corte = ['-ss', String(Math.max(0, Math.min(3600, Number(inicio) || 0)))];
+    const duracao = video ? SEGUNDOS_DO_VIDEO : MAX_SEGUNDOS_DO_SOM;
+    const somArq = join(pasta, 'som.ogg');
+    let som = null;
+    try {
+      await rodarFfmpeg(ffmpeg, [...corte, '-i', entrada, '-t', String(duracao), '-vn', '-map', '0:a:0', '-ac', '1', '-ar', '48000', '-c:a', 'libopus', '-b:a', '32k', '-f', 'ogg', somArq]);
+      som = await readFile(somArq);
+    } catch (e) {
+      if (!video) throw Object.assign(new Error('sem_som'), { status: 422 });
+      void e; // vídeo sem som: a pessoa escolhe outro som
+    }
+    if (som && (som.length > MAX_SOM_DA_FIGURINHA || !tipoDoSom(som))) throw Object.assign(new Error('som_invalido'), { status: 422 });
+    const segundos = som ? segundosDoOgg(som) : null;
+    if (som && !segundos) throw Object.assign(new Error('sem_som'), { status: 422 });
+    let imagem = null;
+    if (video) {
+      // Menos quadros e qualidade até caber (o WhatsApp recusa figurinha animada grande).
+      for (const [fps, q, s] of [[12, 50, SEGUNDOS_DO_VIDEO], [10, 35, SEGUNDOS_DO_VIDEO], [8, 25, 6], [6, 20, 4]]) {
+        const saida = join(pasta, `figurinha-${fps}.webp`);
+        await rodarFfmpeg(ffmpeg, [
+          ...corte, '-i', entrada, '-t', String(s), '-an',
+          '-vf', `fps=${fps},scale=512:512:force_original_aspect_ratio=decrease:flags=lanczos,format=rgba,pad=512:512:(ow-iw)/2:(oh-ih)/2:color=0x00000000`,
+          '-c:v', 'libwebp_anim', '-lossless', '0', '-q:v', String(q), '-loop', '0', '-f', 'webp', saida,
+        ]).catch(() => {
+          throw Object.assign(new Error('video_invalido'), { status: 422 });
+        });
+        const b = await readFile(saida);
+        if (b.length <= MAX_FIGURINHA_ANIMADA / 2 || (q === 20 && b.length <= MAX_FIGURINHA_ANIMADA)) {
+          imagem = b;
+          break;
+        }
+      }
+      if (!imagem) throw Object.assign(new Error('grande_demais'), { status: 413 });
+    }
+    return { imagem, som, segundos: segundos ? Math.min(MAX_SEGUNDOS_DO_SOM, Math.max(1, Math.ceil(segundos))) : null };
+  } finally {
+    await rm(pasta, { recursive: true, force: true });
+  }
 }
 
 // Ligações do celular (02/12/2026): resultado do CallLogRecord do WhatsApp → o do Omni.
@@ -221,7 +390,7 @@ export function tiqueDoGrupo(recibos, participantes, eu = new Set()) {
 }
 
 export class PonteDeAcoes {
-  constructor({ token, port = 8099, host = '127.0.0.1', hostname = '127.0.0.1', escutar = true, baileys = null }) {
+  constructor({ token, port = 8099, host = '127.0.0.1', hostname = '127.0.0.1', escutar = true, baileys = null, ffmpeg = undefined, sharp = undefined }) {
     if (typeof token !== 'string' || token.length < 32 || !Number.isInteger(port) || port < 1024 || port > 65535 ||
         !['127.0.0.1', '0.0.0.0'].includes(host) || !/^[a-z0-9][a-z0-9.-]{0,62}$/.test(hostname)) throw new Error('invalid_acoes_config');
     this.token = token;
@@ -235,6 +404,10 @@ export class PonteDeAcoes {
     // Ligações do histórico do pareamento, por telefone (sobrevivem a uma reconexão até o worker ler).
     this.ligacoesDoHistorico = new Map(); // telefone -> Map<callId, ligação>
     this.baileys = baileys ? async () => baileys : baileysDaImagem;
+    // Figurinhas com som: o ffmpeg e o sharp da imagem (nos testes, injetados).
+    this.ffmpeg = ffmpeg === undefined ? ffmpegDaImagem() : ffmpeg;
+    this.sharp = sharp;
+    this.convertendo = 0;
     if (escutar) {
       this.http = createServer({ requestTimeout: RECEBER_MS }, (req, res) => void this.atender(req, res));
       this.http.listen(port, host);
@@ -367,8 +540,9 @@ export class PonteDeAcoes {
           return;
         }
         const blob = Buffer.from(record.value.blob);
-        const acao = B.proto.SyncActionData.decode(B.aesDecrypt(blob.subarray(0, -32), k.valueEncryptionKey));
-        aoRegistro(operacao, JSON.parse(Buffer.from(acao.index).toString()), acao.value ?? {});
+        const claro = B.aesDecrypt(blob.subarray(0, -32), k.valueEncryptionKey);
+        const acao = B.proto.SyncActionData.decode(claro);
+        aoRegistro(operacao, JSON.parse(Buffer.from(acao.index).toString()), acao.value ?? {}, claro);
       } catch {
         d.ignorados += 1; // registro que não abre: pula, os outros valem
       }
@@ -430,14 +604,18 @@ export class PonteDeAcoes {
     const mapa = new Map();
     for (const colecao of ['regular_high', 'regular_low', 'regular', 'critical_block', 'critical_unblock_low']) {
       try {
-        await this.lerColecao(linha, colecao, (operacao, indice, valor) => {
+        await this.lerColecao(linha, colecao, (operacao, indice, valor, claro) => {
           const f = valor.stickerAction;
           const chave = indice[0] === 'favoriteSticker' || indice[0] === 'sticker' || f ? String(indice[1] ?? '') : '';
           if (!f && !chave) return;
           const id = (f?.imageHash || chave || (f?.fileEncSha256 ? Buffer.from(f.fileEncSha256).toString('base64') : '')).replace(/[^A-Za-z0-9+/=_-]/g, '').slice(0, 120);
           if (!id) return;
           if (operacao === OP_REMOVE || !f || f.isFavorite === false || !f.directPath || !f.mediaKey) mapa.delete(id);
-          else mapa.set(id, { id, url: f.url, directPath: f.directPath, mediaKey: f.mediaKey, mimetype: f.mimetype || 'image/webp', largura: f.width ?? null, altura: f.height ?? null, animada: Boolean(f.isLottie) });
+          else {
+            // Favorita com som (StickerAction.audio, campo 14): o Baileys da imagem não decodifica, lido dos bytes.
+            const som = f.audio?.directPath && f.audio?.mediaKey ? { url: f.audio.url, directPath: f.audio.directPath, mediaKey: f.audio.mediaKey, mimetype: f.audio.mimetype || 'audio/ogg; codecs=opus', segundos: Number(f.audio.seconds) || null } : claro ? somDaFavorita(claro) : null;
+            mapa.set(id, { id, url: f.url, directPath: f.directPath, mediaKey: f.mediaKey, mimetype: f.mimetype || 'image/webp', largura: f.width ?? null, altura: f.height ?? null, animada: Boolean(f.isLottie), som });
+          }
         });
       } catch {
         // coleção que o servidor não devolveu: segue com as outras
@@ -587,12 +765,43 @@ export class PonteDeAcoes {
     return estado.fim;
   }
 
+  /** Imagem → WebP 512×512 com fundo transparente, pelo sharp da imagem da Evolution (o mesmo das figurinhas dela). */
+  async paraWebp(imagem) {
+    let sharp;
+    try {
+      sharp = this.sharp ?? createRequire(import.meta.url)('sharp');
+    } catch {
+      throw Object.assign(new Error('indisponivel'), { status: 501 });
+    }
+    try {
+      return await sharp(imagem).resize(512, 512, { fit: 'contain', background: { r: 0, g: 0, b: 0, alpha: 0 } }).webp({ quality: 85 }).toBuffer();
+    } catch {
+      throw Object.assign(new Error('dados_invalidos'), { status: 400 });
+    }
+  }
+
+  /** Vídeo → figurinha animada e o som dele; áudio → o som (prepararFigurinha). Duas conversões por vez. */
+  async prepararFigurinha(corpo) {
+    const origem = Buffer.from(String(corpo.base64 ?? ''), 'base64');
+    if (!origem.length || origem.length > MAX_ORIGEM_DA_FIGURINHA) throw Object.assign(new Error('dados_invalidos'), { status: 400 });
+    if (this.convertendo >= CONVERSOES_SIMULTANEAS) throw Object.assign(new Error('ocupado'), { status: 429 });
+    this.convertendo += 1;
+    try {
+      const r = await prepararFigurinha({ ffmpeg: this.ffmpeg, origem, video: corpo.video === true, inicio: corpo.inicio });
+      return { imagem: r.imagem?.toString('base64') ?? null, som: r.som?.toString('base64') ?? null, segundos: r.segundos };
+    } finally {
+      this.convertendo -= 1;
+    }
+  }
+
   /** Espera os lotes em segundo plano (testes). */
   async aguardarSegundoPlano() {
     await Promise.all([...this.statusSaindo.values()].map((e) => e.fim));
   }
 
   async executar(corpo) {
+    // Converter não precisa da linha do WhatsApp (só o ffmpeg da imagem).
+    if (corpo?.acao === 'preparar-figurinha') return await this.prepararFigurinha(corpo);
     const l = this.linha(corpo?.telefone);
     const jid = String(corpo?.jid ?? '');
     switch (corpo?.acao) {
@@ -636,7 +845,7 @@ export class PonteDeAcoes {
         const mapa = await this.favoritas(l, corpo.recarregar === true);
         // As que o WhatsApp já não entrega (arquivo vencido) saem da lista.
         const semArquivo = l.figurinhasSemArquivo ?? new Set();
-        return { figurinhas: [...mapa.values()].filter((f) => !semArquivo.has(f.directPath)).map(({ id, mimetype, largura, altura, animada }) => ({ id, mimetype, largura, altura, animada })) };
+        return { figurinhas: [...mapa.values()].filter((f) => !semArquivo.has(f.directPath)).map(({ id, mimetype, largura, altura, animada, som }) => ({ id, mimetype, largura, altura, animada, som: Boolean(som) })) };
       }
       case 'figurinha': {
         const id = String(corpo.id ?? '');
@@ -663,7 +872,25 @@ export class PonteDeAcoes {
           }
           throw e;
         }
-        return { mimetype: f.animada ? 'application/x-lottie' : f.mimetype, base64: Buffer.concat(partes).toString('base64') };
+        // Favorita com som: o som vem junto. Som vencido no WhatsApp não segura a figurinha (vem sem som).
+        let som = null;
+        if (f.som) {
+          const pedacos = [];
+          let n = 0;
+          try {
+            for await (const parte of await B.downloadContentFromMessage({ url: f.som.url, directPath: f.som.directPath, mediaKey: f.som.mediaKey }, 'audio')) {
+              n += parte.length;
+              if (n > MAX_SOM_DA_FIGURINHA) throw Object.assign(new Error('grande_demais'), { status: 413 });
+              pedacos.push(parte);
+            }
+            const b = Buffer.concat(pedacos);
+            const tipo = tipoDoSom(b);
+            if (tipo) som = { mimetype: tipo, base64: b.toString('base64'), segundos: f.som.segundos ?? (tipo.startsWith('audio/ogg') ? Math.ceil(segundosDoOgg(b) ?? 0) || null : null) };
+          } catch (e) {
+            if (e?.status || ![403, 404, 410].includes(e?.output?.statusCode)) throw e;
+          }
+        }
+        return { mimetype: f.animada ? 'application/x-lottie' : f.mimetype, base64: Buffer.concat(partes).toString('base64'), ...(som ? { som } : {}) };
       }
       case 'lids': {
         // Marcações nos grupos: o telefone por trás de cada @lid, pelo mapeamento que o Baileys
@@ -806,6 +1033,37 @@ export class PonteDeAcoes {
         if (!r?.key?.id) throw Object.assign(new Error('falhou'), { status: 502 });
         avisarQueSaiu(l.sock, r);
         return { id: r.key.id, jid: r.key.remoteJid };
+      }
+      case 'figurinha-com-som': {
+        // Figurinha com som (18/12/2026), como o WhatsApp manda: a figurinha com o som dentro
+        // (StickerMessage.audioMessage), no invólucro audioStickerMessage. Sobe as duas mídias, manda
+        // pelo socket e volta à Evolution (avisarQueSaiu) — que guarda como stickerMessage com o som.
+        const B = await this.baileys();
+        let imagem = Buffer.from(String(corpo.base64 ?? ''), 'base64');
+        const som = Buffer.from(String(corpo.som?.base64 ?? ''), 'base64');
+        const tipo = tipoDoSom(som);
+        const segundos = Math.ceil(Number(corpo.som?.segundos));
+        const exp = Number(corpo.expiracao ?? 0);
+        if ((!PESSOA.test(jid) && !GRUPO.test(jid)) || !imagem.length || imagem.length > 1024 * 1024 || !tipo || som.length > MAX_SOM_DA_FIGURINHA ||
+            !Number.isInteger(segundos) || segundos < 1 || segundos > MAX_SEGUNDOS_DO_SOM || (exp && !DURACOES.has(exp))) {
+          throw Object.assign(new Error('dados_invalidos'), { status: 400 });
+        }
+        // O Ogg diz a própria duração: som acima de 30 s o WhatsApp descarta.
+        const real = tipo.startsWith('audio/ogg') ? segundosDoOgg(som) : null;
+        if (real && real > MAX_SEGUNDOS_DO_SOM + 0.5) throw Object.assign(new Error('dados_invalidos'), { status: 400 });
+        // PNG/JPEG (criada no Safari, que não gera WebP): a figurinha do WhatsApp é WebP 512×512.
+        if (imagem.toString('latin1', 8, 12) !== 'WEBP') imagem = await this.paraWebp(imagem);
+        const opcoes = { upload: l.sock.waUploadToServer, jid };
+        const [fig, audio] = await Promise.all([
+          B.prepareWAMessageMedia({ sticker: imagem, mimetype: 'image/webp', isAnimated: webpAnimada(imagem) }, opcoes),
+          B.prepareWAMessageMedia({ audio: som, mimetype: tipo, seconds: segundos }, opcoes),
+        ]);
+        fig.stickerMessage.audioMessage = audio.audioMessage;
+        const me = l.sock.authState?.creds?.me ?? {};
+        const msg = B.generateWAMessageFromContent(jid, { audioStickerMessage: { message: { stickerMessage: fig.stickerMessage } } }, { userJid: l.sock.user?.id ?? me.id, ...(exp ? { ephemeralExpiration: exp } : {}) });
+        await l.sock.relayMessage(jid, msg.message, { messageId: msg.key.id });
+        avisarQueSaiu(l.sock, msg);
+        return { id: msg.key.id, jid: msg.key.remoteJid };
       }
       case 'gif': {
         // GIF (vídeo MP4 que toca sozinho, sem som): a Evolution sempre manda o vídeo sem o

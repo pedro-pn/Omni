@@ -75,4 +75,38 @@ for (const [corpo, tipo, confere] of [
   assert.equal(x.contextInfo.quotedMessage.conversation, 'Escolha uma opção:');
   if (corpo.formato === 'modelo') assert.equal(x.contextInfo.expiration, 604800);
 }
-console.log('IDA_E_VOLTA_OK', JSON.stringify(r.diagnostico), 'VOTO_OK', 'RESPOSTA_OK');
+// Figurinha com som (com o patch-figurinha-com-som da imagem): o que a ponte monta passa pelo fio e volta com o som;
+// e o ffmpeg da imagem converte vídeo (animação + som) e áudio (só o som) nos limites do WhatsApp.
+const { prepararFigurinha, tipoDoSom, segundosDoOgg, webpAnimada, MAX_SOM_DA_FIGURINHA } = await import('./acoes.mjs');
+const somMsg = U.generateWAMessageFromContent('5547900000099@s.whatsapp.net', { audioStickerMessage: { message: { stickerMessage: { directPath: '/v/fig', mimetype: 'image/webp', audioMessage: { directPath: '/v/som', mimetype: 'audio/ogg; codecs=opus', seconds: 3 } } } } }, { userJid: '5547900000001:3@s.whatsapp.net', ephemeralExpiration: 86400 });
+const somVolta = proto.Message.decode(proto.Message.encode(somMsg.message).finish());
+assert.equal(somVolta.audioStickerMessage.message.stickerMessage.audioMessage.directPath, '/v/som');
+assert.equal(somVolta.audioStickerMessage.message.stickerMessage.contextInfo.expiration, 86400);
+const ponteImagem = new PonteDeAcoes({ token: 'x'.repeat(40), escutar: false });
+assert.ok(ponteImagem.ffmpeg, 'o ffmpeg da imagem foi achado');
+const { spawnSync } = await import('node:child_process');
+const { mkdtempSync, readFileSync, rmSync } = await import('node:fs');
+const { tmpdir } = await import('node:os');
+const { join } = await import('node:path');
+const pasta = mkdtempSync(join(tmpdir(), 'omni-check-'));
+const gerar = (args, nome) => {
+  const r = spawnSync(ponteImagem.ffmpeg, ['-hide_banner', '-loglevel', 'error', ...args, join(pasta, nome)]);
+  assert.equal(r.status, 0, String(r.stderr));
+  return readFileSync(join(pasta, nome));
+};
+const video = gerar(['-f', 'lavfi', '-i', 'testsrc=size=640x360:rate=25:duration=12', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=12', '-shortest', '-c:v', 'mpeg4', '-c:a', 'aac'], 'v.mp4');
+const mudo = gerar(['-f', 'lavfi', '-i', 'testsrc=size=320x240:rate=25:duration=3', '-c:v', 'mpeg4'], 'm.mp4');
+const longo = gerar(['-f', 'lavfi', '-i', 'sine=frequency=330:duration=40', '-c:a', 'pcm_s16le'], 'a.wav');
+rmSync(pasta, { recursive: true, force: true });
+const deVideo = await prepararFigurinha({ ffmpeg: ponteImagem.ffmpeg, origem: video, video: true, inicio: 1 });
+assert.ok(webpAnimada(deVideo.imagem), 'animação em WebP');
+assert.ok(deVideo.imagem.length <= 1024 * 1024);
+assert.equal(tipoDoSom(deVideo.som), 'audio/ogg; codecs=opus');
+assert.ok(deVideo.segundos >= 7 && deVideo.segundos <= 8, `som do vídeo: ${deVideo.segundos} s`);
+const semSom = await prepararFigurinha({ ffmpeg: ponteImagem.ffmpeg, origem: mudo, video: true });
+assert.ok(webpAnimada(semSom.imagem) && semSom.som === null);
+const deAudio = await prepararFigurinha({ ffmpeg: ponteImagem.ffmpeg, origem: longo, video: false });
+assert.equal(deAudio.imagem, null);
+assert.ok(deAudio.som.length <= MAX_SOM_DA_FIGURINHA && Math.round(segundosDoOgg(deAudio.som)) === 30 && deAudio.segundos === 30);
+await assert.rejects(prepararFigurinha({ ffmpeg: ponteImagem.ffmpeg, origem: Buffer.from('não é mídia'), video: false }), (e) => e.status === 422);
+console.log('IDA_E_VOLTA_OK', JSON.stringify(r.diagnostico), 'VOTO_OK', 'RESPOSTA_OK', 'FIGURINHA_COM_SOM_OK', deVideo.imagem.length, deVideo.som.length);

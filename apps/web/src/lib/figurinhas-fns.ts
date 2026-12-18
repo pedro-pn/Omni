@@ -13,6 +13,7 @@ import { personIdFromRequest } from "../server/session.ts";
 import { getPonteDeAcoes, getWhatsApp } from "../server/whatsapp.ts";
 import { enviarPeloWhatsApp } from "../server/whatsapp-envio.ts";
 import { ErroParaTela } from "./erros.ts";
+import { conferirSom, type TipoDoSom } from "./figurinha-com-som.ts";
 
 /**
  * Figurinhas (08/12/2026; 0095, 0119): tudo guardado no Omni, só a pessoa vê.
@@ -22,6 +23,8 @@ import { ErroParaTela } from "./erros.ts";
  *   a mais antiga que não está guardada).
  * - Pastas: cada figurinha guardada pode estar numa pasta; a capa é escolhida entre as da pasta.
  * Enviar passa pelo mesmo caminho das mensagens (limite, registro, ensaio/real).
+ * - Com som (18/12/2026; 0125): a figurinha guarda também o som (até 1 MB e 30 s). A mesma imagem com
+ *   e sem som são figurinhas diferentes; a com som sai pela ponte, como o WhatsApp manda.
  */
 
 const MAX_FIGURINHAS = 500;
@@ -67,11 +70,25 @@ export function tipoDaImagem(b: Buffer): "image/webp" | "image/png" | "image/jpe
 
 const sha = (b: Buffer) => createHash("sha256").update(b).digest();
 
+/** O som de uma figurinha com som, já conferido (formato, tamanho e duração do WhatsApp). */
+type Som = { conteudo: Buffer; tipo: TipoDoSom; segundos: number };
+
+/** A identidade da figurinha: a imagem e, na com som, também o som (as duas versões ficam separadas). */
+const identidade = (imagem: Buffer, som?: Som | null) => (som ? sha(Buffer.concat([imagem, Buffer.from("\0som\0"), som.conteudo])) : sha(imagem));
+
+/** Os campos do som para gravar (sem som, os três vazios). */
+const camposDoSom = (som?: Som | null) => ({ som: som?.conteudo ?? null, somMimetype: som?.tipo ?? null, somSegundos: som?.segundos ?? null });
+
+function somOuNada(conteudo: Buffer, segundos?: number | null): Som | null {
+  const r = conferirSom(conteudo, segundos);
+  return "erro" in r ? null : { conteudo, tipo: r.tipo, segundos: r.segundos };
+}
+
 export type Figurinhas = {
-  /** As 8 últimas que a pessoa mandou, a mais nova primeiro. */
-  recentes: Array<{ id: string; guardada: boolean }>;
+  /** As 8 últimas que a pessoa mandou, a mais nova primeiro. `som`: segundos do som (null: sem som). */
+  recentes: Array<{ id: string; guardada: boolean; som: number | null }>;
   /** As guardadas, a mais nova primeiro. */
-  minhas: Array<{ id: string; pastaId: string | null; doCelular: boolean }>;
+  minhas: Array<{ id: string; pastaId: string | null; doCelular: boolean; som: number | null }>;
   /** `capaId`: a escolhida, se ainda está na pasta; senão, a mais nova da pasta. */
   pastas: Array<{ id: string; nome: string; capaId: string | null; total: number }>;
 };
@@ -80,13 +97,13 @@ export const minhasFigurinhas = createServerFn({ method: "GET" }).handler(async 
   const personId = await pessoa();
   return withPerson(getPool(), personId, async (db) => {
     const recentes = await db
-      .select({ id: f.id, guardada: sql<boolean>`${f.salvaEm} IS NOT NULL` })
+      .select({ id: f.id, guardada: sql<boolean>`${f.salvaEm} IS NOT NULL`, som: f.somSegundos })
       .from(f)
       .where(and(eq(f.personId, personId), isNotNull(f.usadaEm)))
       .orderBy(desc(f.usadaEm), asc(f.id))
       .limit(RECENTES);
     const minhas = await db
-      .select({ id: f.id, pastaId: f.pastaId, doCelular: sql<boolean>`${f.celularId} IS NOT NULL` })
+      .select({ id: f.id, pastaId: f.pastaId, doCelular: sql<boolean>`${f.celularId} IS NOT NULL`, som: f.somSegundos })
       .from(f)
       .where(and(eq(f.personId, personId), isNotNull(f.salvaEm)))
       .orderBy(desc(f.salvaEm), asc(f.id))
@@ -122,11 +139,11 @@ async function ignorarDoCelular(db: Db, personId: string, ids: string[]) {
     });
 }
 
-/** Bytes de uma figurinha recebida (a mensagem que a pessoa vê, pelo número dela). */
-async function daMensagem(personId: string, mensagemId: string): Promise<{ conteudo: Buffer; mimetype: string }> {
+/** Bytes de uma figurinha recebida (a mensagem que a pessoa vê, pelo número dela) e, na com som, o som. */
+async function daMensagem(personId: string, mensagemId: string): Promise<{ conteudo: Buffer; mimetype: string; som: Som | null }> {
   const [m] = await withPerson(getPool(), personId, (db) =>
     db
-      .select({ waId: schema.whatsappMessages.waId, tipo: schema.whatsappMessages.kind, instancia: schema.whatsappNumbers.instanceName })
+      .select({ waId: schema.whatsappMessages.waId, tipo: schema.whatsappMessages.kind, instancia: schema.whatsappNumbers.instanceName, detalhe: schema.whatsappMessages.detail })
       .from(schema.whatsappMessages)
       .innerJoin(schema.whatsappChats, eq(schema.whatsappChats.id, schema.whatsappMessages.chatId))
       .innerJoin(schema.whatsappNumbers, eq(schema.whatsappNumbers.id, schema.whatsappChats.numberId))
@@ -140,7 +157,13 @@ async function daMensagem(personId: string, mensagemId: string): Promise<{ conte
     if (r.conteudo.length > MAX_BYTES) throw new ErroParaTela("Figurinha grande demais (até 1 MB).");
     const tipo = tipoDaImagem(r.conteudo);
     if (!tipo) throw new ErroParaTela("Esta figurinha (animada do WhatsApp) ainda não pode ser guardada no Omni.");
-    return { conteudo: r.conteudo, mimetype: tipo };
+    let som: Som | null = null;
+    if (m.detalhe?.som) {
+      const s = await w.whatsapp.midia(m.instancia, m.waId, { som: true });
+      som = somOuNada(s.conteudo, m.detalhe.som.segundos);
+      if (!som) throw new ErroParaTela("O som desta figurinha está num formato que o Omni não guarda.");
+    }
+    return { conteudo: r.conteudo, mimetype: tipo, som };
   } catch (error) {
     if (error instanceof WhatsAppError) throw new ErroParaTela("O WhatsApp não entregou a figurinha agora. Tente de novo.");
     throw error;
@@ -148,28 +171,56 @@ async function daMensagem(personId: string, mensagemId: string): Promise<{ conte
 }
 
 const IMAGEM = z.string().max(1_400_000, "Imagem de até 1 MB.").regex(/^[A-Za-z0-9+/]+=*$/, "Imagem inválida.");
+/** O som preparado pela tela (a ponte já converteu): Ogg Opus ou MP4/M4A, até 1 MB e 30 s. */
+const SOM = z.object({
+  base64: z.string().max(1_400_000, "Som de até 1 MB.").regex(/^[A-Za-z0-9+/]+=*$/, "Som inválido."),
+  segundos: z.number().int().min(1).max(30).optional(),
+});
 
-/** Guarda nas minhas: uma imagem (PNG, JPEG ou WebP até 1 MB) ou uma figurinha recebida; na pasta, se vier. */
+function somDaTela(som: z.infer<typeof SOM>): Som {
+  const b = Buffer.from(som.base64, "base64");
+  const r = conferirSom(b, som.segundos);
+  if ("erro" in r) throw new ErroParaTela(r.erro);
+  return { conteudo: b, tipo: r.tipo, segundos: r.segundos };
+}
+
+/**
+ * Guarda nas minhas: uma imagem (PNG, JPEG ou WebP até 1 MB), com som ou sem; uma figurinha recebida
+ * (com o som, se tem); ou uma das minhas com um som novo (vira outra figurinha, a original fica).
+ * Na pasta, se vier.
+ */
 export const guardarFigurinha = createServerFn({ method: "POST" })
-  .validator(z.union([z.object({ imagem: IMAGEM, pastaId: z.uuid().nullish() }), z.object({ mensagemId: z.uuid(), pastaId: z.uuid().nullish() })]))
+  .validator(
+    z.union([
+      z.object({ imagem: IMAGEM, som: SOM.optional(), pastaId: z.uuid().nullish() }),
+      z.object({ mensagemId: z.uuid(), pastaId: z.uuid().nullish() }),
+      z.object({ figurinhaId: z.uuid(), som: SOM, pastaId: z.uuid().nullish() }),
+    ]),
+  )
   .handler(async ({ data }): Promise<{ id: string }> => {
     const personId = await pessoa();
-    const { conteudo, mimetype } =
+    const { conteudo, mimetype, som } =
       "imagem" in data
         ? (() => {
             const b = Buffer.from(data.imagem, "base64");
             const t = tipoDaImagem(b);
             if (!t || b.length > MAX_BYTES) throw new ErroParaTela("Use uma imagem PNG, JPG ou WebP de até 1 MB.");
-            return { conteudo: b, mimetype: t };
+            return { conteudo: b, mimetype: t, som: data.som ? somDaTela(data.som) : null };
           })()
-        : await daMensagem(personId, data.mensagemId);
+        : "figurinhaId" in data
+          ? await (async () => {
+              const [x] = await withPerson(getPool(), personId, (db) => db.select({ imagem: f.imagem, mimetype: f.mimetype }).from(f).where(eq(f.id, data.figurinhaId)));
+              if (!x) throw new ErroParaTela("Figurinha não encontrada.");
+              return { conteudo: x.imagem, mimetype: x.mimetype, som: somDaTela(data.som) };
+            })()
+          : await daMensagem(personId, data.mensagemId);
     const pastaId = data.pastaId ?? null;
     return withPerson(getPool(), personId, async (db) => {
       if ((await guardadas(db, personId)) >= MAX_FIGURINHAS) throw cheia();
       if (pastaId && !(await db.select({ id: pastas.id }).from(pastas).where(eq(pastas.id, pastaId))).length) throw new ErroParaTela("Pasta não encontrada.");
       const [r] = await db
         .insert(f)
-        .values({ personId, imagem: conteudo, mimetype, sha256: sha(conteudo), salvaEm: new Date(), pastaId })
+        .values({ personId, imagem: conteudo, mimetype, sha256: identidade(conteudo, som), salvaEm: new Date(), pastaId, ...camposDoSom(som) })
         .onConflictDoUpdate({
           // Já estava (guardada ou só nas Recentes): fica guardada e, se veio a pasta, vai para ela.
           target: [f.personId, f.sha256],
@@ -198,14 +249,22 @@ export const apagarFigurinha = createServerFn({ method: "POST" })
     return { ok: true };
   });
 
-/** Manda uma figurinha (minha ou recente) na conversa; ela vai para o começo das Recentes. */
+/** Manda uma figurinha (minha ou recente) na conversa, com o som se ela tem; ela vai para o começo das Recentes. */
 export const enviarFigurinha = createServerFn({ method: "POST" })
   .validator(z.object({ chatId: z.uuid(), id: z.uuid() }))
   .handler(async ({ data }): Promise<{ modo: "ensaio" | "real" }> => {
     const personId = await pessoa();
-    const [x] = await withPerson(getPool(), personId, (db) => db.select({ imagem: f.imagem, mimetype: f.mimetype }).from(f).where(eq(f.id, data.id)));
+    const [x] = await withPerson(getPool(), personId, (db) =>
+      db.select({ imagem: f.imagem, mimetype: f.mimetype, som: f.som, somSegundos: f.somSegundos }).from(f).where(eq(f.id, data.id)),
+    );
     if (!x) throw new ErroParaTela("Figurinha não encontrada.");
-    const r = await enviarPeloWhatsApp(personId, data.chatId, "", { conteudo: x.imagem, mimetype: x.mimetype, nome: "figurinha.webp", figurinha: true });
+    const r = await enviarPeloWhatsApp(personId, data.chatId, "", {
+      conteudo: x.imagem,
+      mimetype: x.mimetype,
+      nome: "figurinha.webp",
+      figurinha: true,
+      ...(x.som && x.somSegundos ? { som: { conteudo: x.som, segundos: x.somSegundos } } : {}),
+    });
     await withPerson(getPool(), personId, (db) => db.update(f).set({ usadaEm: new Date() }).where(eq(f.id, data.id)));
     return r;
   });
@@ -390,11 +449,13 @@ async function enviadasPeloCelular(personId: string, instancia: string, lidasAte
     try {
       const r = await w.whatsapp.midia(instancia, c.waId, { sinal: AbortSignal.timeout(Math.max(1_000, prazo - Date.now())) });
       const tipo = tipoDaImagem(r.conteudo);
-      if (tipo && r.conteudo.length <= MAX_BYTES) {
+      // Com som: o som também (sem ele, a figurinha não é a mesma que a pessoa mandou).
+      const som = c.som ? somOuNada((await w.whatsapp.midia(instancia, c.waId, { som: true, sinal: AbortSignal.timeout(Math.max(1_000, prazo - Date.now())) })).conteudo) : null;
+      if (tipo && r.conteudo.length <= MAX_BYTES && (!c.som || som)) {
         await withPerson(getPool(), personId, (db) =>
           db
             .insert(f)
-            .values({ personId, imagem: r.conteudo, mimetype: tipo, sha256: sha(r.conteudo), usadaEm: c.em })
+            .values({ personId, imagem: r.conteudo, mimetype: tipo, sha256: identidade(r.conteudo, som), usadaEm: c.em, ...camposDoSom(som) })
             .onConflictDoUpdate({ target: [f.personId, f.sha256], set: { usadaEm: sql`greatest(${f.usadaEm}, excluded.usada_em)` } }),
         );
         novas++;
@@ -424,11 +485,17 @@ async function enviadasPeloCelular(personId: string, instancia: string, lidasAte
 async function baixarFavorita(
   ponte: NonNullable<ReturnType<typeof getPonteDeAcoes>>,
   n: { instancia: string; telefone: string },
-  id: string,
+  x: { id: string; som: boolean },
   prazo: number,
-): Promise<Buffer | "nao_volta" | "falhou" | "sem_contar"> {
+): Promise<{ imagem: Buffer; som: Som | null } | "nao_volta" | "falhou" | "sem_contar"> {
+  const id = x.id;
+  let daPonte: Buffer | null = null;
   try {
-    return (await ponte.figurinha(n.telefone, id)).conteudo;
+    const r = await ponte.figurinha(n.telefone, id);
+    const som = r.som ? somOuNada(r.som.conteudo, r.som.segundos) : null;
+    // Favorita com som: o som veio junto (ou o arquivo dele saiu do WhatsApp; tenta pela mensagem).
+    if (!x.som || som) return { imagem: r.conteudo, som };
+    daPonte = r.conteudo;
   } catch (error) {
     if (!(error instanceof WhatsAppError)) throw error;
     if (error.status === 413) return "nao_volta";
@@ -436,23 +503,28 @@ async function baixarFavorita(
     if (error.status !== 404) return "falhou";
   }
   const w = getWhatsApp();
-  if (!w) return "nao_volta";
+  const semOSom = daPonte ? { imagem: daPonte, som: null } : null;
+  if (!w) return semOSom ?? "nao_volta";
   let mensagens: FigurinhaNaMensagem[];
   try {
-    mensagens = (await figurinhasDasMensagens(n.instancia)).filter((m) => m.sha256 === id && !m.lottie).slice(0, 2);
+    mensagens = (await figurinhasDasMensagens(n.instancia)).filter((m) => m.sha256 === id && !m.lottie && (!daPonte || m.som)).slice(0, 2);
   } catch (error) {
-    if (error instanceof WhatsAppError) return "sem_contar";
+    if (error instanceof WhatsAppError) return semOSom ?? "sem_contar";
     throw error;
   }
-  if (!mensagens.length) return "nao_volta";
+  if (!mensagens.length) return semOSom ?? "nao_volta";
   for (const m of mensagens) {
-    if (Date.now() > prazo) return "sem_contar";
+    if (Date.now() > prazo) return semOSom ?? "sem_contar";
     try {
-      return (await w.whatsapp.midia(n.instancia, m.waId, { sinal: AbortSignal.timeout(Math.max(1_000, prazo - Date.now())) })).conteudo;
+      const sinal = () => AbortSignal.timeout(Math.max(1_000, prazo - Date.now()));
+      const imagem = daPonte ?? (await w.whatsapp.midia(n.instancia, m.waId, { sinal: sinal() })).conteudo;
+      const som = m.som ? somOuNada((await w.whatsapp.midia(n.instancia, m.waId, { som: true, sinal: sinal() })).conteudo) : null;
+      return { imagem, som };
     } catch (error) {
       if (!(error instanceof WhatsAppError)) throw error;
     }
   }
+  if (semOSom) return semOSom;
   // O celular não reenviou (sem o arquivo, fora do ar ou em segundo plano): de novo na próxima, até 3 vezes.
   return Date.now() > prazo ? "sem_contar" : "falhou";
 }
@@ -490,18 +562,18 @@ async function favoritasDoCelular(
     while (proxima < faltam.length && Date.now() < prazo) {
       const x = faltam[proxima++]!;
       const chave = `${personId}:${x.id}`;
-      const r = await baixarFavorita(ponte, n, x.id, prazo);
-      if (Buffer.isBuffer(r)) {
+      const r = await baixarFavorita(ponte, n, x, prazo);
+      if (typeof r === "object") {
         falhasDoCelular.delete(chave);
-        const tipo = tipoDaImagem(r);
-        if (!tipo || r.length > MAX_BYTES) {
+        const tipo = tipoDaImagem(r.imagem);
+        if (!tipo || r.imagem.length > MAX_BYTES) {
           naoVoltam.push(x.id);
           continue;
         }
         await withPerson(getPool(), personId, (db) =>
           db
             .insert(f)
-            .values({ personId, imagem: r, mimetype: tipo, sha256: sha(r), salvaEm: new Date(), celularId: x.id })
+            .values({ personId, imagem: r.imagem, mimetype: tipo, sha256: identidade(r.imagem, r.som), salvaEm: new Date(), celularId: x.id, ...camposDoSom(r.som) })
             .onConflictDoUpdate({ target: [f.personId, f.sha256], set: { salvaEm: sql`coalesce(${f.salvaEm}, now())`, celularId: sql`coalesce(${f.celularId}, excluded.celular_id)` } }),
         );
         novas++;

@@ -672,6 +672,8 @@ export function CaixaDeEscrever({
           {!editando && <MenuDeAnexar conversa={conversa} abrirArquivos={() => seletor.current?.click()} />}
           <CampoFormatado
             campo={caixaTexto}
+            // Sugestão de emoji ao digitar; desliga com a lista de marcar alguém ou das respostas rápidas aberta.
+            emojis={consulta === null && consultaR === null}
             value={editando ? textoEdicao : texto}
             onChange={(e) => {
               if (editando) return setTextoEdicao(e.target.value);
