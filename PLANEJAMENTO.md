@@ -508,7 +508,7 @@ Confirmado pelo Otávio em 26/10/2026: essas mudanças podem andar em paralelo, 
 
 ## 10. Segurança e LGPD
 
-- **Login só Microsoft**, MFA por Acesso Condicional, atribuição obrigatória no app Entra, sessão curta com renovação; desligou no Entra → sessão revogada na próxima verificação.
+- **Login só Microsoft**, MFA por Acesso Condicional, atribuição obrigatória no app Entra, sessão de 30 dias contados do login (21/12/2026; antes, 12 h); desligou no Entra → sessão revogada na próxima verificação.
 - **RLS em todas as tabelas com dado de usuário**, testado no CI com perfis reais (diretoria, gerente, líder, vendedor, operação, pessoa fora da missão, pessoa com `history_since`).
 - **Graph com menor privilégio:** permissões de aplicação limitadas por *Application Access Policy* às caixas autorizadas; todo e-mail aberto por quem não é dono da caixa vai para a auditoria.
 - **Política escrita e comunicada** de que e-mails de missões ficam visíveis à gestão (exigência do INSTRUCOES) — validar com o encarregado (`privacidade@filtrovali.com.br`).

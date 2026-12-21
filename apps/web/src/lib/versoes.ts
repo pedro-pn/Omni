@@ -16,6 +16,13 @@ export type Versao = {
 
 export const VERSOES: Versao[] = [
   {
+    numero: "2026.12.21",
+    novidades: [],
+    correcoes: [
+      "O Omni pedia para entrar de novo 12 horas depois do login. Agora você continua conectado por 30 dias em cada aparelho, a não ser que toque em Sair.",
+    ],
+  },
+  {
     numero: "2026.12.18",
     novidades: [
       "WhatsApp: figurinhas com som. As que chegam mostram um alto-falante; toque nele para ouvir (o som toca três vezes e para).",

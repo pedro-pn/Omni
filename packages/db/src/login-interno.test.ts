@@ -100,6 +100,7 @@ describe.skipIf(!available)("login interno", () => {
     const r = await entrar(SENHA);
     expect(r.resultado).toBe("ok");
     expect(await resolveSessionComTermos(app, r.token, "qualquer")).toMatchObject({ personId: pessoa, acesso: "interno" });
+    expect((await owner.query("SELECT expires_at - created_at = interval '30 days' AS ok FROM sessions WHERE token_hash = $1", [hashSessionToken(r.token!)])).rows).toEqual([{ ok: true }]);
     expect((await owner.query("SELECT count(*)::int AS n FROM mail_mailboxes WHERE email = $1", [`${login}@interno.omni.invalid`])).rows[0].n).toBe(0);
     const modulo = (m: string) => withPerson(app, pessoa, (db) => db.execute<{ ok: boolean }>(sql`SELECT app.modulo_liberado(${m}) AS ok`)).then((x) => x.rows[0]!.ok);
     expect(await modulo("emails")).toBe(false);
