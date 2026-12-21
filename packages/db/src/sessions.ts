@@ -9,7 +9,11 @@ import type pg from "pg";
  * SECURITY DEFINER `app.login`, `app.resolve_session` e `app.logout`.
  */
 
-export const SESSION_TTL_HOURS = 12;
+/**
+ * Validade da sessão, contada do login (no banco e no cookie): 30 dias, o máximo que `app.login` e
+ * `app.login_interno` aceitam. Sair, desativar a pessoa ou gerar link de senha encerra antes.
+ */
+export const SESSION_TTL_HOURS = 30 * 24;
 
 export function newSessionToken(): string {
   return randomBytes(32).toString("base64url");

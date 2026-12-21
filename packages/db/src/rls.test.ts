@@ -29,7 +29,7 @@ import {
   whatsappFundos,
   novidadesVistas,
 } from "./schema.ts";
-import { login, logout, resolveSession } from "./sessions.ts";
+import { hashSessionToken, login, logout, resolveSession } from "./sessions.ts";
 
 /**
  * Testes de permissão no banco real (omni_test). Em CI rodam sempre; localmente
@@ -303,6 +303,18 @@ describe.skipIf(!available)("RLS e sessões", () => {
     expect(fresh[0]?.email).toBe(mail);
 
     await logout(app, token);
+    expect(await resolveSession(app, token)).toBeNull();
+  });
+
+  it("a sessão vale 30 dias contados do login", async () => {
+    const { personId, token } = await login(app, { entraOid: randomUUID(), email: email("trinta"), displayName: "Trinta" });
+    const hash = hashSessionToken(token);
+    const { rows } = await owner.query("SELECT expires_at - created_at = interval '30 days' AS ok FROM sessions WHERE token_hash = $1", [hash]);
+    expect(rows).toEqual([{ ok: true }]);
+    const passar = (dias: number) => owner.query("UPDATE sessions SET expires_at = created_at + interval '30 days' - make_interval(days => $2) WHERE token_hash = $1", [hash, dias]);
+    await passar(29);
+    expect(await resolveSession(app, token)).toBe(personId);
+    await passar(31);
     expect(await resolveSession(app, token)).toBeNull();
   });
 
