@@ -18,11 +18,23 @@ describe("missões dentro do WhatsApp", () => {
   });
 
   it("conversa ligada a missão sai de Conversas; a ordem das missões é a da última mensagem do grupo", () => {
-    expect(eConversaPrivada(grupo("g", ["m1"], null))).toBe(false);
-    expect(eConversaPrivada(grupo("p", [], null))).toBe(true);
+    const ativas = new Set(["m1", "m2"]);
+    expect(eConversaPrivada(grupo("g", ["m1"], null), ativas)).toBe(false);
+    expect(eConversaPrivada(grupo("p", [], null), ativas)).toBe(true);
     const grupos = grupoDeCadaMissao([grupo("a", ["m1"], "2026-11-28T10:00:00Z"), grupo("b", ["m3"], "2026-11-30T10:00:00Z")]);
     const ordem = porAtividade([{ id: "m0" }, { id: "m1" }, { id: "m2" }, { id: "m3" }], grupos).map((m) => m.id);
     expect(ordem).toEqual(["m3", "m1", "m0", "m2"]);
+  });
+
+  it("grupo de missão encerrada (fora da lista) fica como conversa; enquanto a lista carrega, espera pela missão", () => {
+    const ativas = new Set(["m1"]);
+    // Só a missão encerrada: sem isso, o grupo sumia de "Tudo" (nem conversa, nem missão).
+    expect(eConversaPrivada(grupo("g", ["m9"], null), ativas)).toBe(true);
+    // Ligado também a uma ativa: aparece como ela.
+    expect(eConversaPrivada(grupo("g", ["m9", "m1"], null), ativas)).toBe(false);
+    // Lista ainda carregando: não aparece como conversa para pular para a missão em seguida.
+    expect(eConversaPrivada(grupo("g", ["m9"], null), null)).toBe(false);
+    expect(eConversaPrivada(grupo("p", [], null), null)).toBe(true);
   });
 
   it("quem pareou de novo: o grupo do número conectado, não o do número removido (mesma última mensagem)", () => {

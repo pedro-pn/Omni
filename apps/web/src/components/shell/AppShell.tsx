@@ -214,6 +214,7 @@ export function AppShell({ me }: { me: Me }) {
     refetchInterval: 60_000,
   });
   const naTudo = view === "tudo" && !semAcesso;
+  const missoesTudo = useQuery({ queryKey: ["missoes"], queryFn: () => listMissoes(), enabled: naTudo && liberado("missoes"), staleTime: 60_000 });
   // Sempre ligada (com o módulo): a contagem de não lidas vai para o título da aba (como no WhatsApp Web).
   const conversas = useConversas(!semAcesso && liberado("whatsapp"));
   useNaoLidasNoTitulo(conversas.data);
@@ -222,9 +223,15 @@ export function AppShell({ me }: { me: Me }) {
   const gruposDasMissoes = useMemo(() => grupoDeCadaMissao(comMissoes ? (conversas.data ?? []) : []), [conversas.data, comMissoes]);
   // O grupo com rascunho ou com mensagem saindo pelo Omni sobe a missão na hora, como as conversas.
   const horasDosRascunhos = useHorasDosRascunhos();
+  // As missões que a lista mostra (as ativas): o grupo de uma missão fora dela (encerrada no filtroAPP)
+  // fica como conversa em "Tudo" — antes não era conversa nem missão e sumia (22/12/2026).
+  const missoesListadas = useMemo(
+    () => (missoesTudo.isPending ? null : new Set((missoesTudo.data ?? []).map((m) => m.id))),
+    [missoesTudo.isPending, missoesTudo.data],
+  );
   const conversasPrivadas = useMemo(
-    () => (comMissoes ? conversas.data?.filter(eConversaPrivada) : conversas.data),
-    [conversas.data, comMissoes],
+    () => (comMissoes ? conversas.data?.filter((c) => eConversaPrivada(c, missoesListadas)) : conversas.data),
+    [conversas.data, comMissoes, missoesListadas],
   );
   const correspondentes = useCorrespondentes(naTudo || (view === "conversas" && !semAcesso));
   const agenda = useAgenda(conversasPrivadas, correspondentes.data, (naTudo || view === "conversas") && !semAcesso);
@@ -254,7 +261,6 @@ export function AppShell({ me }: { me: Me }) {
     view === "conversas" && comMissoes && conversaAberta?.missoes.length
       ? (conversaAberta.missoes.map((x) => missoes.data?.find((m) => m.id === x.id)).find(Boolean) ?? null)
       : null;
-  const missoesTudo = useQuery({ queryKey: ["missoes"], queryFn: () => listMissoes(), enabled: naTudo && liberado("missoes"), staleTime: 60_000 });
   const missao =
     view === "missoes"
       ? (missoes.data?.find((m) => m.id === missaoId) ?? null)
@@ -328,12 +334,13 @@ export function AppShell({ me }: { me: Me }) {
   // a missão, no grupo. Nas Conversas (clicar na lista, arquivar e abrir a próxima, atalhos, a lista se
   // atualizar), a conversa abre ali mesmo e o app nunca troca de aba sozinho (01/12/2026).
   useEffect(() => {
-    if (!deFora || !conversas.data) return;
+    if (!deFora || !conversas.data || (comMissoes && missoes.isPending)) return;
     setDeFora(null);
-    const m = comMissoes ? conversas.data.find((c) => c.id === deFora)?.missoes[0] : undefined;
+    // Só uma missão da lista: o grupo de uma missão encerrada fica na conversa (abrir a missão não abria nada).
+    const m = comMissoes ? conversas.data.find((c) => c.id === deFora)?.missoes.find((x) => missoes.data?.some((y) => y.id === x.id)) : undefined;
     if (m) abrirMissao(m.id, "whatsapp");
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [deFora, conversas.data, comMissoes]);
+  }, [deFora, conversas.data, comMissoes, missoes.isPending, missoes.data]);
   const tarefasCtx = view === "tarefas" && !semAcesso ? tarefas.data : undefined;
   // No celular, a lista some quando algo está aberto no centro.
   const centroAberto =

@@ -16,6 +16,13 @@ export type Versao = {
 
 export const VERSOES: Versao[] = [
   {
+    numero: "2026.12.22",
+    novidades: [],
+    correcoes: [
+      "Tudo: o grupo do WhatsApp de uma missão já encerrada não aparecia em lugar nenhum da lista. Agora ele aparece como conversa, com as mensagens novas; tocar na notificação dele também abre a conversa.",
+    ],
+  },
+  {
     numero: "2026.12.21",
     novidades: [],
     correcoes: [
