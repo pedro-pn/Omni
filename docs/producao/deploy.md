@@ -165,11 +165,10 @@ Feito em 26/11/2026: staging em `~/apps/Omni-staging` (cópia do arquivo antigo 
 faltavam e a primeira sincronização trouxe as 89 missões do filtroAPP. A regra do firewall para a
 8085 precisou ser criada (§4.1).
 
-Depois suba o banco (o publicar.sh faz backup dele antes de tudo) e publique pela pasta nova:
+Depois publique pela pasta nova (o publicar.sh liga o banco do staging sozinho e faz o backup dele):
 
 ```bash
 cd ~/apps/Omni-staging
-docker compose -p omni-staging -f deploy/docker-compose.prod.yml --env-file deploy/.env.staging up -d --wait postgres
 deploy/publicar.sh staging
 ```
 
@@ -262,6 +261,8 @@ curl -s -o /dev/null -w '%{http_code}\n' http://172.17.0.1:8087/internal/control
 # e volta automática se a versão nova não responder (registro em ~/omni-publicacoes.log)
 deploy/publicar.sh staging            # ou: deploy/publicar.sh producao
 # Antes de publicar, o script faz uma cópia local do banco em ~/backups/<projeto> (deploy/backup.sh).
+# Staging parado: o script liga o banco antes do backup e sobe o resto no fim. Na produção, banco
+# parado interrompe a publicação ("falhou: backup"): veja o motivo antes de publicar.
 # WhatsApp: a Evolution (perfil whatsapp) e o serviço de voz (perfil chamadas) entram só se já
 # rodam no ambiente e se mudaram (código deles entre as versões, ou imagem do compose diferente da
 # que está rodando). Build junto com o do web; troca depois da conferência (o número cai alguns
