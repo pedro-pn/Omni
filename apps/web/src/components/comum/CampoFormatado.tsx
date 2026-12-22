@@ -1,9 +1,11 @@
+import { pedacosNaCaixa } from "@omni/core";
 import { Bold, Code, Italic, List, ListOrdered, Strikethrough, TextQuote, Underline, type LucideIcon } from "lucide-react";
-import { useEffect, useRef, useState, type ComponentProps, type KeyboardEvent, type RefObject } from "react";
+import { useEffect, useMemo, useRef, useState, type ComponentProps, type KeyboardEvent, type RefObject } from "react";
 
 import { comTom, FAMILIA_EMOJI, guardarRecente, lerRecentes, lerTom, type Emoji } from "../../lib/emojis.ts";
 import { aplicarFormato, formatoDoAtalho, type Formato } from "../../lib/formatar-texto.ts";
 import { carregarIndice, sugerirEmojis, type IndiceDeSugestoes, type SugestaoDeEmoji } from "../../lib/sugestao-emoji.ts";
+import { FormatacaoNaCaixa } from "./FormatacaoNaCaixa.tsx";
 
 const BOTOES: Array<{ formato: Formato; rotulo: string; teclas?: string; icone: LucideIcon }> = [
   { formato: "negrito", rotulo: "Negrito", teclas: "Ctrl+B", icone: Bold },
@@ -29,6 +31,8 @@ const chaveDa = (s: SugestaoDeEmoji) => `${s.inicio}:${s.termo}`;
  * emoji (Tab pega o primeiro; Enter continua enviando); ":" e duas letras pesquisam na hora, com as
  * setas, Enter e Tab, como no WhatsApp Web. Esc fecha o balão daquela palavra. A lista de emojis só
  * carrega na primeira tecla. Quem tem outra lista aberta no mesmo lugar (marcar alguém) desliga.
+ * A formatação aparece na própria caixa enquanto a pessoa escreve (22/12/2026; FormatacaoNaCaixa.tsx):
+ * só com `value` (caixa controlada), e a camada fica presa ao mesmo elemento `relative` da barra.
  */
 export function CampoFormatado({
   campo,
@@ -175,6 +179,8 @@ export function CampoFormatado({
   };
 
   const tom = balao ? lerTom() : "";
+  const valor = typeof resto.value === "string" ? resto.value : "";
+  const pedacos = useMemo(() => pedacosNaCaixa(valor), [valor]);
   return (
     <>
       {balao && !aberta && (
@@ -235,6 +241,7 @@ export function CampoFormatado({
       <textarea
         {...resto}
         ref={caixa}
+        className={pedacos ? `${resto.className ?? ""} campo-realcado` : resto.className}
         onChange={(e) => {
           onChange?.(e);
           carregar();
@@ -262,6 +269,7 @@ export function CampoFormatado({
           onKeyDown?.(e);
         }}
       />
+      {pedacos && <FormatacaoNaCaixa campo={caixa} texto={valor} pedacos={pedacos} />}
     </>
   );
 }
