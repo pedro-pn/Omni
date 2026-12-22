@@ -27,6 +27,7 @@ export const VERSOES: Versao[] = [
       "Tudo: o grupo do WhatsApp de uma missão já encerrada não aparecia em lugar nenhum da lista. Agora ele aparece como conversa, com as mensagens novas; tocar na notificação dele também abre a conversa.",
       "E-mail: trocar de aba, recarregar ou voltar para a lista enquanto escrevia perdia o e-mail. Agora ele fica nos rascunhos.",
       "E-mail: a sua assinatura aparece dentro da mensagem, logo abaixo do texto, enquanto você escreve.",
+      "E-mail: o símbolo que gira enquanto a assinatura carrega ficava torto e, no tema escuro, com o F invisível na folha branca.",
     ],
   },
   {

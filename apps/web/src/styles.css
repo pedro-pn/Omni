@@ -330,11 +330,10 @@ html.tela-unica body {
   font: 11pt/1.35 Aptos, Calibri, Carlito, "Segoe UI", Arial, sans-serif;
   overflow-wrap: break-word;
 }
-.editor-email > div {
+.editor-email:not(.com-assinatura) > div {
   min-height: 100%;
 }
 /* Com a assinatura no fim da folha, ela fica logo abaixo do texto, à vista. */
-.editor-email.com-assinatura > div,
 .editor-email.com-assinatura .ProseMirror {
   min-height: 7rem;
 }
@@ -432,7 +431,7 @@ html.tela-unica body {
 .editor-email .resize-cursor {
   cursor: col-resize;
 }
-.editor-email img:not(.ProseMirror-separator) {
+.editor-email .ProseMirror img:not(.ProseMirror-separator) {
   display: inline-block;
   max-width: 100%;
   /* Tela estreita: encolhe sem deformar (a altura vem no próprio elemento). */

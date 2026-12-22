@@ -58,7 +58,7 @@ export function AssinaturaNaMensagem({ ctx }: { ctx: ContextoEnvio }) {
   const previa = useQuery({ queryKey: CHAVES[1], queryFn: () => previaDaAssinatura(), enabled: ctx.assinaturaHtml, staleTime: Infinity });
   if (!ctx.assinaturaHtml) return <p title="Sua assinatura" className="whitespace-pre-wrap px-3.5 pb-3 text-[11pt] leading-snug text-black">{`-- \n${ctx.assinatura}`}</p>;
   if (previa.data?.html) return <QuadroDaAssinatura html={previa.data.html} titulo="Sua assinatura" semBorda />;
-  return previa.isError ? <p className="px-3.5 pb-3 text-xs text-vermelho">Não foi possível mostrar a assinatura. Ela vai no e-mail mesmo assim.</p> : <Carregando />;
+  return previa.isError ? <p className="px-3.5 pb-3 text-xs text-vermelho">Não foi possível mostrar a assinatura. Ela vai no e-mail mesmo assim.</p> : <Carregando fundoBranco className="pb-3" />;
 }
 
 export function AssinaturaDoEmail({ ctx, incluir, onIncluir }: { ctx: ContextoEnvio; incluir: boolean; onIncluir: (incluir: boolean) => void }) {
