@@ -333,6 +333,11 @@ html.tela-unica body {
 .editor-email > div {
   min-height: 100%;
 }
+/* Com a assinatura no fim da folha, ela fica logo abaixo do texto, à vista. */
+.editor-email.com-assinatura > div,
+.editor-email.com-assinatura .ProseMirror {
+  min-height: 7rem;
+}
 .editor-email p.is-editor-empty:first-child::before {
   content: attr(data-placeholder);
   float: left;

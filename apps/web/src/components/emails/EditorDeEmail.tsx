@@ -1,7 +1,7 @@
 import type { Editor } from "@tiptap/core";
 import { EditorContent, useEditor } from "@tiptap/react";
 import { AtSign } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { blobDoDataUrl, prepararImagem } from "../../lib/imagem-email.ts";
 import { bytesDoDataUrl, MAX_IMAGENS_DO_CORPO } from "../../lib/corpo-email.ts";
@@ -36,6 +36,7 @@ export default function EditorDeEmail({
   aoMudar,
   aoReceberArquivos,
   aoPronto,
+  assinatura,
 }: {
   /** HTML com que a mensagem abre. */
   inicial: string;
@@ -46,6 +47,8 @@ export default function EditorDeEmail({
   /** Arquivos colados que não são imagem, ou arrastados para a mensagem: viram anexos. */
   aoReceberArquivos: (arquivos: File[]) => void;
   aoPronto: (c: ControleDoEditor) => void;
+  /** Mostrada no fim da folha, abaixo do texto; não faz parte da mensagem. */
+  assinatura?: ReactNode;
 }) {
   const [mencao, setMencao] = useState<{ termo: string; de: number; ate: number; top: number; left: number } | null>(null);
   const [destaque, setDestaque] = useState(0);
@@ -167,7 +170,7 @@ export default function EditorDeEmail({
         <div className="overflow-hidden rounded-md">
           <BarraDoEditor editor={editor} aoInserirImagem={() => seletor.current?.click()} aoAmpliar={(src) => setAmpliada(blobDoDataUrl(src))} />
           <div
-            className="editor-email h-72 max-h-[70dvh] min-h-40 resize-y overflow-auto bg-white"
+            className={`editor-email ${assinatura ? "com-assinatura h-80" : "h-72"} max-h-[70dvh] min-h-40 resize-y overflow-auto bg-white`}
             onDoubleClick={(e) => {
               const alvo = e.target as HTMLElement;
               const img = alvo instanceof HTMLImageElement ? alvo : null;
@@ -175,6 +178,7 @@ export default function EditorDeEmail({
             }}
           >
             <EditorContent editor={editor} />
+            {assinatura}
           </div>
         </div>
         {mencao && sugeridas.length > 0 && (

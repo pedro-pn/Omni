@@ -8,7 +8,7 @@ import { apagarRascunho, guardarRascunho, idDoRascunho, lerRascunho, temOQueGuar
 import { Carregando } from "../comum/Carregando.tsx";
 import { confirmar } from "../comum/Confirmacao.tsx";
 import { AnexosParaEnviar } from "./AnexosParaEnviar.tsx";
-import { AssinaturaDoEmail } from "./AssinaturaDoEmail.tsx";
+import { AssinaturaDoEmail, AssinaturaNaMensagem } from "./AssinaturaDoEmail.tsx";
 import { CampoDeDestinatarios, useDestinatarios } from "./CampoDeDestinatarios.tsx";
 import type { ControleDoEditor, EstadoDaMensagem } from "./EditorDeEmail.tsx";
 
@@ -275,6 +275,7 @@ function Formulario({ missionId, inicial, sugestoes, onFechar, enviar: enviarFn,
             }}
             aoReceberArquivos={juntarAnexos}
             aoPronto={(c) => (editor.current = c)}
+            assinatura={incluirAssinatura && (ctx.assinaturaHtml || ctx.assinatura) ? <AssinaturaNaMensagem ctx={ctx} /> : undefined}
           />
         </Suspense>
       </div>

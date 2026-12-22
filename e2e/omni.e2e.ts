@@ -280,11 +280,24 @@ describe("Omni de ponta a ponta", () => {
          FROM mail_mailboxes WHERE email = $1`,
       [email, eu],
     );
+    const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKCAIAAAACUFjqAAAAEklEQVR4nGMwCLDCgxhGpbEhAP2LSKkOxaeiAAAAAElFTkSuQmCC", "base64");
+    await owner.query("INSERT INTO email_signatures (person_id, signature, signature_html) VALUES ($1, 'Equipe Exemplo', '<p>Equipe Exemplo<br><img src=\"cid:assinatura-1.png\" width=\"40\"></p>')", [eu]);
+    await owner.query("INSERT INTO email_signature_images (person_id, content_id, content_type, data) VALUES ($1, 'assinatura-1.png', 'image/png', $2)", [eu, png]);
     const { page, erros } = await entrar(email, "/?ver=tudo");
     await page.getByRole("button", { name: /Cliente do Email/ }).first().click();
     await page.getByRole("button", { name: "Escrever", exact: true }).first().click();
     const mensagem = page.getByRole("textbox", { name: "Mensagem", exact: true });
     await mensagem.waitFor({ timeout: 30_000 });
+    // A assinatura aparece dentro da folha da mensagem, à vista, com a imagem dela.
+    const assinatura = page.getByTitle("Sua assinatura");
+    await assinatura.waitFor();
+    expect(await page.locator(".editor-email").getByTitle("Sua assinatura").count()).toBe(1);
+    await assinatura.contentFrame().getByText("Equipe Exemplo").waitFor();
+    expect(await assinatura.contentFrame().locator("img").evaluate((i) => (i as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
+    await page.getByLabel("Incluir assinatura").uncheck();
+    await expect.poll(() => assinatura.count()).toBe(0);
+    await page.getByLabel("Incluir assinatura").check();
+    await assinatura.waitFor();
     await page.getByRole("textbox", { name: "Assunto" }).fill("e2e formatado");
     const barra = page.getByRole("toolbar", { name: "Formatação da mensagem" });
     await mensagem.click();
@@ -303,7 +316,6 @@ describe("Omni de ponta a ponta", () => {
     expect(await mensagem.locator("strong").innerText()).toBe("Prezados");
 
     // Anexo de imagem: miniatura que abre grande; "Pôr na mensagem" leva para o texto.
-    const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKCAIAAAACUFjqAAAAEklEQVR4nGMwCLDCgxhGpbEhAP2LSKkOxaeiAAAAAElFTkSuQmCC", "base64");
     await page.getByLabel("Anexar arquivo", { exact: true }).setInputFiles([
       { name: "foto.png", mimeType: "image/png", buffer: png },
       { name: "outra.png", mimeType: "image/png", buffer: png },
