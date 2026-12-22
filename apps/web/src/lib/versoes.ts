@@ -17,7 +17,9 @@ export type Versao = {
 export const VERSOES: Versao[] = [
   {
     numero: "2026.12.22",
-    novidades: [],
+    novidades: [
+      "A formatação aparece na própria caixa enquanto você escreve: *negrito*, _itálico_, ~riscado~, `código`, citações e títulos já ficam como vão sair, antes de enviar. As marcas continuam lá, em cinza claro, para você apagar ou ajustar.",
+    ],
     correcoes: [
       "Tudo: o grupo do WhatsApp de uma missão já encerrada não aparecia em lugar nenhum da lista. Agora ele aparece como conversa, com as mensagens novas; tocar na notificação dele também abre a conversa.",
     ],

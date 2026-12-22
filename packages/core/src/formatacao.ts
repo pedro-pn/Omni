@@ -129,6 +129,43 @@ const SUBLINHADO_HTML = /<u>([^\n]+?)<\/u>/iy;
 
 /** Lê o texto inteiro; `faixas`: trechos que a formatação não abre (além dos endereços com https:// ou www.). */
 export function lerFormatacao(texto: string, faixas: Faixa[] = []): BlocoFormatado[] {
+  return ler(texto, faixas, null);
+}
+
+/**
+ * A formatação na caixa de escrever (22/12/2026): o que a mensagem vai mostrar, já enquanto a pessoa
+ * escreve. As marcas continuam no texto (a caixa não as esconde, só as apaga); o trecho entre elas
+ * ganha o estilo. Pela mesma leitura da mensagem: o que não vira formatação no balão não muda na caixa.
+ */
+export type EstiloNaCaixa = MarcaDeTexto | "codigo" | "link" | "titulo" | "citacao" | "marca";
+/** Um pedaço do texto cru e os estilos dele (vazio: texto comum). Os pedaços cobrem o texto inteiro. */
+export type PedacoNaCaixa = Faixa & { estilos: EstiloNaCaixa[] };
+type RealceNaCaixa = Faixa & { estilo: EstiloNaCaixa };
+type Anotar = ((r: RealceNaCaixa) => void) | null;
+const ESTILOS_NA_CAIXA: EstiloNaCaixa[] = ["negrito", "italico", "sublinhado", "riscado", "codigo", "link", "titulo", "citacao", "marca"];
+
+/** O texto em pedaços para a caixa de escrever desenhar; null quando nada nele é formatação. */
+export function pedacosNaCaixa(texto: string): PedacoNaCaixa[] | null {
+  // Um bit por estilo em cada posição: as marcas aninham pouco (MAX_ANINHADAS), então é linear no texto.
+  const bits = new Uint16Array(texto.length);
+  let algum = false;
+  ler(texto, [], ({ inicio, fim, estilo }) => {
+    const bit = 1 << ESTILOS_NA_CAIXA.indexOf(estilo);
+    for (let i = Math.max(0, inicio); i < Math.min(fim, texto.length); i += 1) bits[i]! |= bit;
+    algum ||= fim > inicio;
+  });
+  if (!algum) return null;
+  const r: PedacoNaCaixa[] = [];
+  for (let i = 0; i < texto.length; ) {
+    let fim = i + 1;
+    while (fim < texto.length && bits[fim] === bits[i]) fim += 1;
+    r.push({ inicio: i, fim, estilos: ESTILOS_NA_CAIXA.filter((_, k) => bits[i]! & (1 << k)) });
+    i = fim;
+  }
+  return r;
+}
+
+function ler(texto: string, faixas: Faixa[], anotar: Anotar): BlocoFormatado[] {
   const enderecos = [...texto.matchAll(ENDERECO)].map((m) => ({ inicio: m.index, fim: fimDoEndereco(texto, m.index, m.index + m[0].length) }));
   /** Posição → fim da faixa que começa ali (a mais comprida). */
   const fechadas = new Map<number, number>();
@@ -141,13 +178,13 @@ export function lerFormatacao(texto: string, faixas: Faixa[] = []): BlocoFormata
     linhas.push({ inicio: i, fim: texto[fim - 1] === "\r" && fim > i ? fim - 1 : fim });
     i = fim + 1;
   }
-  return lerBlocos(texto, linhas, fechadas, 0);
+  return lerBlocos(texto, linhas, fechadas, 0, anotar);
 }
 
-function lerBlocos(t: string, entrada: Faixa[], fechadas: Map<number, number>, citacoes: number): BlocoFormatado[] {
+function lerBlocos(t: string, entrada: Faixa[], fechadas: Map<number, number>, citacoes: number, anotar: Anotar): BlocoFormatado[] {
   const linhas = [...entrada];
   const blocos: BlocoFormatado[] = [];
-  const naLinha = (inicio: number, fim: number) => lerTrechos(t, inicio, fim, fechadas, 0);
+  const naLinha = (inicio: number, fim: number) => lerTrechos(t, inicio, fim, fechadas, 0, anotar);
   const juntar = (filhos: TrechoFormatado[]) => {
     const ultimo = blocos.at(-1);
     if (ultimo?.tipo === "paragrafo") ultimo.linhas.push(filhos);
@@ -167,9 +204,11 @@ function lerBlocos(t: string, entrada: Faixa[], fechadas: Map<number, number>, c
         if (linha.slice(0, cerca).trim()) juntar(naLinha(l.inicio, l.inicio + cerca));
         const dentro = linhas.slice(i + 1, fecha).map((x) => t.slice(x.inicio, x.fim));
         const ultima = t.slice(f.inicio, posFecha);
-        const { linguagem, resto } = separarLinguagem(linha.slice(cerca + CERCA.length), [...dentro, ultima].join("\n"));
+        const abertura = linha.slice(cerca + CERCA.length);
+        const { linguagem, resto } = separarLinguagem(abertura, [...dentro, ultima].join("\n"));
         const codigo = [...(resto.trim() ? [resto] : []), ...dentro, ...(ultima.trim() ? [ultima] : [])].join("\n");
         blocos.push({ tipo: "codigo", linguagem, codigo });
+        if (anotar) cercado(anotar, l.inicio + cerca, abertura.length - resto.length, posFecha);
         // O que vem depois do fechamento, na mesma linha, continua a mensagem.
         const depois = posFecha + CERCA.length;
         if (t.slice(depois, f.fim).trim()) {
@@ -185,24 +224,31 @@ function lerBlocos(t: string, entrada: Faixa[], fechadas: Map<number, number>, c
       const { linguagem, resto } = separarLinguagem(umaLinha[1]!, null);
       if (linguagem && resto.trim()) {
         blocos.push({ tipo: "codigo", linguagem, codigo: resto.trim() });
+        if (anotar) cercado(anotar, l.inicio + linha.indexOf(CERCA), umaLinha[1]!.length - resto.length, l.inicio + linha.trimEnd().length - CERCA.length);
         continue;
       }
     }
     if (/^>(?: |$)/.test(linha) && citacoes < MAX_CITACOES) {
       const dentro: Faixa[] = [];
       for (; i < linhas.length && /^>(?: |$)/.test(t.slice(linhas[i]!.inicio, linhas[i]!.fim)); i += 1) {
-        dentro.push({ inicio: Math.min(linhas[i]!.inicio + 2, linhas[i]!.fim), fim: linhas[i]!.fim });
+        const x = linhas[i]!;
+        dentro.push({ inicio: Math.min(x.inicio + 2, x.fim), fim: x.fim });
+        anotar?.({ inicio: x.inicio, fim: x.inicio + 1, estilo: "marca" });
+        anotar?.({ inicio: x.inicio + 1, fim: x.fim, estilo: "citacao" });
       }
       i -= 1;
-      blocos.push({ tipo: "citacao", blocos: lerBlocos(t, dentro, fechadas, citacoes + 1) });
+      blocos.push({ tipo: "citacao", blocos: lerBlocos(t, dentro, fechadas, citacoes + 1, anotar) });
       continue;
     }
     const titulo = /^(#{1,6})[ \t]+(?=\S)/.exec(linha);
     if (titulo) {
+      anotar?.({ inicio: l.inicio, fim: l.inicio + titulo[1]!.length, estilo: "marca" });
+      anotar?.({ inicio: l.inicio + titulo[0].length, fim: l.fim, estilo: "titulo" });
       blocos.push({ tipo: "titulo", nivel: titulo[1]!.length, filhos: naLinha(l.inicio + titulo[0].length, l.fim) });
       continue;
     }
     if (/^\s{0,3}(?:-{3,}|_{3,})\s*$/.test(linha)) {
+      anotar?.({ inicio: l.inicio, fim: l.fim, estilo: "marca" });
       blocos.push({ tipo: "divisor" });
       continue;
     }
@@ -231,6 +277,13 @@ function lerBlocos(t: string, entrada: Faixa[], fechadas: Map<number, number>, c
     juntar(naLinha(l.inicio, l.fim));
   }
   return blocos;
+}
+
+/** Bloco de código na caixa: as cercas e o nome da linguagem apagados, o que fica entre elas como código. */
+function cercado(anotar: (r: RealceNaCaixa) => void, abre: number, linguagem: number, fecha: number) {
+  anotar({ inicio: abre, fim: abre + CERCA.length + linguagem, estilo: "marca" });
+  anotar({ inicio: abre + CERCA.length, fim: fecha, estilo: "codigo" });
+  anotar({ inicio: fecha, fim: fecha + CERCA.length, estilo: "marca" });
 }
 
 /** A posição do ``` que fica aberto na linha (sem par nela); null quando não há. */
@@ -290,8 +343,15 @@ function semEspacos(t: string, inicio: number, fim: number): Faixa {
   return { inicio, fim };
 }
 
-function lerTrechos(t: string, inicio: number, fim: number, fechadas: Map<number, number>, profundidade: number): TrechoFormatado[] {
+function lerTrechos(t: string, inicio: number, fim: number, fechadas: Map<number, number>, profundidade: number, anotar: Anotar): TrechoFormatado[] {
   const r: TrechoFormatado[] = [];
+  /** Na caixa: as duas marcas em volta e o estilo no meio. */
+  const entre = (de: number, abre: number, fecha: number, ate: number, estilos: EstiloNaCaixa[]) => {
+    if (!anotar) return;
+    anotar({ inicio: de, fim: abre, estilo: "marca" });
+    for (const estilo of estilos) anotar({ inicio: abre, fim: fecha, estilo });
+    anotar({ inicio: fecha, fim: ate, estilo: "marca" });
+  };
   const texto = (de: number, ate: number) => {
     const ultimo = r.at(-1);
     if (de >= ate) return;
@@ -307,7 +367,8 @@ function lerTrechos(t: string, inicio: number, fim: number, fechadas: Map<number
       LINK_MD.lastIndex = i;
       const m = LINK_MD.exec(t);
       if (m && i + m[0].length <= fim && profundidade < MAX_ANINHADAS) {
-        r.push({ tipo: "link", url: m[2]!, filhos: lerTrechos(t, i + 1, i + 1 + m[1]!.length, fechadas, profundidade + 1) });
+        r.push({ tipo: "link", url: m[2]!, filhos: lerTrechos(t, i + 1, i + 1 + m[1]!.length, fechadas, profundidade + 1, anotar) });
+        entre(i, i + 1, i + 1 + m[1]!.length, i + m[0].length, ["link"]);
         i += m[0].length;
         continue;
       }
@@ -323,6 +384,7 @@ function lerTrechos(t: string, inicio: number, fim: number, fechadas: Map<number
       const par = semPar.has(marca) ? -1 : t.indexOf(marca, i + marca.length);
       if (par > 0 && par + marca.length <= fim && t.slice(i + marca.length, par).trim()) {
         r.push({ tipo: "codigo", codigo: t.slice(i + marca.length, par) });
+        entre(i, i + marca.length, par, par + marca.length, ["codigo"]);
         i = par + marca.length;
         continue;
       }
@@ -335,7 +397,8 @@ function lerTrechos(t: string, inicio: number, fim: number, fechadas: Map<number
       SUBLINHADO_HTML.lastIndex = i;
       const m = SUBLINHADO_HTML.exec(t);
       if (m && i + m[0].length <= fim && profundidade < MAX_ANINHADAS) {
-        r.push({ tipo: "sublinhado", filhos: lerTrechos(t, i + 3, i + 3 + m[1]!.length, fechadas, profundidade + 1) });
+        r.push({ tipo: "sublinhado", filhos: lerTrechos(t, i + 3, i + 3 + m[1]!.length, fechadas, profundidade + 1, anotar) });
+        entre(i, i + 3, i + 3 + m[1]!.length, i + m[0].length, ["sublinhado"]);
         i += m[0].length;
         continue;
       }
@@ -347,8 +410,9 @@ function lerTrechos(t: string, inicio: number, fim: number, fechadas: Map<number
       const abre = marca && profundidade < MAX_ANINHADAS && !semPar.has(marca.marca) && !PALAVRA.test(letraAntes(t, i)) && t[i - 1] !== "\\" && i + n < fim && !/\s/.test(t[i + n]!);
       const par = abre ? ondeFecha(t, i + n, fim, c, n, fechadas) : -1;
       if (marca && par >= 0) {
-        const dentro = lerTrechos(t, i + n, par, fechadas, profundidade + 1);
+        const dentro = lerTrechos(t, i + n, par, fechadas, profundidade + 1, anotar);
         r.push(marca.tipos.reduceRight<TrechoFormatado[]>((filhos, tipo) => [{ tipo, filhos }], dentro)[0]!);
+        entre(i, i + n, par, par + n, marca.tipos);
         i = par + n;
         continue;
       }

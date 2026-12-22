@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { fimDoEndereco, lerFormatacao, linguagemDeCodigo, semFormatacao, type BlocoFormatado, type TrechoFormatado } from "./formatacao.ts";
+import { fimDoEndereco, lerFormatacao, linguagemDeCodigo, pedacosNaCaixa, semFormatacao, type BlocoFormatado, type EstiloNaCaixa, type TrechoFormatado } from "./formatacao.ts";
 
 const SINAL = { negrito: "B", italico: "I", sublinhado: "U", riscado: "S" } as const;
 /** A árvore num texto curto: B(…), I(…), U(…), S(…), C(código), L(texto→endereço). */
@@ -134,5 +134,54 @@ describe("sem as marcas (prévias e notificações)", () => {
     for (const t of ["Bom dia", "3*4*5 = 60", "foto_1_2.jpg", "linha\n\noutra\n", "---", "a <b> c", "(47) 99999-0000 - ok"]) expect(semFormatacao(t)).toBe(t);
     expect(semFormatacao("```c\nint main() {")).toBe("int main() {");
     expect(semFormatacao(null)).toBeNull();
+  });
+});
+
+describe("formatação na caixa de escrever", () => {
+  const SIGLA: Record<EstiloNaCaixa, string> = { negrito: "B", italico: "I", sublinhado: "U", riscado: "S", codigo: "C", link: "L", titulo: "T", citacao: "Q", marca: "m" };
+  /** Cada pedaço com estilo vira {siglas:texto}; o texto comum fica como está. */
+  const caixa = (t: string) =>
+    pedacosNaCaixa(t)
+      ?.map((p) => (p.estilos.length ? `{${p.estilos.map((e) => SIGLA[e]).join("")}:${t.slice(p.inicio, p.fim)}}` : t.slice(p.inicio, p.fim)))
+      .join("") ?? null;
+
+  it("as marcas ficam escritas e apagadas; o meio ganha o estilo", () => {
+    expect(caixa("*negrito* _itálico_ ~riscado~ `código`")).toBe("{m:*}{B:negrito}{m:*} {m:_}{I:itálico}{m:_} {m:~}{S:riscado}{m:~} {m:`}{C:código}{m:`}");
+    expect(caixa("*_os dois_*")).toBe("{m:*}{Bm:_}{BI:os dois}{Bm:_}{m:*}");
+    expect(caixa("***x***")).toBe("{m:***}{BI:x}{m:***}");
+    expect(caixa("__sub__ <u>e</u>")).toBe("{m:__}{U:sub}{m:__} {m:<u>}{U:e}{m:</u>}");
+    expect(caixa("veja [o manual](https://exemplo.com)")).toBe("veja {m:[}{L:o manual}{m:](https://exemplo.com)}");
+  });
+
+  it("blocos: título, citação, divisor e código", () => {
+    expect(caixa("# Título *x*")).toBe("{m:#} {T:Título }{Tm:*}{BT:x}{Tm:*}");
+    expect(caixa("> disse\n> isto")).toBe("{m:>}{Q: disse}\n{m:>}{Q: isto}");
+    expect(caixa("a\n---\nb")).toBe("a\n{m:---}\nb");
+    expect(caixa("```js\nx()\n```")).toBe("{m:```}{Cm:js}{C:\nx()\n}{m:```}");
+    expect(caixa("```sql SELECT * FROM t```")).toBe("{m:```}{Cm:sql }{C:SELECT * FROM t}{m:```}");
+    // Sem cara de código, é o monoespaçado na linha: a palavra continua código.
+    expect(caixa("```sql SELECT 1```")).toBe("{m:```}{C:sql SELECT 1}{m:```}");
+  });
+
+  it("o que a mensagem não formata a caixa também não", () => {
+    for (const t of ["", "Bom dia", "3*4*5", "2 * 3 * 4", "foto_da_bomba_1.jpg", "*sem fim", "*ab\ncd*", "não*é*assim", "https://exemplo.com/a_b_c", "- item\n1. outro", "```js\nsem fechar"]) {
+      expect(caixa(t)).toBeNull();
+    }
+  });
+
+  it("os pedaços cobrem o texto inteiro, sem cortar emoji", () => {
+    const t = "Oi 👍🏽 *ação* e _já_ 🇧🇷\n> ```c\nint a;\n```";
+    const p = pedacosNaCaixa(t)!;
+    expect(p.map((x) => t.slice(x.inicio, x.fim)).join("")).toBe(t);
+    expect(p[0]!.inicio).toBe(0);
+    for (let i = 1; i < p.length; i += 1) expect(p[i]!.inicio).toBe(p[i - 1]!.fim);
+  });
+
+  it("texto feito para travar não trava", () => {
+    const t = "*_~".repeat(3000) + "x" + "~_*".repeat(3000);
+    const antes = performance.now();
+    pedacosNaCaixa(t);
+    pedacosNaCaixa("*a* ".repeat(4000));
+    expect(performance.now() - antes).toBeLessThan(1000);
   });
 });

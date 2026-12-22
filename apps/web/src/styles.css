@@ -270,3 +270,46 @@ html.tela-unica body {
 .omni-codigo :is(.hljs-name, .hljs-attr, .hljs-attribute, .hljs-variable, .hljs-template-variable, .hljs-deletion) { color: var(--codigo-marca); }
 .omni-codigo .hljs-strong { font-weight: 600; }
 .omni-codigo .hljs-emphasis { font-style: italic; }
+
+/* Formatação na caixa de escrever (FormatacaoNaCaixa.tsx): com formatação no texto, as letras da caixa
+   ficam transparentes (o cursor e a seleção continuam dela) e a camada por cima desenha as mesmas letras
+   formatadas, no mesmo lugar. Nada aqui pode mudar a largura de uma letra. */
+.campo-realcado {
+  color: transparent;
+  caret-color: var(--ink);
+}
+.campo-realcado::selection {
+  color: transparent;
+  background-color: color-mix(in srgb, var(--azul) 30%, transparent);
+}
+.campo-formatado {
+  position: absolute;
+  margin: 0;
+  border: 0;
+  box-sizing: border-box;
+  overflow: hidden;
+  pointer-events: none;
+}
+/* Negrito pelo contorno: a fonte em negrito é mais larga e as letras sairiam do lugar do cursor. */
+.campo-formatado .fmt-negrito { -webkit-text-stroke: 0.04em currentColor; }
+.campo-formatado .fmt-italico { font-style: italic; }
+.campo-formatado .fmt-sublinhado { text-decoration-line: underline; text-underline-offset: 2px; }
+.campo-formatado .fmt-riscado { text-decoration-line: line-through; }
+.campo-formatado .fmt-sublinhado-riscado { text-decoration-line: underline line-through; }
+.campo-formatado .fmt-codigo {
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--ink) 10%, transparent);
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+.campo-formatado .fmt-link { color: var(--azul); }
+.campo-formatado .fmt-citacao { color: var(--muted); }
+.campo-formatado .fmt-marca {
+  color: color-mix(in srgb, currentColor 45%, transparent);
+  -webkit-text-stroke-width: 0;
+  font-style: normal;
+}
+/* Alto contraste do Windows: o sistema pinta as letras da caixa; a camada só as dobraria. */
+@media (forced-colors: active) {
+  .campo-formatado { display: none; }
+}
