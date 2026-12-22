@@ -24,6 +24,9 @@ export const CID_ASSINATURA = /^assinatura-\d{1,2}\.(png|jpg|gif)$/;
 
 export type TipoImagemAssinatura = "image/png" | "image/jpeg" | "image/gif";
 export type ImagemDaAssinatura = { cid: string; tipo: TipoImagemAssinatura; dados: Buffer };
+export type ImagemEmbutida = ImagemDaAssinatura;
+/** A mensagem do editor (corpo-email.ts), já limpa; `html` null: só texto. */
+export type MensagemFormatada = { html: string | null; texto: string; imagens: ImagemEmbutida[] };
 export type AssinaturaGuardada = { texto: string; html: string | null; imagens: ImagemDaAssinatura[] };
 
 const EXTENSAO: Record<TipoImagemAssinatura, string> = { "image/png": "png", "image/jpeg": "jpg", "image/gif": "gif" };
@@ -47,7 +50,7 @@ const FAMILIA_GENERICA = /(^|,)\s*(serif|sans-serif|monospace|cursive|fantasy|sy
  * alternativa (o Word escreve só `font-family:"Poppins"`) ganha sans-serif: quem não tem a fonte
  * vê uma sem serifa, não a Times do padrão.
  */
-function limparEstilo(estilo: string): string {
+export function limparEstilo(estilo: string): string {
   return estilo
     .split(";")
     .map((d) => d.trim())
@@ -111,12 +114,16 @@ export function limparAssinatura(html: string, cids: ReadonlySet<string>): { htm
 
 const ENTIDADES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " };
 
-/** O texto da assinatura (para o registro do envio e para quem lê só texto). */
-export function textoDaAssinatura(html: string): string {
+/** O texto de um HTML já limpo: uma linha por parágrafo, "- " nos itens de lista; linhas em branco ficam. */
+export function textoDoHtml(html: string): string {
   return html
     .replace(/\s+/g, " ")
+    // O parágrafo dentro do item ou da célula não vira outra linha.
+    .replace(/<\/p>\s*(?=<\/(?:li|t[dh])>)/gi, "")
+    .replace(/<li\b[^>]*>/gi, "- ")
+    .replace(/<(?:ul|ol)\b[^>]*>/gi, "\n")
     .replace(/<br\s*\/?>/gi, "\n")
-    .replace(/<\/(p|div|tr|li|h[1-6]|table|blockquote)>/gi, "\n")
+    .replace(/<\/(p|div|tr|li|h[1-6]|table|blockquote|pre)>/gi, "\n")
     .replace(/<\/t[dh]>/gi, " ")
     .replace(/<[^>]+>/g, "")
     .replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (tudo, e: string) => {
@@ -125,12 +132,14 @@ export function textoDaAssinatura(html: string): string {
       return ENTIDADES[e.toLowerCase()] ?? tudo;
     })
     .split("\n")
-    .map((l) => l.replace(/[\s ]+/g, " ").trim())
-    .filter(Boolean)
+    .map((l) => l.replace(/[\s\u00a0]+/g, " ").trim())
     .join("\n")
-    .trim()
-    .slice(0, 2000);
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
 }
+
+/** O texto da assinatura (para o registro do envio e para quem lê só texto): sem linhas em branco. */
+export const textoDaAssinatura = (html: string) => textoDoHtml(html).replace(/\n{2,}/g, "\n").slice(0, 2000);
 
 const escapar = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
@@ -147,31 +156,41 @@ export function textoParaHtml(texto: string): string {
 }
 
 /** Fonte padrão do corpo, como o Outlook novo (Aptos 11pt). */
-const FONTE = "font-family:Aptos,Calibri,Arial,sans-serif;font-size:11pt;color:#000";
+export const FONTE = "font-family:Aptos,Calibri,Arial,sans-serif;font-size:11pt;color:#000";
+
+/** Troca o cid de cada imagem por um contentId do envio (como o Outlook): imagens de e-mails diferentes não se confundem no fio. */
+function embutir(html: string, imagens: ImagemEmbutida[], sufixo: string): { html: string; embutidas: AnexoParaEnviar[] } {
+  const embutidas: AnexoParaEnviar[] = [];
+  for (const img of imagens) {
+    const contentId = `${img.cid}@${sufixo}`;
+    const antes = html;
+    html = html.split(`cid:${img.cid}"`).join(`cid:${contentId}"`);
+    if (html !== antes) embutidas.push({ nome: img.cid, tipo: img.tipo, conteudo: img.dados, contentId });
+  }
+  return { html, embutidas };
+}
 
 /**
- * Corpo do e-mail: o texto digitado e a assinatura (HTML com as imagens embutidas, ou o texto com
- * "-- "). `html` é um trecho (a resposta põe acima do e-mail citado); `documento`, o e-mail inteiro.
+ * Corpo do e-mail: a mensagem (texto digitado ou o HTML do editor, com as imagens) e a assinatura
+ * (HTML com as imagens embutidas, ou o texto com "-- "). `html` é um trecho (a resposta põe acima do
+ * e-mail citado); `documento`, o e-mail inteiro.
  */
 export function montarCorpo(
-  texto: string,
+  mensagem: string | MensagemFormatada,
   assinatura: AssinaturaGuardada | null,
 ): { html: string; documento: string; texto: string; embutidas: AnexoParaEnviar[] } {
-  const corpo = `<div style="${FONTE}">${textoParaHtml(texto)}</div>`;
+  const m = typeof mensagem === "string" ? { html: null, texto: mensagem, imagens: [] } : mensagem;
+  const { texto } = m;
+  const sufixo = randomBytes(6).toString("hex");
+  const daMensagem = embutir(m.html ?? textoParaHtml(texto), m.imagens, sufixo);
+  const corpo = `<div style="${FONTE}">${daMensagem.html}</div>`;
+  const embutidas = daMensagem.embutidas;
   let html = corpo;
   let textoFinal = texto;
-  const embutidas: AnexoParaEnviar[] = [];
   if (assinatura?.html) {
-    // Um contentId por envio (como o Outlook): imagens de e-mails diferentes não se confundem no fio.
-    const sufixo = randomBytes(6).toString("hex");
-    let assinaturaHtml = assinatura.html;
-    for (const img of assinatura.imagens) {
-      const contentId = `${img.cid}@${sufixo}`;
-      const antes = assinaturaHtml;
-      assinaturaHtml = assinaturaHtml.split(`cid:${img.cid}"`).join(`cid:${contentId}"`);
-      if (assinaturaHtml !== antes) embutidas.push({ nome: img.cid, tipo: img.tipo, conteudo: img.dados, contentId });
-    }
-    html = `${corpo}<div style="${FONTE}"><br></div><div>${assinaturaHtml}</div>`;
+    const daAssinatura = embutir(assinatura.html, assinatura.imagens, sufixo);
+    embutidas.push(...daAssinatura.embutidas);
+    html = `${corpo}<div style="${FONTE}"><br></div><div>${daAssinatura.html}</div>`;
     if (assinatura.texto) textoFinal = `${texto}\n\n${assinatura.texto}`;
   } else if (assinatura?.texto) {
     html = `${corpo}<div style="${FONTE}"><br>-- <br>${textoParaHtml(assinatura.texto)}</div>`;

@@ -313,3 +313,149 @@ html.tela-unica body {
 @media (forced-colors: active) {
   .campo-formatado { display: none; }
 }
+
+/*
+ * Editor de e-mail (components/emails/EditorDeEmail.tsx): folha branca nos dois temas, porque é assim
+ * que o e-mail chega. Os estilos são os mesmos que o servidor põe em cada elemento ao enviar
+ * (server/corpo-email.ts, PADRAO): mudou um, mude o outro.
+ */
+.editor-email {
+  color-scheme: light;
+}
+.editor-email .ProseMirror {
+  min-height: 100%;
+  padding: 12px 14px;
+  outline: none;
+  color: #000;
+  font: 11pt/1.35 Aptos, Calibri, Carlito, "Segoe UI", Arial, sans-serif;
+  overflow-wrap: break-word;
+}
+.editor-email > div {
+  min-height: 100%;
+}
+.editor-email p.is-editor-empty:first-child::before {
+  content: attr(data-placeholder);
+  float: left;
+  height: 0;
+  color: #767676;
+  pointer-events: none;
+}
+.editor-email :is(h1, h2, h3) {
+  font-weight: 600;
+}
+.editor-email h1 {
+  font-size: 20pt;
+}
+.editor-email h2 {
+  font-size: 16pt;
+}
+.editor-email h3 {
+  font-size: 13pt;
+}
+.editor-email :is(ul, ol) {
+  padding-left: 24pt;
+}
+.editor-email ul {
+  list-style: disc;
+}
+.editor-email ol {
+  list-style: decimal;
+}
+.editor-email blockquote {
+  margin-left: 6pt;
+  padding-left: 9pt;
+  border-left: 3px solid #ccc;
+  color: #444;
+}
+.editor-email hr {
+  margin: 8pt 0;
+  border: 0;
+  border-top: 1px solid #bbb;
+}
+.editor-email hr.ProseMirror-selectednode {
+  outline: 2px solid #30503a;
+}
+.editor-email a {
+  color: #0563c1;
+  text-decoration: underline;
+}
+.editor-email :is(code, pre) {
+  background: #f2f2f2;
+  font-family: Consolas, "Courier New", monospace;
+}
+.editor-email pre {
+  padding: 8px;
+  white-space: pre-wrap;
+}
+.editor-email .tableWrapper {
+  overflow-x: auto;
+}
+.editor-email table {
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+.editor-email :is(td, th) {
+  position: relative;
+  padding: 4px 8px;
+  border: 1px solid #a6a6a6;
+  text-align: left;
+  vertical-align: top;
+}
+.editor-email table[data-sem-bordas] :is(td, th) {
+  border: 1px dashed #d9d9d9;
+}
+.editor-email th {
+  background: #f2f2f2;
+  font-weight: 600;
+}
+.editor-email .selectedCell::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: rgb(48 80 58 / 0.18);
+  pointer-events: none;
+}
+.editor-email .column-resize-handle {
+  position: absolute;
+  top: 0;
+  right: -2px;
+  bottom: 0;
+  width: 4px;
+  background: #30503a;
+  pointer-events: none;
+}
+.editor-email .resize-cursor {
+  cursor: col-resize;
+}
+.editor-email img:not(.ProseMirror-separator) {
+  display: inline-block;
+  max-width: 100%;
+  /* Tela estreita: encolhe sem deformar (a altura vem no próprio elemento). */
+  height: auto !important;
+}
+.editor-email [data-resize-container] {
+  display: inline-flex !important;
+  max-width: 100%;
+  vertical-align: bottom;
+}
+.editor-email [data-resize-handle] {
+  display: none;
+  width: 10px;
+  height: 10px;
+  border: 1px solid #fff;
+  background: #30503a;
+}
+.editor-email .ProseMirror-selectednode [data-resize-wrapper] {
+  outline: 2px solid #30503a;
+}
+.editor-email .ProseMirror-selectednode [data-resize-handle] {
+  display: block;
+}
+.editor-email [data-resize-handle="top-left"],
+.editor-email [data-resize-handle="bottom-right"] {
+  cursor: nwse-resize;
+}
+.editor-email [data-resize-handle="top-right"],
+.editor-email [data-resize-handle="bottom-left"] {
+  cursor: nesw-resize;
+}

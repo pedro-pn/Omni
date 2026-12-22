@@ -3,6 +3,7 @@ import { z } from "zod";
 
 import { JanelaDeEmail } from "../../components/emails/CaixaDeEmail.tsx";
 import { getMe } from "../../lib/session-fns.ts";
+import { definirPessoaDoAparelho } from "../../lib/whatsapp-aparelho.ts";
 
 /**
  * Um e-mail da própria caixa numa janela à parte (duplo clique na lista, como no
@@ -22,5 +23,7 @@ export const Route = createFileRoute("/emails/janela")({
 
 function Janela() {
   const { id } = Route.useSearch();
+  // Os rascunhos ficam guardados por pessoa neste aparelho.
+  definirPessoaDoAparelho(Route.useRouteContext().me.id);
   return <JanelaDeEmail id={id} />;
 }

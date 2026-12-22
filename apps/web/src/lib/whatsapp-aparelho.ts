@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from "react";
 
 import { apagarRascunhos } from "./rascunhos.ts";
+import { apagarRascunhosDeEmail } from "./rascunhos-email.ts";
 import { paginaDoHistorico, type MensagemDoAparelho } from "./whatsapp-aparelho-fns.ts";
 
 /**
@@ -95,6 +96,11 @@ export async function mensagensDoAparelho(personId: string, chatId: string, limi
       cursor.continue();
     };
   });
+}
+
+/** Ao sair do Omni: tudo o que ele guardou neste aparelho (histórico e rascunhos do WhatsApp e dos e-mails). */
+export async function apagarTudoDoAparelho() {
+  await Promise.allSettled([apagarHistoricoDoAparelho(), apagarRascunhosDeEmail()]);
 }
 
 /** Apaga o histórico guardado neste aparelho (de todas as pessoas, ao sair; ou só de uma). */

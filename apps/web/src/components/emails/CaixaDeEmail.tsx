@@ -6,7 +6,9 @@ import { abrirDaMinhaCaixa, caixasDosEnviados, enviarDaMinhaCaixa, excluirDaMinh
 import type { ResumoDeEmail } from "@omni/integrations/graph";
 import { TentarDeNovo } from "../comum/TentarDeNovo.tsx";
 import { acaoLida, BotaoLida, useDeslizarLados, useMenuDeContexto } from "../comum/MarcarLida.tsx";
-import { CorpoEmail, Escrever, tituloDoRascunho, type Rascunho } from "../missions/EmailsMissao.tsx";
+import { tituloDoRascunho, type Rascunho } from "../../lib/rascunhos-email.ts";
+import { CorpoEmail } from "../missions/EmailsMissao.tsx";
+import { Escrever } from "./Escrever.tsx";
 import { Carregando } from "../comum/Carregando.tsx";
 import { FiltroNaoLidas, useSoNaoLidas } from "../comum/FiltroNaoLidas.tsx";
 import { confirmar } from "../comum/Confirmacao.tsx";
@@ -440,7 +442,8 @@ function CentroDeEmail({
               void qc.invalidateQueries({ queryKey: ["caixa"] });
               onFechar();
             }}
-            enviar={(d) => enviarDaMinhaCaixa({ data: d })}
+            // Rascunho começado numa missão: sai ligado a ela.
+            {...(estado.rascunho.missionId ? { missionId: estado.rascunho.missionId } : { enviar: (d) => enviarDaMinhaCaixa({ data: d }) })}
           />
         </div>
       </div>

@@ -270,6 +270,84 @@ describe("Omni de ponta a ponta", () => {
     await owner.query("UPDATE people SET active = false WHERE email = $1", [email]);
   });
 
+  it("e-mail: formata, põe tabela e imagem, mostra a miniatura do anexo e guarda o rascunho ao trocar de aba", async () => {
+    const email = `e2e.email.${Date.now()}@omni.invalid`;
+    const eu = await pessoa(email, ["diretoria"]);
+    await owner.query("INSERT INTO mail_mailboxes (email) VALUES ($1) ON CONFLICT (email) DO UPDATE SET active = true", [email]);
+    await owner.query(
+      `INSERT INTO mail_items (mailbox_id, owner_person_id, graph_id, folder, from_name, from_address, to_recipients, addresses, subject, preview, received_at)
+       SELECT id, $2::uuid, 'e2e-' || gen_random_uuid(), 'inbox', 'Cliente do Email', 'cliente.email@exemplo.com', jsonb_build_array(jsonb_build_object('nome', null, 'endereco', $1::text)), ARRAY['cliente.email@exemplo.com', $1::text], 'Orçamento', 'Olá', now()
+         FROM mail_mailboxes WHERE email = $1`,
+      [email, eu],
+    );
+    const { page, erros } = await entrar(email, "/?ver=tudo");
+    await page.getByRole("button", { name: /Cliente do Email/ }).first().click();
+    await page.getByRole("button", { name: "Escrever", exact: true }).first().click();
+    const mensagem = page.getByRole("textbox", { name: "Mensagem", exact: true });
+    await mensagem.waitFor({ timeout: 30_000 });
+    await page.getByRole("textbox", { name: "Assunto" }).fill("e2e formatado");
+    const barra = page.getByRole("toolbar", { name: "Formatação da mensagem" });
+    await mensagem.click();
+    await barra.getByRole("button", { name: /^Negrito/ }).click();
+    await page.keyboard.type("Prezados");
+    await barra.getByRole("button", { name: /^Negrito/ }).click();
+    await page.keyboard.press("Enter");
+    await barra.getByRole("button", { name: "Tamanho da fonte" }).click();
+    await barra.getByRole("button", { name: "18", exact: true }).click();
+    await page.keyboard.type("Segue a tabela");
+    await page.keyboard.press("Enter");
+    await barra.getByRole("button", { name: "Inserir tabela" }).click();
+    await barra.getByRole("button", { name: "3 colunas por 2 linhas" }).click();
+    await page.keyboard.type("Item");
+    expect(await mensagem.locator("th").count()).toBe(3);
+    expect(await mensagem.locator("strong").innerText()).toBe("Prezados");
+
+    // Anexo de imagem: miniatura que abre grande; "Pôr na mensagem" leva para o texto.
+    const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKCAIAAAACUFjqAAAAEklEQVR4nGMwCLDCgxhGpbEhAP2LSKkOxaeiAAAAAElFTkSuQmCC", "base64");
+    await page.getByLabel("Anexar arquivo", { exact: true }).setInputFiles([
+      { name: "foto.png", mimeType: "image/png", buffer: png },
+      { name: "outra.png", mimeType: "image/png", buffer: png },
+    ]);
+    await page.getByRole("button", { name: "Ver a imagem foto.png" }).click();
+    await page.getByRole("dialog", { name: "foto.png" }).waitFor();
+    await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: "Pôr outra.png na mensagem" }).click();
+    await mensagem.getByRole("img", { name: "outra" }).waitFor();
+    await page.getByText(/Rascunho salvo às/).waitFor();
+
+    // Trocar de aba logo depois de digitar: nada se perde.
+    await mensagem.locator("th").first().click();
+    await page.keyboard.type(" novo");
+    await page.getByRole("tab", { name: "Tarefas", exact: true }).click();
+    await page.getByRole("tab", { name: "Tudo", exact: true }).click();
+    await page.getByRole("region", { name: "Rascunhos de e-mail" }).getByRole("button", { name: /e2e formatado/ }).first().click();
+    await page.getByText("Rascunho recuperado").waitFor();
+    await mensagem.waitFor();
+    expect(await mensagem.innerText()).toContain("novo");
+    expect(await mensagem.getByRole("img", { name: "outra" }).count()).toBeGreaterThan(0);
+    await page.getByRole("button", { name: "Ver a imagem foto.png" }).waitFor();
+    // E também depois de recarregar.
+    await page.reload();
+    await page.getByRole("region", { name: "Rascunhos de e-mail" }).getByRole("button", { name: /e2e formatado/ }).first().click();
+    await mensagem.waitFor();
+
+    // No CI o envio está desligado; em ensaio, o registro sai com o texto e as imagens.
+    const enviar = page.getByRole("button", { name: /^Enviar/ });
+    if (await enviar.isEnabled()) {
+      await enviar.click();
+      await page.getByText("Ensaio registrado").waitFor();
+      const { rows } = await owner.query("SELECT body, attachments FROM mail_outbox WHERE person_id = $1", [eu]);
+      expect(rows[0].body).toContain("Prezados\nSegue a tabela");
+      expect(rows[0].attachments.map((a: { nome: string }) => a.nome)).toEqual(["foto.png", "imagem-1.png"]);
+    } else {
+      await page.getByRole("button", { name: "Descartar", exact: true }).click();
+      await page.getByRole("dialog").getByRole("button", { name: "Descartar" }).click();
+    }
+    await expect.poll(() => page.getByRole("region", { name: "Rascunhos de e-mail" }).count()).toBe(0);
+    expect(erros).toEqual([]);
+    await owner.query("UPDATE people SET active = false WHERE email = $1", [email]);
+  });
+
   it("grupo do WhatsApp: o topo abre os dados do grupo; o nome e a foto de quem escreveu, os dados da pessoa", async () => {
     const marca = String(Date.now());
     const email = `e2e.grupo.${marca}@omni.invalid`;

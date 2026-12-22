@@ -7,7 +7,7 @@ import type { Me } from "../../lib/session-fns.ts";
 import { VERSAO_ATUAL } from "../../lib/versoes.ts";
 import { DialogoDeNovidades, useNovidades } from "../comum/AvisoDeNovidade.tsx";
 import { DialogoSobre } from "../comum/SobreOmni.tsx";
-import { apagarHistoricoDoAparelho } from "../../lib/whatsapp-aparelho.ts";
+import { apagarTudoDoAparelho } from "../../lib/whatsapp-aparelho.ts";
 import { useChamadasPerdidas } from "../chamadas/Chamadas.tsx";
 import { useCamadaChamadas } from "../chamadas/CamadaChamadas.tsx";
 import { useStatusDoWhatsApp } from "../conversas/Status.tsx";
@@ -337,7 +337,7 @@ export function Trilho({
                 // e apaga o histórico do WhatsApp baixado nele.
                 e.preventDefault();
                 const form = e.currentTarget;
-                void Promise.allSettled([desinscreverEsteAparelho(), apagarHistoricoDoAparelho()]).finally(() => form.submit());
+                void Promise.allSettled([desinscreverEsteAparelho(), apagarTudoDoAparelho()]).finally(() => form.submit());
               }}
             >
               <button

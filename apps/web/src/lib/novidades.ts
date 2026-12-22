@@ -24,12 +24,53 @@ export type Novidade = {
   soComputador?: boolean;
 };
 
+// As da versão 2026.12.22: de 22/12 a 28/12/2026, até a meia-noite de 29/12 em Brasília.
+const ATE_29_12 = "2026-12-29T00:00:00-03:00";
 // As da versão 2026.12.18: de 18/12 a 24/12/2026, até a meia-noite de 25/12 em Brasília.
 const ATE_25_12 = "2026-12-25T00:00:00-03:00";
 // As da versão 2026.12.09: de 09/12 a 15/12/2026, até a meia-noite de 16/12 em Brasília.
 const ATE_16_12 = "2026-12-16T00:00:00-03:00";
 
 export const NOVIDADES: Novidade[] = [
+  {
+    id: "email-com-formatacao",
+    titulo: "E-mails com formatação completa",
+    texto: "Ao escrever um e-mail, use a barra em cima da mensagem: fonte, tamanho, cores, alinhamento, listas, espaçamento, links e tabelas. O e-mail chega para a pessoa como você o vê na tela.",
+    imagem: {
+      src: "/novidades/email-com-formatacao.gif",
+      largura: 720,
+      altura: 476,
+      alt: "Na caixa da mensagem, a barra de formatação cria um título, põe uma palavra em negrito e outra com realce amarelo, insere uma tabela de três colunas e pinta uma célula de verde.",
+    },
+    ate: ATE_29_12,
+    modulo: "emails",
+  },
+  {
+    id: "miniatura-das-imagens",
+    titulo: "Imagens em miniatura no e-mail",
+    texto: "As imagens anexadas aparecem em miniatura: toque numa para ver grande antes de enviar. O botão ao lado do X leva a imagem para o meio do texto; copiar e colar uma imagem na mensagem também funciona.",
+    imagem: {
+      src: "/novidades/miniatura-das-imagens.gif",
+      largura: 720,
+      altura: 476,
+      alt: "Duas fotos anexadas aparecem em miniatura; um toque abre a primeira em tela cheia e o botão Pôr na mensagem leva a segunda para o meio do texto.",
+    },
+    ate: ATE_29_12,
+    modulo: "emails",
+  },
+  {
+    id: "rascunho-automatico",
+    titulo: "O rascunho do e-mail se salva sozinho",
+    texto: "Pode trocar de aba, recarregar ou fechar o Omni no meio de um e-mail: o texto, as imagens e os anexos ficam guardados neste aparelho. Os rascunhos aparecem no alto da lista, em Tudo e em E-mail; toque para continuar.",
+    imagem: {
+      src: "/novidades/rascunho-automatico.gif",
+      largura: 720,
+      altura: 476,
+      alt: "Um e-mail começado mostra Rascunho salvo; ao ir para Tarefas e voltar, o rascunho está no alto da lista e um toque o abre de onde parou.",
+    },
+    ate: ATE_29_12,
+    modulo: "emails",
+  },
   {
     id: "figurinhas-com-som",
     titulo: "Figurinhas com som",
