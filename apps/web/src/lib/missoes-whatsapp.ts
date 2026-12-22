@@ -27,8 +27,15 @@ export function grupoDeCadaMissao(conversas: ConversaResumo[]): Map<string, Conv
   return r;
 }
 
-/** Conversa com pessoa ou grupo sem missão (na caixa "Tudo", o grupo da missão aparece como a missão). */
-export const eConversaPrivada = (c: ConversaResumo) => c.missoes.length === 0;
+/**
+ * Conversa com pessoa ou grupo sem missão na lista (na caixa "Tudo", o grupo da missão aparece como a
+ * missão). `listadas`: as missões que a lista mostra (as ativas); `null` enquanto ainda carregam, e aí
+ * todo grupo de missão espera por ela, para não aparecer como conversa e pular para a missão em seguida.
+ * O grupo de uma missão que saiu da lista (encerrada no filtroAPP) fica como conversa: antes sumia de
+ * "Tudo" — não era conversa nem missão (22/12/2026).
+ */
+export const eConversaPrivada = (c: ConversaResumo, listadas: ReadonlySet<string> | null) =>
+  listadas ? !c.missoes.some((m) => listadas.has(m.id)) : c.missoes.length === 0;
 
 /**
  * Missões pela última mensagem do grupo (a mais recente em cima); sem grupo, depois, na ordem de antes.
