@@ -25,7 +25,7 @@ const erroDe = (e: unknown) => (e instanceof Error && e.message ? e.message : "N
 const CHAVES = [["emails", "contexto-envio"], ["emails", "assinatura-previa"]] as const;
 
 /** A assinatura como vai no e-mail, num quadro isolado (sem script; só imagens data:). */
-export function QuadroDaAssinatura({ html, titulo }: { html: string; titulo: string }) {
+export function QuadroDaAssinatura({ html, titulo, semBorda = false }: { html: string; titulo: string; semBorda?: boolean }) {
   const quadro = useRef<HTMLIFrameElement>(null);
   const [altura, setAltura] = useState(80);
   const medir = () => {
@@ -48,16 +48,23 @@ export function QuadroDaAssinatura({ html, titulo }: { html: string; titulo: str
       referrerPolicy="no-referrer"
       onLoad={medir}
       style={{ height: altura }}
-      className="w-full rounded-md border border-linha bg-white"
+      className={`block w-full bg-white ${semBorda ? "" : "rounded-md border border-linha"}`}
     />
   );
+}
+
+/** A assinatura no fim da folha da mensagem, como ela vai sair (22/12/2026). Só para ver: quem a junta ao e-mail é o servidor. */
+export function AssinaturaNaMensagem({ ctx }: { ctx: ContextoEnvio }) {
+  const previa = useQuery({ queryKey: CHAVES[1], queryFn: () => previaDaAssinatura(), enabled: ctx.assinaturaHtml, staleTime: Infinity });
+  if (!ctx.assinaturaHtml) return <p title="Sua assinatura" className="whitespace-pre-wrap px-3.5 pb-3 text-[11pt] leading-snug text-black">{`-- \n${ctx.assinatura}`}</p>;
+  if (previa.data?.html) return <QuadroDaAssinatura html={previa.data.html} titulo="Sua assinatura" semBorda />;
+  return previa.isError ? <p className="px-3.5 pb-3 text-xs text-vermelho">Não foi possível mostrar a assinatura. Ela vai no e-mail mesmo assim.</p> : <Carregando fundoBranco className="pb-3" />;
 }
 
 export function AssinaturaDoEmail({ ctx, incluir, onIncluir }: { ctx: ContextoEnvio; incluir: boolean; onIncluir: (incluir: boolean) => void }) {
   const queryClient = useQueryClient();
   const [editando, setEditando] = useState<string | null>(null);
   const [importando, setImportando] = useState(false);
-  const previa = useQuery({ queryKey: CHAVES[1], queryFn: () => previaDaAssinatura(), enabled: ctx.assinaturaHtml, staleTime: Infinity });
   const atualizar = () => CHAVES.forEach((queryKey) => void queryClient.invalidateQueries({ queryKey }));
   const salvar = useMutation({
     mutationFn: (texto: string) => salvarAssinatura({ data: { assinatura: texto } }),
@@ -103,7 +110,7 @@ export function AssinaturaDoEmail({ ctx, incluir, onIncluir }: { ctx: ContextoEn
           </button>
         )}
       </div>
-      {editando !== null ? (
+      {editando !== null && (
         <div className="space-y-1">
           <textarea
             value={editando}
@@ -123,20 +130,6 @@ export function AssinaturaDoEmail({ ctx, incluir, onIncluir }: { ctx: ContextoEn
             </button>
           </div>
         </div>
-      ) : (
-        incluir &&
-        tem &&
-        (ctx.assinaturaHtml ? (
-          previa.data?.html ? (
-            <QuadroDaAssinatura html={previa.data.html} titulo="Sua assinatura" />
-          ) : previa.isError ? (
-            <p className="text-vermelho">Não foi possível mostrar a assinatura.</p>
-          ) : (
-            <Carregando />
-          )
-        ) : (
-          <p className="whitespace-pre-wrap">{`-- \n${ctx.assinatura}`}</p>
-        ))
       )}
       {remover.isError && <p className="text-vermelho">{erroDe(remover.error)}</p>}
       {importando && (

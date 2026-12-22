@@ -11,7 +11,9 @@ import { abrirConversaNova } from "../../lib/whatsapp-aparelho-fns.ts";
 import { Carregando } from "../comum/Carregando.tsx";
 import { avisar } from "../comum/Confirmacao.tsx";
 import { Avatar } from "../conversas/Avatar.tsx";
-import { Escrever } from "./EmailsMissao.tsx";
+import type { Rascunho } from "../../lib/rascunhos-email.ts";
+import { Escrever } from "../emails/Escrever.tsx";
+import { RascunhosDeEmail } from "../emails/RascunhosDeEmail.tsx";
 
 /**
  * Aba Contatos da missão (11/12/2026): cada contato do cliente — as pessoas que o Prisma liga à
@@ -39,7 +41,13 @@ export function ContatosDaMissao({ missionId, missionCode }: { missionId: string
   // Sob a chave dos participantes: completar um participante atualiza esta lista também.
   const q = useQuery({ queryKey: ["participantes", missionId, "contatos"], queryFn: () => contatosDoCliente({ data: { missionId } }), staleTime: 60_000 });
   const [marcados, setMarcados] = useState<string[]>([]);
-  const [email, setEmail] = useState<string[] | null>(null);
+  const [email, setEmailEscolhido] = useState<string[] | null>(null);
+  /** Rascunho desta missão que a pessoa voltou a escrever. */
+  const [rascunho, setRascunho] = useState<Rascunho | null>(null);
+  const setEmail = (e: string[] | null) => {
+    setRascunho(null);
+    setEmailEscolhido(e);
+  };
   const [lote, setLote] = useState<ContatoNaMissao[] | null>(null);
   if (q.isPending) return <Carregando className="p-5" />;
   if (q.isError) return <p className="p-5 text-sm text-vermelho">Não foi possível carregar os contatos.</p>;
@@ -75,7 +83,22 @@ export function ContatosDaMissao({ missionId, missionCode }: { missionId: string
           </span>
         </p>
 
-        {email && (
+        {d.email && (
+          <div className="overflow-hidden rounded-lg border border-linha empty:hidden">
+            <RascunhosDeEmail
+              missionId={missionId}
+              aberto={rascunho?.id ?? null}
+              onAbrir={(r) => {
+                setEmail(null);
+                setRascunho(r);
+              }}
+            />
+          </div>
+        )}
+        {rascunho && (
+          <Escrever key={rascunho.id} missionId={missionId} inicial={rascunho} sugestoes={[...new Set(contatos.flatMap((c) => c.emails))]} onFechar={() => setRascunho(null)} />
+        )}
+        {email && !rascunho && (
           <Escrever
             key={email.join(",")}
             missionId={missionId}

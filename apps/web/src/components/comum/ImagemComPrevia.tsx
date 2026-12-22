@@ -52,7 +52,7 @@ export function ImagemComPrevia({
   );
 }
 
-function PreviaDaImagem({ src, alt, nome, baixar, fechar, editar }: { src: string; alt: string; nome: string | null; baixar: string; fechar: () => void; editar?: () => void }) {
+export function PreviaDaImagem({ src, alt, nome, baixar, fechar, editar }: { src: string; alt: string; nome: string | null; baixar: string; fechar: () => void; editar?: () => void }) {
   const [zoom, setZoom] = useState(false);
   useEffect(() => {
     const tecla = (e: KeyboardEvent) => e.key === "Escape" && fechar();

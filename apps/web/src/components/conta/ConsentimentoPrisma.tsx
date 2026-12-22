@@ -4,7 +4,7 @@ import { ShieldCheck } from "lucide-react";
 
 import { autorizarPrisma, listarChaves, revogarChave } from "../../lib/api-fns.ts";
 import type { Me } from "../../lib/session-fns.ts";
-import { apagarHistoricoDoAparelho } from "../../lib/whatsapp-aparelho.ts";
+import { apagarTudoDoAparelho } from "../../lib/whatsapp-aparelho.ts";
 
 /**
  * Consentimento do Prisma, no mesmo endereço do Foco (`/?integracao=prisma…`),
@@ -88,7 +88,7 @@ export function ConsentimentoPrisma({ me, busca }: { me: Me; busca: string }) {
                   // O histórico do WhatsApp baixado neste aparelho sai junto.
                   e.preventDefault();
                   const form = e.currentTarget;
-                  void apagarHistoricoDoAparelho().finally(() => form.submit());
+                  void apagarTudoDoAparelho().finally(() => form.submit());
                 }}
               >
                 <button type="submit" className="text-floresta-texto underline">

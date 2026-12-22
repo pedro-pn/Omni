@@ -19,9 +19,15 @@ export const VERSOES: Versao[] = [
     numero: "2026.12.22",
     novidades: [
       "A formatação aparece na própria caixa enquanto você escreve: *negrito*, _itálico_, ~riscado~, `código`, citações e títulos já ficam como vão sair, antes de enviar. As marcas continuam lá, em cinza claro, para você apagar ou ajustar.",
+      "E-mail: barra de formatação ao escrever, com fonte, tamanho, cores, realce, alinhamento, listas, recuo, espaçamento, títulos, links, emojis e tabelas (mesclar células, cor, bordas, largura das colunas).",
+      "E-mail: as imagens anexadas aparecem em miniatura; toque para ver grande. Dá para pôr a imagem no meio do texto pelo botão da barra ou colando, e mudar o tamanho dela.",
+      "E-mail: o rascunho se salva sozinho neste aparelho, com a formatação, as imagens e os anexos. Ele aparece no alto da lista, em Tudo e em E-mail, até você enviar ou descartar.",
     ],
     correcoes: [
       "Tudo: o grupo do WhatsApp de uma missão já encerrada não aparecia em lugar nenhum da lista. Agora ele aparece como conversa, com as mensagens novas; tocar na notificação dele também abre a conversa.",
+      "E-mail: trocar de aba, recarregar ou voltar para a lista enquanto escrevia perdia o e-mail. Agora ele fica nos rascunhos.",
+      "E-mail: a sua assinatura aparece dentro da mensagem, logo abaixo do texto, enquanto você escreve.",
+      "E-mail: o símbolo que gira enquanto a assinatura carrega ficava torto e, no tema escuro, com o F invisível na folha branca.",
     ],
   },
   {

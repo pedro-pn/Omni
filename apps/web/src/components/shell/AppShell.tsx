@@ -13,8 +13,10 @@ import { RevisaoNav, RevisaoPainel, type FiltroRevisao } from "../revisao/Revisa
 import type { VistaTarefas } from "../../lib/tarefas-fns.ts";
 import { AvisoConversas, ListaConversas, PainelConversa, useConversas, useSincronizarHistoricoDoWhatsApp } from "../conversas/Conversas.tsx";
 import { NoPrismaInfo } from "../prisma/NoPrisma.tsx";
+import { novoId } from "../../lib/rascunhos-email.ts";
 import { definirPessoaDoAparelho } from "../../lib/whatsapp-aparelho.ts";
 import { FalhaAoCarregar } from "../comum/TentarDeNovo.tsx";
+import { RascunhosDeEmail } from "../emails/RascunhosDeEmail.tsx";
 import { EmailsCentro, EmailsLista, useAvisosDaCaixa, type CentroEmail } from "../emails/CaixaDeEmail.tsx";
 import { iniciarAppInstalavel, inscreverEsteAparelho, NotificacoesApp } from "./NotificacoesApp.tsx";
 import { configPush } from "../../lib/push-fns.ts";
@@ -351,7 +353,7 @@ export function AppShell({ me }: { me: Me }) {
     ((view === "emails" || view === "tudo") && centroEmail !== null) ||
     Boolean(unico);
   useEffect(() => setPainelLado(null), [view, conversaId, missaoId, contatoUnico, missaoNaCaixa?.missao.id]);
-  const escreverEmail = (para: string) => setCentroEmail({ tipo: "escrever", rascunho: { para, cc: "", cco: "", assunto: "", texto: "" } });
+  const escreverEmail = (para: string) => setCentroEmail({ tipo: "escrever", rascunho: { id: novoId(), para, cc: "", cco: "", assunto: "", texto: "" } });
   const trocarView = (v: View) => {
     setView(v);
     setMissaoId(null);
@@ -441,6 +443,12 @@ export function AppShell({ me }: { me: Me }) {
           </label>
           )}
         </header>
+        {(naTudo || view === "emails") && !semAcesso && liberado("emails") && (
+          <RascunhosDeEmail
+            aberto={centroEmail?.tipo === "escrever" ? (centroEmail.rascunho.id ?? null) : null}
+            onAbrir={(rascunho) => setCentroEmail({ tipo: "escrever", rascunho })}
+          />
+        )}
         {view === "status" && !semAcesso ? (
           <ListaDeStatus />
         ) : naTudo ? (
@@ -465,7 +473,7 @@ export function AppShell({ me }: { me: Me }) {
             busca={busca}
             selecionado={centroEmail?.tipo === "ler" ? centroEmail.id : null}
             onSelecionar={(id, o) => setCentroEmail({ tipo: "ler", id, lixeira: o?.lixeira })}
-            onEscrever={() => setCentroEmail({ tipo: "escrever", rascunho: { para: "", cc: "", cco: "", assunto: "", texto: "" } })}
+            onEscrever={() => setCentroEmail({ tipo: "escrever", rascunho: { id: novoId(), para: "", cc: "", cco: "", assunto: "", texto: "" } })}
           />
         ) : revisaoDados ? (
           <RevisaoNav dados={revisaoDados} filtro={filtroRevisao} onFiltro={setFiltroRevisao} />

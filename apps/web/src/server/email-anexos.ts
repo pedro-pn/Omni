@@ -25,7 +25,7 @@ export const anexosSchema = z
   .default([]);
 
 /**
- * `reservado`: bytes que já vão no pedido além dos anexos (as imagens da assinatura, 0117). O
+ * `reservado`: bytes que já vão no pedido além dos anexos (as imagens da assinatura, 0117, e as da mensagem). O
  * limite de 3 MB vale para tudo junto.
  */
 export function lerAnexos(lista: z.infer<typeof anexosSchema>, reservado = 0): { anexos: AnexoParaEnviar[]; registro: { nome: string; tipo: string; tamanho: number }[] } {
@@ -42,7 +42,7 @@ export function lerAnexos(lista: z.infer<typeof anexosSchema>, reservado = 0): {
   if (total + reservado > MAX_ANEXOS_BYTES)
     throw new ErroParaTela(
       reservado
-        ? "Anexos grandes demais: até 3 MB no total por e-mail, contando as imagens da assinatura. Para arquivos maiores, use um link do SharePoint."
+        ? "Anexos grandes demais: até 3 MB no total por e-mail, contando as imagens da mensagem e da assinatura. Para arquivos maiores, use um link do SharePoint."
         : "Anexos grandes demais: até 3 MB no total por e-mail. Para arquivos maiores, use um link do SharePoint.",
     );
   return { anexos, registro: anexos.map((a) => ({ nome: a.nome, tipo: a.tipo, tamanho: a.conteudo.length })) };

@@ -8,7 +8,7 @@ import { z } from "zod";
 import { PaginaComTrilho } from "../components/shell/PaginaComTrilho.tsx";
 import { getMe } from "../lib/session-fns.ts";
 import { aceitarTermos, termoAtual } from "../lib/termos-fns.ts";
-import { apagarHistoricoDoAparelho } from "../lib/whatsapp-aparelho.ts";
+import { apagarTudoDoAparelho } from "../lib/whatsapp-aparelho.ts";
 
 export const Route = createFileRoute("/termos")({
   validateSearch: z.object({ volta: z.string().max(2000).optional() }),
@@ -120,7 +120,7 @@ function Termos() {
                 // O histórico do WhatsApp baixado neste aparelho sai junto.
                 e.preventDefault();
                 const form = e.currentTarget;
-                void apagarHistoricoDoAparelho().finally(() => form.submit());
+                void apagarTudoDoAparelho().finally(() => form.submit());
               }}
             />
           </div>

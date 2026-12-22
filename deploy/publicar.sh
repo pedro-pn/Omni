@@ -13,7 +13,7 @@
 #   deploy/publicar.sh producao --sem-esperar-ligacoes  # troca os serviços mesmo com ligação em andamento (emergência)
 #   OMNI_DIR=~/apps/Omni sh /tmp/publicar.sh producao   # rodando de uma cópia do script
 #
-# Passos: confere a árvore limpa → backup do banco → guarda as imagens atuais → leva o código ao
+# Passos: confere a árvore limpa → liga o banco se o staging estiver parado → backup do banco → guarda as imagens atuais → leva o código ao
 # commit pedido → build com a versão → espera as ligações em andamento → migrations → web e worker →
 # confere /api/saude (status ok e
 # versão nova) → WhatsApp: Evolution (perfil whatsapp) e serviço de voz (perfil chamadas), só se já
@@ -116,6 +116,14 @@ if [ "$NOVO" = "$ANTERIOR" ] && [ "$FORCAR" = nao ] && [ "$RECRIAR_WHATSAPP" = n
 fi
 
 registrar "início ${CURTO_ANT} → ${CURTO_NOVO}"
+
+# O staging costuma ficar parado: liga o banco antes do backup (o resto sobe no fim, com a versão
+# nova). Só o que está parado, para não recriar o que já roda. Na produção, banco parado é problema:
+# a publicação para no backup.
+if [ "$AMBIENTE" = staging ] && [ -z "$($COMPOSE ps --status running -q postgres 2>/dev/null || true)" ]; then
+  registrar "banco parado: ligando"
+  $COMPOSE up -d --wait postgres || { registrar "falhou: ligar o banco"; exit 1; }
+fi
 
 # 2. Backup antes de qualquer migration.
 if [ "$BACKUP" = sim ]; then

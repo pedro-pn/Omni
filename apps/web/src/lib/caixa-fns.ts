@@ -17,8 +17,9 @@ import { caixasDeEnvio, type CaixaDeEnvio } from "./caixas-de-envio.ts";
 import type { EmailAberto } from "./emails-fns.ts";
 import { ErroParaTela } from "./erros.ts";
 import { enderecoDoProxy } from "../server/email-imagem.ts";
-import { anexosSchema, lerAnexos } from "../server/email-anexos.ts";
-import { bytesDasImagens, lerAssinatura, montarCorpo } from "../server/assinatura-email.ts";
+import { anexosSchema } from "../server/email-anexos.ts";
+import { lerAssinatura } from "../server/assinatura-email.ts";
+import { mensagemSchema, prepararEmail } from "../server/corpo-email.ts";
 import { exigirModulo } from "../server/modulos.ts";
 
 /**
@@ -314,14 +315,14 @@ export const enviarDaMinhaCaixa = createServerFn({ method: "POST" })
         cc: enderecos.default([]),
         cco: enderecos.default([]),
         assunto: z.string().trim().min(1, "Informe o assunto.").max(300),
-        texto: z.string().trim().max(20000),
+        ...mensagemSchema,
         responderA: ID_GRAPH.optional(),
         encaminhar: ID_GRAPH.optional(),
         anexos: anexosSchema,
         /** Sem a assinatura só neste e-mail. */
         semAssinatura: z.boolean().default(false),
       })
-      .refine((d) => d.texto || d.encaminhar, { message: "Escreva a mensagem.", path: ["texto"] })
+      .refine((d) => d.texto || d.html || d.encaminhar, { message: "Escreva a mensagem.", path: ["texto"] })
       .refine((d) => !(d.responderA && d.encaminhar), { message: "Responda ou encaminhe, não os dois.", path: ["encaminhar"] }),
   )
   .handler(async ({ data }): Promise<{ modo: "ensaio" | "real" }> => {
@@ -334,15 +335,14 @@ export const enviarDaMinhaCaixa = createServerFn({ method: "POST" })
     const preparo = await withPerson(getPool(), personId, async (db) => {
       const [c] = (await db.execute<{ caixa: string | null }>(sql`SELECT app.minha_caixa_email() AS caixa`)).rows;
       if (!c?.caixa) return null;
-      // O texto e a assinatura (HTML com as imagens embutidas, como o Outlook), 0117.
+      // A mensagem formatada e a assinatura (HTML com as imagens embutidas, como o Outlook), 0117.
       const assinatura = data.semAssinatura ? null : await lerAssinatura(db, personId);
-      const { anexos, registro } = lerAnexos(data.anexos, bytesDasImagens(assinatura));
-      const corpo = montarCorpo(data.texto, assinatura);
+      const { corpo, anexos, registro } = prepararEmail(data, assinatura, Boolean(data.encaminhar));
       const [linha] = await db
         .insert(schema.mailOutbox)
         .values({ personId, missionId: null, fromAddress: c.caixa, toRecipients: data.para, ccRecipients: data.cc, bccRecipients: data.cco, subject: data.assunto, body: corpo.texto, attachments: registro, mode: modo })
         .returning({ id: schema.mailOutbox.id });
-      return { id: linha!.id, de: c.caixa, corpo, anexos: [...anexos, ...corpo.embutidas] };
+      return { id: linha!.id, de: c.caixa, corpo, anexos };
     });
     if (!preparo) throw new ErroParaTela("Sua caixa de e-mail ainda não está conectada ao Omni.");
     const concluir = (status: "ensaio" | "enviado" | "falhou", erro: string | null = null) =>

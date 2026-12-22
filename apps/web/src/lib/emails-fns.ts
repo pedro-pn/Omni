@@ -15,10 +15,9 @@ import { getGraph } from "../server/graph.ts";
 import { personIdFromRequest } from "../server/session.ts";
 import { ErroParaTela } from "./erros.ts";
 import { enderecoDoProxy } from "../server/email-imagem.ts";
-import { anexosSchema, lerAnexos } from "../server/email-anexos.ts";
+import { anexosSchema } from "../server/email-anexos.ts";
 import {
   assinaturaParaPrevia,
-  bytesDasImagens,
   CID_ASSINATURA,
   extensaoDoTipo,
   lerAssinatura,
@@ -27,10 +26,10 @@ import {
   MAX_IMAGEM_ASSINATURA,
   MAX_IMAGENS_ASSINATURA,
   MAX_IMAGENS_ASSINATURA_BYTES,
-  montarCorpo,
   textoDaAssinatura,
   tipoDaImagem,
 } from "../server/assinatura-email.ts";
+import { mensagemSchema, prepararEmail } from "../server/corpo-email.ts";
 
 /**
  * Aba E-mails da missão (Fase 4): e-mails das caixas autorizadas que se ligam
@@ -355,7 +354,7 @@ export const enviarEmailDaMissao = createServerFn({ method: "POST" })
       cc: enderecos.default([]),
       cco: enderecos.default([]),
       assunto: z.string().trim().min(1, "Informe o assunto.").max(300),
-      texto: z.string().trim().min(1, "Escreva a mensagem.").max(20000),
+      ...mensagemSchema,
       responderA: z.uuid().optional(),
       anexos: anexosSchema,
       /** Sem a assinatura só neste e-mail. */
@@ -373,10 +372,9 @@ export const enviarEmailDaMissao = createServerFn({ method: "POST" })
     const preparo = await withPerson(getPool(), personId, async (db) => {
       const [c] = (await db.execute<{ caixa: string | null }>(sql`SELECT app.minha_caixa_email() AS caixa`)).rows;
       if (!c?.caixa) return null;
-      // O texto e a assinatura (HTML com as imagens embutidas, como o Outlook), 0117.
+      // A mensagem formatada e a assinatura (HTML com as imagens embutidas, como o Outlook), 0117.
       const assinatura = data.semAssinatura ? null : await lerAssinatura(db, personId);
-      const { anexos, registro } = lerAnexos(data.anexos, bytesDasImagens(assinatura));
-      const corpo = montarCorpo(data.texto, assinatura);
+      const { corpo, anexos, registro } = prepararEmail(data, assinatura);
       const [copia] = data.responderA
         ? (await db.execute<{ graph_id: string | null }>(sql`SELECT app.copia_na_minha_caixa(${data.responderA}::uuid) AS graph_id`)).rows
         : [];
@@ -396,7 +394,7 @@ export const enviarEmailDaMissao = createServerFn({ method: "POST" })
           mode: modo,
         })
         .returning({ id: schema.mailOutbox.id });
-      return { id: linha!.id, de: c.caixa, corpo, anexos: [...anexos, ...corpo.embutidas], copia: copia?.graph_id ?? null };
+      return { id: linha!.id, de: c.caixa, corpo, anexos, copia: copia?.graph_id ?? null };
     });
     if (!preparo) throw new ErroParaTela("Sua caixa de e-mail ainda não está liberada no Omni. Peça à administração para cadastrá-la.");
 

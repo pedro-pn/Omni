@@ -1,4 +1,4 @@
-import { useId } from "react";
+import { useId, type CSSProperties } from "react";
 
 /**
  * Carregando com o símbolo da Filtrovali (porta do BrandLoading do filtroAPP): as três setas
@@ -13,11 +13,22 @@ const SETAS = [
   { nome: "roxa", matriz: "8 8 0 0 -8", x: "0.17%", y: "1.25%" },
 ];
 
-export function Carregando({ rotulo = "Carregando", tamanho = "md", className = "" }: { rotulo?: string; tamanho?: "sm" | "md" | "lg"; className?: string }) {
+/** `fundoBranco`: em cima de uma folha branca nos dois temas (e-mail), o "F" fica verde também no tema escuro. */
+export function Carregando({
+  rotulo = "Carregando",
+  tamanho = "md",
+  className = "",
+  fundoBranco = false,
+}: {
+  rotulo?: string;
+  tamanho?: "sm" | "md" | "lg";
+  className?: string;
+  fundoBranco?: boolean;
+}) {
   const id = useId().replace(/:/g, "");
   return (
     <div role="status" aria-label={rotulo} aria-live="polite" className={`flex justify-center ${className}`}>
-      <span className={`omni-carregando omni-carregando--${tamanho}`} aria-hidden="true">
+      <span className={`omni-carregando omni-carregando--${tamanho}`} style={fundoBranco ? ({ "--omni-carregando-centro": "opacity(1)" } as CSSProperties) : undefined} aria-hidden="true">
         <svg className="omni-carregando__filtros" focusable="false">
           <defs>
             <filter id={`${id}-centro`} colorInterpolationFilters="sRGB">
