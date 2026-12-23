@@ -31,6 +31,7 @@ import { atualizarPerfis } from "./whatsapp/perfis.ts";
 import { lerAgendas } from "./whatsapp/agenda.ts";
 import { lerLigacoesDoCelular } from "./whatsapp/ligacoes-do-celular.ts";
 import { agendarAoConectar, FILA_AO_CONECTAR, ouvirConexoesDoWhatsApp } from "./whatsapp/ao-conectar.ts";
+import { avisarGatilhos } from "./whatsapp/gatilhos.ts";
 import { apagarTemporariasVencidas, lerContas } from "./whatsapp/conta.ts";
 import { syncPrismaComercial } from "./sync/prisma-comercial.ts";
 import { syncRelatorios } from "./sync/filtroapp-relatorios.ts";
@@ -298,6 +299,13 @@ if (env.GRAPH_TENANT_ID && env.GRAPH_CLIENT_ID && env.GRAPH_PRIVATE_KEY_PATH && 
 const modoRetencao = env.RETENCAO;
 if (modoRetencao !== "desligada") {
   await tarefa("retencao", "40 3 * * *", () => aplicarRetencao(db, modoRetencao, graphGeral), false);
+}
+
+// Gatilhos de automação (0128): mensagem nova numa conversa escolhida chama o robô da pessoa (Grok Bot).
+const mestraGatilhos = env.GRAVACOES_CHAVE_MESTRA;
+const modoGatilhos = env.GATILHOS_ENVIO;
+if (modoGatilhos !== "desligado" && mestraGatilhos) {
+  await tarefa("whatsapp-gatilhos", "* * * * *", () => avisarGatilhos(db, { modo: modoGatilhos, mestra: mestraGatilhos, app: env.APP_ORIGIN }));
 }
 
 if (env.WHATSAPP_EVOLUTION_URL && env.WHATSAPP_EVOLUTION_KEY) {

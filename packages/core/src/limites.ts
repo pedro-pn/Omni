@@ -72,6 +72,9 @@ export const LIMITES_FUNCOES: Record<string, RegraDeLimite[]> = {
   criarAlertaPorComando: [{ nome: "ia-alerta", max: 10, janelaMs: MIN }, { nome: "ia-alerta-hora", max: 60, janelaMs: HORA }],
   pedirResumoChamada: [{ nome: "ia-resumo-chamada", max: 10, janelaMs: HORA }],
   // Mensagens que saem para fora
+  // Gatilhos de automação: o teste chama o robô de verdade (gasta execução do Grok).
+  testarGatilho: [{ nome: "gatilho-teste", max: 5, janelaMs: MIN }],
+  salvarGatilho: [{ nome: "gatilho-salvar", max: 20, janelaMs: MIN }],
   enviarMensagemWhatsApp: [{ nome: "whatsapp-envio", max: 30, janelaMs: MIN }],
   enviarEmailDaMissao: [{ nome: "email-envio", max: 10, janelaMs: MIN }],
   enviarDaMinhaCaixa: [{ nome: "email-envio", max: 10, janelaMs: MIN }],

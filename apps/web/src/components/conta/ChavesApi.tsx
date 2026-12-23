@@ -5,6 +5,7 @@ import { useState } from "react";
 
 import { criarChave, listarChaves, revogarChave } from "../../lib/api-fns.ts";
 import { Carregando } from "../comum/Carregando.tsx";
+import { Gatilhos } from "./Gatilhos.tsx";
 
 /** Meu perfil → API e automações: chaves pessoais da API /api/v1 (compatível com o Foco). */
 
@@ -12,7 +13,7 @@ const data = (iso: string | null) =>
   iso ? new Date(iso).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "America/Sao_Paulo" }) : "nunca";
 const erroDe = (e: unknown) => (e instanceof Error && e.message ? e.message : "Não foi possível concluir. Tente de novo.");
 
-export function ChavesApi() {
+export function ChavesApi({ comGatilhos }: { comGatilhos: boolean }) {
   const queryClient = useQueryClient();
   const [nova, setNova] = useState<string | null>(null);
   const [copiada, setCopiada] = useState(false);
@@ -119,6 +120,8 @@ export function ChavesApi() {
             {chaves.data && ativas.length === 0 && <li className="py-2 text-muted">Nenhuma chave ativa.</li>}
           </ul>
         </section>
+
+        {comGatilhos && <Gatilhos />}
       </div>
     </main>
   );

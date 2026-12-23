@@ -127,6 +127,7 @@ As quatro `WHATSAPP_*` de conexão vão juntas, ou nenhuma (`docs/integracoes/wh
 | `WHATSAPP_WEBHOOK_SECRET` 🔒 | W | — | Segredo do webhook, diferente da chave. O web o cadastra em cada número da Evolution. |
 | `WHATSAPP_WEBHOOK_URL` | W | — | Para onde a Evolution manda os eventos (`http://web:3000/api/whatsapp/webhook` no compose). |
 | `WHATSAPP_ENVIO` | W | `ensaio` | `desligado`, `ensaio` ou `real` (só produção). |
+| `GATILHOS_ENVIO` | W K | `ensaio` | Gatilhos de automação (0128): `desligado`, `ensaio` (não chama ninguém) ou `real` (só produção). Precisa da `GRAVACOES_CHAVE_MESTRA`, de onde sai a cifra das chaves. |
 | `WHATSAPP_ACOES_URL` | W K | — | Ponte de ações do Omni dentro da Evolution (`http://evolution:8099` no compose): agenda do celular, adicionar contato, fixar e favoritar no celular. Vazio = desligada. |
 | `WHATSAPP_ACOES_TOKEN` 🔒 | W K C | — | Token da ponte de ações (mín. 32), o mesmo que a Evolution recebe em `OMNI_ACOES_TOKEN`. |
 | `EVOLUTION_POSTGRES_PASSWORD` 🔒 | C | — | Banco próprio da Evolution. |
@@ -140,7 +141,7 @@ As quatro `WHATSAPP_*` de conexão vão juntas, ou nenhuma (`docs/integracoes/wh
 | `CHAMADA_LIMITE_SEGUNDOS` | C | 3600 | Duração máxima de uma ligação (até 14400). |
 | `CHAMADA_RETENCAO_HORAS` | C | 43800 (5 anos) | Retenção das gravações no serviço de voz. |
 | `CHAMADA_DIAGNOSTICO` | C | 0 | 1 registra por onde a chamada passou, sem áudio e com números mascarados. Só para investigar. |
-| `GRAVACOES_CHAVE_MESTRA` 🔒 | W K | — | Chave que embrulha a chave de cada gravação (AES-256-GCM). **Perdê-la = perder as gravações**; cópia no cofre, nunca trocar sem migrar. |
+| `GRAVACOES_CHAVE_MESTRA` 🔒 | W K | — | Chave que embrulha a chave de cada gravação (AES-256-GCM). **Perdê-la = perder as gravações**; cópia no cofre, nunca trocar sem migrar. Também cifra as chaves dos gatilhos de automação (0128): trocada, cada pessoa cadastra a chave de novo. |
 
 ## Notificações, agenda e operação
 

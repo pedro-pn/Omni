@@ -50,6 +50,8 @@ const schema = z
   CHAMADAS_SERVICO_KEY: z.preprocess((v) => (v === "" ? undefined : v), z.string().min(32).optional()),
   /** Avisos das tarefas por e-mail e resumo semanal: mesmo modo do envio do web ("real" só na produção). */
   EMAIL_ENVIO: z.enum(["desligado", "ensaio", "real"]).default("ensaio"),
+  /** Gatilhos de automação (0128): chamar o webhook do robô de cada pessoa ("real" só na produção). */
+  GATILHOS_ENVIO: z.enum(["desligado", "ensaio", "real"]).default("ensaio"),
   /** Caixa que envia os avisos (precisa estar no grupo "Omni - Caixas" do Exchange). */
   EMAIL_AVISOS_REMETENTE: z.preprocess((v) => (v === "" ? undefined : v), z.email().optional()),
   /** Endereço do Omni nos links dos e-mails. */
@@ -98,6 +100,9 @@ const schema = z
     }
     if (env.EMAIL_ENVIO === "real") {
       ctx.addIssue({ code: "custom", path: ["EMAIL_ENVIO"], message: "fora da produção, e-mail só desligado ou em ensaio" });
+    }
+    if (env.GATILHOS_ENVIO === "real") {
+      ctx.addIssue({ code: "custom", path: ["GATILHOS_ENVIO"], message: "fora da produção, gatilhos de automação só desligados ou em ensaio" });
     }
     if (env.PRISMA_OMNI_ENVIRONMENT !== "sandbox") {
       ctx.addIssue({ code: "custom", path: ["PRISMA_OMNI_ENVIRONMENT"], message: "fora da produção, só o sandbox do Prisma" });

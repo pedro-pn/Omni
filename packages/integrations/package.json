@@ -9,7 +9,8 @@
     "./graph": "./src/graph/index.ts",
     "./openai": "./src/openai/index.ts",
     "./whatsapp": "./src/whatsapp/index.ts",
-    "./gravacoes": "./src/gravacoes/index.ts"
+    "./gravacoes": "./src/gravacoes/index.ts",
+    "./gatilhos": "./src/gatilhos/index.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit -p ."
