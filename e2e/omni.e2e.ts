@@ -270,6 +270,48 @@ describe("Omni de ponta a ponta", () => {
     await owner.query("UPDATE people SET active = false WHERE email = $1", [email]);
   });
 
+  it("WhatsApp: o botão direito bloqueia e apaga a conversa (só com pessoa); a apagada sai da lista", async () => {
+    const email = `e2e.apagar.${Date.now()}@omni.invalid`;
+    const eu = await pessoa(email, ["operacao"]);
+    const numero = (
+      await owner.query("INSERT INTO whatsapp_numbers (instance_name, label, purpose, owner_person_id, phone, status) VALUES ($1, 'Meu número', 'outro', $2, '5547900000001', 'conectado') RETURNING id", [`omni-e2e${Date.now()}`, eu])
+    ).rows[0].id;
+    try {
+      const chat = (
+        await owner.query("INSERT INTO whatsapp_chats (number_id, jid, is_group, phone, name, last_message_at, last_preview) VALUES ($1, '5547900000061@s.whatsapp.net', false, '5547900000061', 'Contato Exemplo', now(), 'Bom dia') RETURNING id", [numero])
+      ).rows[0].id;
+      await owner.query("INSERT INTO whatsapp_messages (chat_id, wa_id, from_me, kind, body, sent_at) SELECT id, 'E2E1', false, 'texto', 'Bom dia', last_message_at FROM whatsapp_chats WHERE id = $1", [chat]);
+      await owner.query("INSERT INTO whatsapp_chats (number_id, jid, is_group, name, last_message_at, last_preview) VALUES ($1, '120363000000000061@g.us', true, 'Grupo Exemplo', now(), 'Oi')", [numero]);
+      const { page, erros } = await entrar(email, "/?ver=conversas");
+      const item = page.getByRole("button", { name: /^(?!.*Mais).*Contato Exemplo/ }).first();
+      await page.getByRole("button", { name: /Grupo Exemplo/ }).first().click({ button: "right" });
+      const menu = page.getByRole("menu");
+      await menu.getByRole("menuitem", { name: "Arquivar" }).waitFor();
+      expect(await menu.getByRole("menuitem", { name: /Apagar conversa|Bloquear/ }).count()).toBe(0);
+      await page.keyboard.press("Escape");
+      // Bloquear pergunta antes; no modo de ensaio não vai ao WhatsApp e a tela diz isso.
+      await item.click({ button: "right" });
+      await menu.getByRole("menuitem", { name: "Bloquear contato" }).click();
+      await page.getByRole("button", { name: "Bloquear", exact: true }).click();
+      await page.getByText(/modo de ensaio/).last().waitFor();
+      await page.getByRole("button", { name: "OK" }).click();
+      // Apagar com a conversa aberta: ela fecha e sai da lista.
+      await item.click();
+      await page.getByRole("main").getByText("Bom dia").first().waitFor();
+      await item.click({ button: "right" });
+      await menu.getByRole("menuitem", { name: "Apagar conversa" }).click();
+      await page.getByRole("button", { name: "Apagar conversa", exact: true }).last().click();
+      await expect.poll(() => page.getByText("Contato Exemplo").count(), { timeout: 15_000 }).toBe(0);
+      expect((await owner.query("SELECT 1 FROM whatsapp_messages WHERE chat_id = $1", [chat])).rowCount).toBe(0);
+      expect(await page.getByText("Grupo Exemplo").count()).toBeGreaterThan(0);
+      expect(erros).toEqual([]);
+    } finally {
+      await owner.query("DELETE FROM whatsapp_chats WHERE number_id = $1", [numero]);
+      await owner.query("DELETE FROM whatsapp_numbers WHERE id = $1", [numero]);
+      await owner.query("UPDATE people SET active = false WHERE email = $1", [email]);
+    }
+  });
+
   it("e-mail: formata, põe tabela e imagem, mostra a miniatura do anexo e guarda o rascunho ao trocar de aba", async () => {
     const email = `e2e.email.${Date.now()}@omni.invalid`;
     const eu = await pessoa(email, ["diretoria"]);

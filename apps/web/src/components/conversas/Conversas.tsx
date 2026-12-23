@@ -18,6 +18,7 @@ import {
   Keyboard,
   Bell,
   BellOff,
+  Trash2,
   Tag,
   UserPlus,
   Download,
@@ -75,7 +76,7 @@ import { LinhaQueRecebeArquivos, soltarSoNasLinhas } from "./SoltarNaLista.tsx";
 import { AudioComVelocidade, CartaoDeContato, Enquete, Gif, Localizacao, SomDaFigurinha, VisualizacaoUnica } from "./MidiaEspecial.tsx";
 import { OpcoesDeEmpresa, RodapeDeEmpresa, TituloDeEmpresa } from "./OpcoesDeEmpresa.tsx";
 import { AvisoDaMetaAi, FontesDaMetaAi } from "./RespostaDaMetaAi.tsx";
-import { AvisoDeBloqueio, DialogoSilenciar, silenciadaAgora } from "./ControleDaConversa.tsx";
+import { AvisoDeBloqueio, DialogoSilenciar, silenciadaAgora, useApagarConversa, useBloquearContato } from "./ControleDaConversa.tsx";
 import { DialogoEtiquetas, EtiquetasNaLinha, useContaComercial } from "./Comercial.tsx";
 import { AnelDeStatus, useStatusDaConversa } from "./Status.tsx";
 import { FiguraLottie } from "./FiguraLottie.tsx";
@@ -110,7 +111,7 @@ import { ResumoChamada } from "../chamadas/ResumoChamada.tsx";
 import { FalhaAoCarregar, TentarDeNovo } from "../comum/TentarDeNovo.tsx";
 import { emailsDoContato, type EmailDoContato } from "../../lib/unica-fns.ts";
 import { CartaoEmail } from "../unica/CartaoEmail.tsx";
-import { acaoLida, BotaoLida, useDeslizarLados, useMenuDeContexto, type AcaoDeslize } from "../comum/MarcarLida.tsx";
+import { acaoLida, BotaoLida, useDeslizarLados, useMenuDeContexto, type AcaoDeslize, type ItemDeMenu } from "../comum/MarcarLida.tsx";
 import { AvisoNaoLidas, SetaParaBaixo, useRolagemDoChat } from "../comum/RolagemDoChat.tsx";
 import { VincularContato } from "../unica/Vincular.tsx";
 import { ImagemComPrevia } from "../comum/ImagemComPrevia.tsx";
@@ -163,7 +164,7 @@ export function useSincronizarHistoricoDoWhatsApp(personId: string) {
 }
 
 /** Mensagens desta conversa guardadas no aparelho (histórico), relidas quando a cópia grava algo dela. */
-function useMensagensDoAparelho(chatId: string, numberId: string, ativo: boolean) {
+function useMensagensDoAparelho(chatId: string, numberId: string, ativo: boolean, apagadaAte: string | null) {
   const [limite, setLimite] = useState(500);
   const [dados, setDados] = useState<{ chatId: string; mensagens: MensagemWhatsApp[]; haMais: boolean } | null>(null);
   const progresso = useProgressoDoHistorico();
@@ -173,7 +174,7 @@ function useMensagensDoAparelho(chatId: string, numberId: string, ativo: boolean
     const personId = pessoaDoAparelho();
     if (!ativo || !personId) return;
     let vivo = true;
-    mensagensDoAparelho(personId, chatId, limite)
+    mensagensDoAparelho(personId, chatId, limite, apagadaAte)
       .then((r) => {
         if (!vivo) return;
         setDados({
@@ -190,7 +191,7 @@ function useMensagensDoAparelho(chatId: string, numberId: string, ativo: boolean
     return () => {
       vivo = false;
     };
-  }, [chatId, numberId, limite, ativo, tocou]);
+  }, [chatId, numberId, limite, ativo, tocou, apagadaAte]);
   const atual = dados?.chatId === chatId ? dados : null;
   return { mensagens: atual?.mensagens ?? [], haMais: atual?.haMais ?? false, mais: () => setLimite((l) => l + 500) };
 }
@@ -919,7 +920,8 @@ export function TiqueDaLista({ status }: { status: ConversaResumo["minhaUltima"]
 /**
  * Ações de uma conversa no botão direito, as mesmas na lista do WhatsApp e em Tudo (03/12/2026):
  * lida/não lida (quem chama passa a dela: em Tudo vale também para os e-mails do contato),
- * silenciar, etiquetar (WhatsApp Business), fixar (até 3, 0087), favorita e arquivar. Sem
+ * silenciar, etiquetar (WhatsApp Business), fixar (até 3, 0087), favorita, arquivar e, na conversa com
+ * pessoa do próprio número, bloquear e apagar (23/12/2026). Sem
  * conversa (contato só de e-mail), só a lida. `dialogos` vai junto do item na tela.
  */
 export function useAcoesDaConversa(c: ConversaResumo | null, lida?: AcaoDeslize) {
@@ -935,18 +937,27 @@ export function useAcoesDaConversa(c: ConversaResumo | null, lida?: AcaoDeslize)
   const favoritar = useFavoritarConversa();
   const [silenciar, setSilenciar] = useState(false);
   const [etiquetar, setEtiquetar] = useState(false);
+  const bloquear = useBloquearContato(c);
+  const apagar = useApagarConversa(c);
   // WhatsApp Business: etiquetar pela lista.
   const comercial = useContaComercial(Boolean(c?.podeResponder));
   if (!c) return { itens: lida ? [lida] : [], arquivar: undefined, dialogos: null };
   const silenciada = silenciadaAgora(c);
   const arquivar: AcaoDeslize = { rotulo: c.concluida ? "Desarquivar" : "Arquivar", icone: c.concluida ? ArchiveRestore : Archive, acao: () => concluir.mutate({ conversa: c, concluir: !c.concluida }) };
-  const itens: AcaoDeslize[] = [
+  const itens: ItemDeMenu[] = [
     ...(lida ? [lida] : []),
     ...(c.podeResponder ? [{ rotulo: silenciada ? "Ativar notificações" : "Silenciar notificações", icone: silenciada ? Bell : BellOff, acao: () => setSilenciar(true) }] : []),
     ...(c.podeResponder && comercial.data?.disponivel && comercial.data.etiquetas.length ? [{ rotulo: "Etiquetar conversa", icone: Tag, acao: () => setEtiquetar(true) }] : []),
     { rotulo: c.fixadaEm ? "Desafixar conversa" : "Fixar conversa", icone: c.fixadaEm ? PinOff : Pin, acao: () => fixar.mutate({ chatId: c.id, fixar: !c.fixadaEm }) },
     { rotulo: c.favorita ? "Tirar das favoritas" : "Adicionar às favoritas", icone: c.favorita ? HeartOff : Heart, acao: () => favoritar.mutate({ chatId: c.id, favorita: !c.favorita }) },
     arquivar,
+    // Só com pessoa: do grupo se sai, pelos dados dele.
+    ...(c.podeResponder && !c.grupo
+      ? [
+          { rotulo: c.bloqueada ? "Desbloquear contato" : "Bloquear contato", icone: Ban, perigo: !c.bloqueada, acao: () => void bloquear.alternar((m) => void avisar(m)) },
+          { rotulo: "Apagar conversa", icone: Trash2, perigo: true, acao: () => void apagar.apagar() },
+        ]
+      : []),
   ];
   const dialogos = (
     <>
@@ -1394,7 +1405,7 @@ export function PainelConversa({
     staleTime: 15_000,
   });
   // Histórico baixado neste aparelho (só o dono do número): junta com o servidor sem repetir.
-  const aparelho = useMensagensDoAparelho(conversa.id, conversa.numero.id, conversa.podeResponder);
+  const aparelho = useMensagensDoAparelho(conversa.id, conversa.numero.id, conversa.podeResponder, conversa.apagadaAte ?? null);
   const doServidor = new Set((q.data ?? []).map((m) => m.waId).filter(Boolean));
   // Reações, favoritas, fixadas e as apagadas só para mim (0087).
   const detalhes = useDetalhesDaConversa(conversa.id);

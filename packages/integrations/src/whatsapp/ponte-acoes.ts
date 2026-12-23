@@ -340,6 +340,11 @@ export class PonteDeAcoes {
     await this.chamar({ telefone, acao: "bloquear", jid, bloquear }, 20_000);
   }
 
+  /** Apaga a conversa com uma pessoa em todos os aparelhos (precisa da última mensagem dela; em: ms desde 1970). */
+  async apagarConversa(telefone: string, jid: string, ultima: { id: string; fromMe: boolean; em: number }): Promise<void> {
+    await this.chamar({ telefone, acao: "apagar-conversa", jid, ultima }, 30_000);
+  }
+
   /** Silenciar até (ms desde 1970), para sempre (-1) ou deixar de silenciar (null); vale no celular também. */
   async silenciar(telefone: string, jid: string, ate: number | null): Promise<void> {
     await this.chamar({ telefone, acao: "silenciar", jid, ate }, 30_000);

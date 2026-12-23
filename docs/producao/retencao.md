@@ -87,6 +87,10 @@ Não é prazo de retenção: é o combinado na própria conversa do WhatsApp. Me
 
 `whatsapp_transcriptions` guarda o texto que a OpenAI devolveu quando alguém pediu "Transcrever" (o áudio não fica no Omni). É parte da mensagem: mesmo acesso (quem vê a conversa) e mesmo prazo (5 anos); sai com a mensagem pela FK com CASCADE, também nas temporárias. Não entra em "Baixar meus dados" (é conteúdo da conversa, como as mensagens); quem pediu fica em `created_by`.
 
+## Conversa do WhatsApp apagada pelo dono (0126)
+
+O dono do número pode apagar a conversa com uma pessoa antes do prazo: as mensagens (com reações, transcrições e votos) saem na hora e não voltam (`whatsapp_chats.cleared_at`). Em `whatsapp_outbox` fica só o registro do envio, sem o texto nem o nome do arquivo, até o prazo dele; em `audit_log`, `whatsapp.conversa_apagada`, sem dados do contato. A Evolution do Omni guarda a cópia dela.
+
 ## Status do WhatsApp (0101)
 
 `whatsapp_statuses` guarda o texto (ou legenda), o tipo, a cor e quem postou dos status dos contatos e dos meus, só para o dono do número, por **24 horas** (como no WhatsApp): o job `whatsapp-temporarias` apaga os vencidos (`app.whatsapp_apagar_status_vencidos`). A foto/vídeo não fica no Omni (é lida da Evolution ao abrir). Não entra em "Baixar meus dados" (some em 24 h).

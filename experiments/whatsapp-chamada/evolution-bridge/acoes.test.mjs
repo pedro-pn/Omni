@@ -37,6 +37,7 @@ const ruim = () => ({ keyId: { id: Buffer.from('K1') }, value: { blob: Buffer.co
 function sessao(telefone, { versoes = { critical_unblock_low: { version: 42 }, regular_low: { version: 9 } } } = {}) {
   const ev = new EventEmitter();
   const chamadas = [];
+  const consultar = async (no) => (chamadas.push(['query', no.content[0].content[0].attrs]), { nome: no.content[0].content[0].attrs.name });
   const sock = {
     ws: { isOpen: true },
     ev,
@@ -48,7 +49,21 @@ function sessao(telefone, { versoes = { critical_unblock_low: { version: 42 }, r
           Object.fromEntries(ids.map((i) => [i, tipo === 'app-state-sync-version' ? (versoes[i] ?? null) : tipo === 'app-state-sync-key' && i === Buffer.from('K1').toString('base64') ? { keyData: Buffer.alloc(32, 1) } : undefined])),
       },
     },
-    query: async (no) => (chamadas.push(['query', no.content[0].content[0].attrs]), { nome: no.content[0].content[0].attrs.name }),
+    signalRepository: {
+      lidMapping: {
+        getLIDForPN: async (pn) => (pn === '5547900000077@s.whatsapp.net' ? '777777777777777:0@lid' : null),
+        getPNForLID: async (lid) => (lid === '777777777777777@lid' ? '5547900000077:0@s.whatsapp.net' : null),
+      },
+    },
+    query: async (no) => {
+      if (no.attrs.xmlns !== 'blocklist') return consultar(no);
+      if (no.attrs.type === 'set') return void chamadas.push(['bloqueio', no.content[0].attrs]);
+      return { tag: 'iq', content: [{ tag: 'list', attrs: {}, content: [
+        { tag: 'item', attrs: { jid: '777777777777777@lid', pn_jid: '5547900000077@s.whatsapp.net' } },
+        { tag: 'item', attrs: { jid: '5547900000088:3@s.whatsapp.net' } },
+        { tag: 'item', attrs: { jid: 'x@broadcast' } },
+      ] }] };
+    },
     resyncAppState: async (colecoes, inicial) => chamadas.push(['resync', colecoes, inicial]),
     addOrEditContact: async (jid, c) => chamadas.push(['contato', jid, c]),
     chatModify: async (m, jid) => chamadas.push(['modify', m, jid]),
@@ -56,8 +71,6 @@ function sessao(telefone, { versoes = { critical_unblock_low: { version: 42 }, r
     sendPresenceUpdate: async (tipo, jid) => chamadas.push(['presenca', tipo, jid ?? null]),
     presenceSubscribe: async (jid) => chamadas.push(['assinar', jid]),
     readMessages: async (chaves) => chamadas.push(['ler', chaves]),
-    fetchBlocklist: async () => ['5547900000077@s.whatsapp.net', '5547900000088:3@s.whatsapp.net', 'x@broadcast'],
-    updateBlockStatus: async (jid, acao) => chamadas.push(['bloqueio', jid, acao]),
     groupToggleEphemeral: async (jid, s) => chamadas.push(['temporarias-grupo', jid, s]),
     fetchPrivacySettings: async () => ({ last: 'contacts', online: 'match_last_seen', profile: 'all', status: 'contacts', readreceipts: 'all', groupadd: 'estranho', calladd: 'all' }),
     updateLastSeenPrivacy: async (v) => chamadas.push(['privacidade', 'last', v]),
@@ -421,7 +434,7 @@ test('bloquear, silenciar (no celular também), arquivar e lida no celular, temp
   const t = '5547900000001';
   const pessoa = '5547900000077@s.whatsapp.net';
   const grupo = '120363000000000001@g.us';
-  assert.deepEqual((await p.executar({ telefone: t, acao: 'bloqueados' })).bloqueados, ['5547900000077@s.whatsapp.net', '5547900000088@s.whatsapp.net']);
+  assert.deepEqual((await p.executar({ telefone: t, acao: 'bloqueados' })).bloqueados, ['777777777777777@lid', '5547900000077@s.whatsapp.net', '5547900000088@s.whatsapp.net']);
   await p.executar({ telefone: t, acao: 'bloquear', jid: pessoa, bloquear: true });
   const ate = Date.now() + 8 * 3600_000;
   await p.executar({ telefone: t, acao: 'silenciar', jid: grupo, ate });
@@ -432,7 +445,7 @@ test('bloquear, silenciar (no celular também), arquivar e lida no celular, temp
   await p.executar({ telefone: t, acao: 'temporarias', jid: grupo, segundos: 604800 });
   await p.executar({ telefone: t, acao: 'temporarias', jid: pessoa, segundos: 0 });
   const a = s.chamadas.filter((c) => c[0] !== 'resync');
-  assert.deepEqual(a[0], ['bloqueio', pessoa, 'block']);
+  assert.deepEqual(a[0], ['bloqueio', { action: 'block', jid: '777777777777777@lid', pn_jid: pessoa }]);
   assert.deepEqual(a.slice(1, 4).map((c) => c[1]), [{ mute: ate }, { mute: -1 }, { mute: null }]);
   const ultimas = [{ key: { remoteJid: pessoa, id: 'ABC123', fromMe: false }, messageTimestamp: 1764500000 }];
   assert.deepEqual(a[4], ['modify', { archive: true, lastMessages: ultimas }, pessoa]);
@@ -447,6 +460,38 @@ test('bloquear, silenciar (no celular também), arquivar e lida no celular, temp
   const s2 = sessao('5547900000002', { versoes: { regular_low: { version: 9 } } });
   p.attach(s2.sock);
   await assert.rejects(p.executar({ telefone: '5547900000002', acao: 'silenciar', jid: grupo, ate: -1 }), /colecao_fora_de_sincronia/);
+});
+
+test('bloquear pelo @lid com o número ao lado; desbloquear só pelo @lid; sem @lid, recusa', async () => {
+  const p = new PonteDeAcoes({ token: TOKEN, escutar: false });
+  const s = sessao('5547900000001');
+  p.attach(s.sock);
+  const bloquear = (jid, b) => p.executar({ telefone: '5547900000001', acao: 'bloquear', jid, bloquear: b });
+  await bloquear('777777777777777@lid', true);
+  await bloquear('5547900000077@s.whatsapp.net', false);
+  await bloquear('888888888888888@lid', true); // número desconhecido: vai só o @lid
+  assert.deepEqual(s.chamadas, [
+    ['bloqueio', { action: 'block', jid: '777777777777777@lid', pn_jid: '5547900000077@s.whatsapp.net' }],
+    ['bloqueio', { action: 'unblock', jid: '777777777777777@lid' }],
+    ['bloqueio', { action: 'block', jid: '888888888888888@lid' }],
+  ]);
+  await assert.rejects(bloquear('5547900000099@s.whatsapp.net', true), /sem_lid/);
+});
+
+test('apagar a conversa em todos os aparelhos: pela última mensagem, só com pessoa e com a coleção sincronizada', async () => {
+  const p = new PonteDeAcoes({ token: TOKEN, escutar: false });
+  const s = sessao('5547900000001', { versoes: { regular_high: { version: 5 } } });
+  p.attach(s.sock);
+  const jid = '5547900000077@s.whatsapp.net';
+  const ultima = { id: 'ABC123', fromMe: true, em: 1764500000000 };
+  const apagar = (c) => p.executar({ telefone: '5547900000001', acao: 'apagar-conversa', jid, ultima, ...c });
+  await apagar({});
+  assert.deepEqual(s.chamadas.at(-1), ['modify', { delete: true, lastMessages: [{ key: { remoteJid: jid, id: 'ABC123', fromMe: true }, messageTimestamp: 1764500000 }] }, jid]);
+  await assert.rejects(apagar({ jid: '120363000000000001@g.us' }), /dados_invalidos/);
+  await assert.rejects(apagar({ ultima: undefined }), /dados_invalidos/);
+  const s2 = sessao('5547900000002', { versoes: {} });
+  p.attach(s2.sock);
+  await assert.rejects(apagar({ telefone: '5547900000002' }), /colecao_fora_de_sincronia/);
 });
 
 test('silenciadas do celular: lê a coleção só de leitura; o que venceu ou foi tirado sai', async () => {

@@ -1,5 +1,5 @@
 import { schema, withPerson, type Db } from "@omni/db";
-import { WhatsAppError } from "@omni/integrations/whatsapp";
+import { lerMensagemEvolution, WhatsAppError } from "@omni/integrations/whatsapp";
 import { createServerFn } from "@tanstack/react-start";
 import { getRequest } from "@tanstack/react-start/server";
 import { and, eq, inArray, sql } from "drizzle-orm";
@@ -10,6 +10,7 @@ import { getEnv } from "../server/env.ts";
 import { exigirModulo } from "../server/modulos.ts";
 import { personIdFromRequest } from "../server/session.ts";
 import { getPonteDeAcoes, getWhatsApp } from "../server/whatsapp.ts";
+import { ultimaMensagem } from "../server/whatsapp-celular.ts";
 import { enviarPeloWhatsApp, MAX_ARQUIVO } from "../server/whatsapp-envio.ts";
 import { ErroParaTela } from "./erros.ts";
 import { montarAgenda, nomeDoAutor } from "./nomes-whatsapp.ts";
@@ -289,6 +290,8 @@ async function soNoWhatsApp(personId: string, chatId: string, fazer: (p: NonNull
     await fazer(ponte, c.linha, c);
   } catch (error) {
     if (error instanceof WhatsAppError) {
+      // O motivo só no log do servidor (rota e status, sem a conversa).
+      console.error("[whatsapp] ação recusada:", error.status, error.code ?? "", error.message);
       if (error.status === 403 || error.code === "forbidden") throw new ErroParaTela("Só os administradores do grupo podem mudar isso.");
       throw new ErroParaTela("O WhatsApp não aceitou agora. Tente de novo.");
     }
@@ -310,6 +313,60 @@ export const bloquearContato = createServerFn({ method: "POST" })
       db.insert(schema.auditLog).values({ actorPersonId: personId, action: data.bloquear ? "whatsapp.contato_bloqueado" : "whatsapp.contato_desbloqueado", entityType: "whatsapp_chat", entityId: data.chatId, metadata: { grupo: c.grupo } }),
     );
     return { ok: true };
+  });
+
+/** A última mensagem da conversa: a do Omni; sem ela (só histórico do pareamento), a da Evolution. */
+async function ultimaParaApagar(personId: string, chatId: string) {
+  const u = await ultimaMensagem(personId, chatId);
+  const w = getWhatsApp();
+  if (u || !w) return u;
+  const c = await withPerson(getPool(), personId, (db) => conversa(db, personId, chatId));
+  for (const jid of [c.jid, c.lid]) {
+    if (!jid) continue;
+    const r = await w.whatsapp.mensagens(c.instancia, { jid }, 1, 1);
+    const m = r.registros.length ? lerMensagemEvolution(c.instancia, r.registros[0]) : null;
+    if (m) return { id: m.id, fromMe: m.deMim, em: m.em.getTime() };
+  }
+  return null;
+}
+
+/**
+ * Apagar a conversa com uma pessoa (0126), como no WhatsApp Web: com o envio real, primeiro em todos os
+ * aparelhos (se o WhatsApp não aceitar, nada muda no Omni); depois as mensagens saem do Omni. Devolve
+ * até quando foi apagada, para a tela tirar também o histórico guardado no aparelho.
+ */
+export const apagarConversa = createServerFn({ method: "POST" })
+  .validator(z.object({ chatId: z.uuid() }))
+  .handler(async ({ data }): Promise<{ ate: string | null }> => {
+    const personId = await pessoa();
+    const k = schema.whatsappChats;
+    // O momento da última mensagem antes de ir ao WhatsApp: a que chegar no meio do caminho fica. Em
+    // texto, com os microssegundos do banco (a data do JavaScript os perde).
+    const [antes] = await withPerson(getPool(), personId, async (db) => {
+      const c = await conversa(db, personId, data.chatId);
+      if (!c.responde) throw new ErroParaTela("Só quem responde por este número apaga esta conversa.");
+      if (c.grupo) throw new ErroParaTela("Conversa de grupo não se apaga pelo Omni: saia do grupo.");
+      return db
+        .select({
+          ate: sql<string | null>`greatest(${k.lastMessageAt}, ${k.clearedAt}, (SELECT max(m.sent_at) FROM whatsapp_messages m WHERE m.chat_id = ${data.chatId}::uuid))::text`,
+        })
+        .from(k)
+        .where(eq(k.id, data.chatId));
+    });
+    if (getEnv().WHATSAPP_ENVIO === "real") {
+      await soNoWhatsApp(personId, data.chatId, async (p, linha, c) => {
+        const ultima = await ultimaParaApagar(personId, data.chatId);
+        // Conversa aberta e nunca usada: não existe no celular.
+        if (ultima) await p.apagarConversa(linha, c.jid, ultima);
+      });
+    }
+    const [r] = await withPerson(getPool(), personId, async (db) => {
+      const x = (await db.execute<{ ok: boolean }>(sql`SELECT app.whatsapp_apagar_conversa(${data.chatId}::uuid, ${antes?.ate ?? null}::timestamptz) AS ok`)).rows;
+      if (!x[0]?.ok) throw new ErroParaTela("Não foi possível apagar esta conversa.");
+      await db.insert(schema.auditLog).values({ actorPersonId: personId, action: "whatsapp.conversa_apagada", entityType: "whatsapp_chat", entityId: data.chatId, metadata: {} });
+      return db.select({ ate: k.clearedAt }).from(k).where(eq(k.id, data.chatId));
+    });
+    return { ate: r?.ate?.toISOString() ?? null };
   });
 
 /** Mensagens temporárias: 24 horas, 7 dias ou 90 dias; 0 desliga. No grupo, como o WhatsApp deixar. */

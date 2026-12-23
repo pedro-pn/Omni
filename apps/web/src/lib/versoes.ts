@@ -16,6 +16,17 @@ export type Versao = {
 
 export const VERSOES: Versao[] = [
   {
+    numero: "2026.12.23",
+    novidades: [
+      "WhatsApp: clique com o botão direito numa conversa para bloquear o contato ou apagar a conversa. Também estão nos dados da conversa.",
+      "Apagar conversa tira as mensagens do Omni e do seu WhatsApp, em todos os seus aparelhos. A conversa só volta se chegar mensagem nova. Dos grupos, saia pelos dados do grupo.",
+    ],
+    correcoes: [
+      "WhatsApp: bloquear um contato dava sempre \"O WhatsApp não aceitou agora. Tente de novo.\". Agora bloqueia e desbloqueia, e o Omni reconhece também quem você bloqueou pelo celular.",
+      "WhatsApp: mensagens temporárias vencidas podiam continuar no Omni quando uma delas era um arquivo enviado por ele. Agora somem no prazo.",
+    ],
+  },
+  {
     numero: "2026.12.22",
     novidades: [
       "A formatação aparece na própria caixa enquanto você escreve: *negrito*, _itálico_, ~riscado~, `código`, citações e títulos já ficam como vão sair, antes de enviar. As marcas continuam lá, em cinza claro, para você apagar ou ajustar.",

@@ -121,6 +121,7 @@ export const LIMITES_FUNCOES: Record<string, RegraDeLimite[]> = {
   presencaNaConversa: [{ nome: "whatsapp-presenca", max: 60, janelaMs: MIN }],
   // Controle da conversa e privacidade: mudam a conta do WhatsApp da pessoa.
   silenciarConversa: [{ nome: "whatsapp-conversa", max: 20, janelaMs: MIN }],
+  apagarConversa: [{ nome: "whatsapp-conversa", max: 20, janelaMs: MIN }],
   bloquearContato: [{ nome: "whatsapp-conversa", max: 20, janelaMs: MIN }],
   mudarTemporarias: [{ nome: "whatsapp-conversa", max: 20, janelaMs: MIN }],
   mudarPrivacidade: [{ nome: "whatsapp-perfil", max: 10, janelaMs: MIN }],

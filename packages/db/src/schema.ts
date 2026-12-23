@@ -1141,6 +1141,8 @@ export const whatsappChats = pgTable("whatsapp_chats", {
   ephemeralSeconds: integer("ephemeral_seconds"),
   /** Contato bloqueado pelo dono do número (0098). */
   blockedAt: timestamp("blocked_at", { withTimezone: true }),
+  /** Conversa apagada pelo dono até este momento: mensagem desse momento ou de antes não volta (0126). */
+  clearedAt: timestamp("cleared_at", { withTimezone: true }),
 });
 
 export const whatsappMessages = pgTable("whatsapp_messages", {

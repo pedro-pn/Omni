@@ -948,7 +948,7 @@ export function PainelDeBusca({ conversa, onFechar }: { conversa: ConversaResumo
     const personId = pessoaDoAparelho();
     if (!personId || !temFiltro(adiado)) return setDoAparelho([]);
     let vivo = true;
-    mensagensDoAparelho(personId, conversa.id, 5000)
+    mensagensDoAparelho(personId, conversa.id, 5000, conversa.apagadaAte)
       .then((r) => {
         if (!vivo) return;
         setDoAparelho(
@@ -959,7 +959,7 @@ export function PainelDeBusca({ conversa, onFechar }: { conversa: ConversaResumo
     return () => {
       vivo = false;
     };
-  }, [conversa.id, adiado]);
+  }, [conversa.id, conversa.apagadaAte, adiado]);
   // Os dois juntos, sem repetir (a mesma mensagem pode estar nos dois), os mais novos primeiro.
   const achados = (() => {
     const porWa = new Map<string, AchadoNaConversa>();

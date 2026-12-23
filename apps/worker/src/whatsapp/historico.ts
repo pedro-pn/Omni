@@ -88,7 +88,7 @@ export async function guardarMensagens(db: Db, numberId: string, mensagens: Mens
     await db
       .update(c)
       .set({ lastMessageAt: ultima.em, lastPreview: previa(ultima) })
-      .where(and(eq(c.id, chatId), sql`(${c.lastMessageAt} IS NULL OR ${c.lastMessageAt} <= ${ultima.em})`));
+      .where(and(eq(c.id, chatId), sql`(${c.lastMessageAt} IS NULL OR ${c.lastMessageAt} <= ${ultima.em}) AND (${c.clearedAt} IS NULL OR ${c.clearedAt} < ${ultima.em})`));
     r.conversas.add(chatId);
   }
   return r;
