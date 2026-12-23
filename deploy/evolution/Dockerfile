@@ -93,6 +93,15 @@ RUN node /tmp/omni-grupo/patch-nome-do-grupo.mjs \
     && node --check /evolution/dist/main.js && node --check /evolution/dist/main.mjs \
     && node /tmp/omni-grupo/nome-do-grupo.test.mjs \
     && rm -r /tmp/omni-grupo
+# Teto no cache das chaves do Signal: postar status para uma agenda grande punha todas na memória e derrubava a Evolution.
+COPY patch-cache-das-chaves.mjs cache-das-chaves.test.mjs /tmp/omni-cache/
+RUN node /tmp/omni-cache/patch-cache-das-chaves.mjs \
+    && node --check /evolution/node_modules/baileys/lib/Utils/auth-utils.js \
+    && node /tmp/omni-cache/cache-das-chaves.test.mjs \
+    && node -e 'import("/evolution/node_modules/baileys/lib/index.js").then(() => console.log("BAILEYS_MODULE_LOAD_OK"))' \
+    && rm -r /tmp/omni-cache
+# Índices do banco da Evolution, criados na partida (indices.sql).
+COPY indices.sql /evolution/omni-indices.sql
 LABEL com.filtrovali.patch="baileys-partial-credential-presence-1"
 LABEL com.filtrovali.patch-figurinha-som="baileys-sound-sticker-1"
 LABEL com.filtrovali.patch-status="evolution-status-no-autoread-3"
@@ -104,7 +113,9 @@ LABEL com.filtrovali.patch-reenvio-midia="baileys-media-retry-timeout-1"
 LABEL com.filtrovali.patch-reenvio-pedido="baileys-media-retry-request-1"
 LABEL com.filtrovali.patch-midia-em-fluxo="baileys-media-streaming-1"
 LABEL com.filtrovali.patch-nome-do-grupo="evolution-group-rename-1"
+LABEL com.filtrovali.patch-cache="baileys-signal-cache-limit-1"
+LABEL com.filtrovali.indices="evolution-message-key-1"
 LABEL com.filtrovali.app="omni"
 # Trava do Omni: não sobe sem chave geral forte nem sem senha do banco (o compose
 # de produção não pode exigir as variáveis fora do perfil "whatsapp").
-ENTRYPOINT ["/bin/bash", "-c", "if [ ${#AUTHENTICATION_API_KEY} -lt 32 ]; then echo 'AUTHENTICATION_API_KEY ausente ou curta (mínimo 32)'; exit 1; fi; case \"$DATABASE_CONNECTION_URI\" in *evolution:@*) echo 'senha do banco da Evolution ausente'; exit 1;; esac; . ./Docker/scripts/deploy_database.sh && npm run start:prod"]
+ENTRYPOINT ["/bin/bash", "-c", "if [ ${#AUTHENTICATION_API_KEY} -lt 32 ]; then echo 'AUTHENTICATION_API_KEY ausente ou curta (mínimo 32)'; exit 1; fi; case \"$DATABASE_CONNECTION_URI\" in *evolution:@*) echo 'senha do banco da Evolution ausente'; exit 1;; esac; . ./Docker/scripts/deploy_database.sh && { npx prisma db execute --schema ./prisma/postgresql-schema.prisma --file /evolution/omni-indices.sql || echo 'Índices do Omni não criados: a Evolution sobe sem eles'; } && npm run start:prod"]

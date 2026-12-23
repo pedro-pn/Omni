@@ -27,6 +27,7 @@ export const VERSOES: Versao[] = [
       "WhatsApp: a mensagem que chegava com a conversa aberta às vezes só aparecia depois de trocar de conversa e voltar. Agora aparece na hora, também depois de uma queda de conexão ou de o computador dormir.",
       "WhatsApp: bloquear um contato dava sempre \"O WhatsApp não aceitou agora. Tente de novo.\". Agora bloqueia e desbloqueia, e o Omni reconhece também quem você bloqueou pelo celular.",
       "WhatsApp: mensagens temporárias vencidas podiam continuar no Omni quando uma delas era um arquivo enviado por ele. Agora somem no prazo.",
+      "WhatsApp: postar um status com muitos contatos na agenda podia derrubar a conexão de todos os números e as ligações em andamento por alguns instantes, e o status podia não chegar a todos. Corrigido.",
     ],
   },
   {

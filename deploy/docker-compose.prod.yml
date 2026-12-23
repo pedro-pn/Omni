@@ -248,9 +248,11 @@ services:
       dockerfile: Dockerfile.chamadas
       additional_contexts:
         ponte: ../experiments/whatsapp-chamada/evolution-bridge
-    image: omni-evolution:2.3.7-chamadas.39
+    image: omni-evolution:2.3.7-chamadas.40
     restart: unless-stopped
     environment:
+      # Heap do Node (o padrão eram 432 MB, pelo limite antigo do contêiner; 26 quedas de 18 a 23/12/2026).
+      NODE_OPTIONS: --max-old-space-size=1024
       # Ponte das chamadas (perfil "chamadas"): "producao" (qualquer contato) ou "omni"
       # (staging: só CHAMADA_NUMEROS_TESTE). Vazio = desligada. Só na rede interna.
       OMNI_CHAMADA_PONTE: ${CHAMADA_PONTE:-}
@@ -310,7 +312,7 @@ services:
       timeout: 5s
       start_period: 60s
       retries: 3
-    mem_limit: 768m
+    mem_limit: 1536m
     # interna: fala com o Omni e sai para a internet (servidores do WhatsApp); whatsapp-dados: banco e Redis.
     networks: [interna, whatsapp-dados]
 
