@@ -740,7 +740,7 @@ test('status: posta em lotes de 250 com o mesmo id (a mídia sobe uma vez), com 
   assert.deepEqual(s.chamadas.at(-1), ['ler', [{ remoteJid: 'status@broadcast', id: 'STA1', fromMe: false, participant: '5547900000077@s.whatsapp.net' }]]);
 });
 
-test('status com agenda grande (09/12/2026): responde depois do primeiro lote, os outros saem em segundo plano, dois por vez, e um lote com falha não para os outros', async (t) => {
+test('status com agenda grande (09/12/2026): responde depois do primeiro lote, os outros saem em segundo plano, um por vez, e um lote com falha não para os outros', async (t) => {
   t.mock.method(console, 'log', () => {});
   const p = new PonteDeAcoes({ token: TOKEN, escutar: false });
   const s = sessao('5547900000001');
@@ -771,7 +771,7 @@ test('status com agenda grande (09/12/2026): responde depois do primeiro lote, o
     pendentes.shift()?.();
   }
   await p.aguardarSegundoPlano();
-  assert.equal(maximo, 2);
+  assert.equal(maximo, 1);
   assert.equal(enviados.length, 12);
   assert.deepEqual(console.log.mock.calls.at(-1).arguments, ['[omni-acoes] status NOVA1: 13/13 lotes, 1 com falha, 0 s']);
 });
@@ -814,16 +814,16 @@ test('apagar um status que ainda está saindo: os lotes que faltam não saem, e 
   const contatos = Array.from({ length: 1500 }, (_, i) => `55488${String(i).padStart(8, '0')}@s.whatsapp.net`);
   await p.executar({ telefone: '5547900000001', acao: 'status', texto: 'oi', contatos });
   await new Promise((resolve) => setImmediate(resolve));
-  // Dois lotes no meio (de 5 em segundo plano): apagar espera os dois e não manda os outros três.
-  assert.equal(pendentes.length, 2);
+  // Um lote no meio (de 5 em segundo plano): apagar espera por ele e não manda os outros quatro.
+  assert.equal(pendentes.length, 1);
   const apagar = p.executar({ telefone: '5547900000001', acao: 'apagar-status', id: 'NOVA1', contatos });
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(s.chamadas.filter((c) => c[0] === 'send').length, 1);
   pendentes.splice(0).forEach((f) => f());
   assert.deepEqual(await apagar, { ok: true });
   await p.aguardarSegundoPlano();
-  assert.deepEqual(ordem, ['status', 'status', 'revogação', 'revogação', 'revogação', 'revogação', 'revogação']);
-  assert.equal(console.log.mock.calls[0].arguments[0], '[omni-acoes] status NOVA1: 3/6 lotes, 0 com falha, 0 s, interrompido');
+  assert.deepEqual(ordem, ['status', 'revogação', 'revogação', 'revogação', 'revogação', 'revogação']);
+  assert.equal(console.log.mock.calls[0].arguments[0], '[omni-acoes] status NOVA1: 2/6 lotes, 0 com falha, 0 s, interrompido');
 });
 
 test('gif: vídeo com gifPlayback (e a expiração na conversa temporária); recusa o que não é', async () => {

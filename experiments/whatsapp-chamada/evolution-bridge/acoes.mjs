@@ -80,8 +80,9 @@ export function avisarQueSaiu(sock, msg) {
 // future"); e o envio inteiro levava mais que os 180 s que o Omni espera. 250 é o porte de um grupo
 // grande (o primeiro envio a um grupo de 1024 já leva a chave a todos os aparelhos num envio só).
 export const POR_LOTE_STATUS = 250;
-// Os lotes depois do primeiro saem em segundo plano, dois por vez.
-const LOTES_SIMULTANEOS = 2;
+// Os lotes depois do primeiro saem em segundo plano, um por vez (23/12/2026; antes, dois): cada lote abre
+// na memória a sessão de ~650 aparelhos, e o Baileys já os põe em fila — dois juntos só gastavam mais.
+const LOTES_SIMULTANEOS = 1;
 function lotesDoStatus(lista, euComAparelho) {
   const eu = semAparelho(euComAparelho);
   const contatos = Array.isArray(lista) ? [...new Set(lista.filter((j) => typeof j === 'string' && PESSOA.test(j) && j !== eu))].slice(0, 5000) : [];
@@ -749,7 +750,7 @@ export class PonteDeAcoes {
   }
 
   /**
-   * Os outros lotes de um status (ou da revogação dele) em segundo plano, dois por vez: a resposta sai
+   * Os outros lotes de um status (ou da revogação dele) em segundo plano, um por vez: a resposta sai
    * depois do primeiro lote (o meu número e os primeiros contatos), e o Omni registra o status na hora.
    * Um lote que falha não para os outros. `parar` (apagar um status que ainda está saindo) deixa de
    * mandar os lotes que faltam. Só a contagem vai para o log, nunca os números.
