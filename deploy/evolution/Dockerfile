@@ -87,6 +87,12 @@ RUN node /tmp/omni-som/patch-figurinha-com-som.mjs \
     && node -e 'import("/evolution/node_modules/baileys/lib/index.js").then(() => console.log("BAILEYS_MODULE_LOAD_OK"))' \
     && node /tmp/omni-som/figurinha-com-som.test.mjs \
     && rm -r /tmp/omni-som
+# Grupo renomeado: o aviso saía com um nome de evento que o webhook não aceita (o Omni ficava com o nome antigo).
+COPY patch-nome-do-grupo.mjs nome-do-grupo.test.mjs /tmp/omni-grupo/
+RUN node /tmp/omni-grupo/patch-nome-do-grupo.mjs \
+    && node --check /evolution/dist/main.js && node --check /evolution/dist/main.mjs \
+    && node /tmp/omni-grupo/nome-do-grupo.test.mjs \
+    && rm -r /tmp/omni-grupo
 LABEL com.filtrovali.patch="baileys-partial-credential-presence-1"
 LABEL com.filtrovali.patch-figurinha-som="baileys-sound-sticker-1"
 LABEL com.filtrovali.patch-status="evolution-status-no-autoread-3"
@@ -97,6 +103,7 @@ LABEL com.filtrovali.patch-ligacoes="historico-ligacoes-1"
 LABEL com.filtrovali.patch-reenvio-midia="baileys-media-retry-timeout-1"
 LABEL com.filtrovali.patch-reenvio-pedido="baileys-media-retry-request-1"
 LABEL com.filtrovali.patch-midia-em-fluxo="baileys-media-streaming-1"
+LABEL com.filtrovali.patch-nome-do-grupo="evolution-group-rename-1"
 LABEL com.filtrovali.app="omni"
 # Trava do Omni: não sobe sem chave geral forte nem sem senha do banco (o compose
 # de produção não pode exigir as variáveis fora do perfil "whatsapp").

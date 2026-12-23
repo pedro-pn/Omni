@@ -5,7 +5,9 @@ import { and, eq, isNull, sql } from "drizzle-orm";
 /**
  * Nome dos grupos, nome dos contatos e foto das conversas pelas listas de
  * conversas e de contatos da Evolution (duas chamadas por número). Só atualiza conversas que já existem no Omni.
- * Como no WhatsApp Web: o grupo pega sempre o nome atual; o contato, o nome da agenda do
+ * O grupo só pega o nome da lista se ainda não tiver um: a Evolution guarda o de quando a conversa foi
+ * criada e não o troca (0129; o nome atual vem do evento, dos dados do grupo e de conferirNomesDosGrupos).
+ * Como no WhatsApp Web: o contato, o nome da agenda do
  * celular (lista de contatos) sempre — menos quando o dono deu um nome no Omni —, e o da
  * lista de conversas só se ainda não tiver nome. Número no lugar de nome, nunca (0069).
  * Com o patch-lid, cada contato traz também o @lid (ou o número): a conversa que chegou
@@ -104,6 +106,46 @@ export async function atualizarPerfis(
     // Nomes novos (08/12/2026): a tela do dono recarrega as listas na hora (evento whatsapp-nomes),
     // sem esperar a recarga de 1 min — quem acabou de conectar vê os nomes chegando.
     if (r.atualizadas > antes) await db.execute(sql`SELECT pg_notify('omni_whatsapp', ${JSON.stringify({ numberId: n.id, nomes: true })})`);
+  }
+  return r;
+}
+
+/**
+ * Nome atual de todos os grupos, dito pelo WhatsApp (job whatsapp-nomes-dos-grupos, 1×/dia, 23/12/2026):
+ * acerta o grupo renomeado enquanto o evento não chegava. Uma leitura por número; a Evolution lê junto a
+ * foto de cada grupo, um por vez, por isso só de madrugada. O nome que mudou no Omni durante a leitura
+ * (evento, ou trocado pela tela) é mais novo que ela e fica.
+ */
+export async function conferirNomesDosGrupos(db: Db, fonte: Pick<WhatsApp, "nomesDosGrupos">): Promise<{ numeros: number; renomeados: number; erros: number }> {
+  const r = { numeros: 0, renomeados: 0, erros: 0 };
+  const numeros = await db.select().from(schema.whatsappNumbers).where(eq(schema.whatsappNumbers.status, "conectado"));
+  const nomes = async (numberId: string) =>
+    new Map(
+      (
+        await db
+          .select({ jid: schema.whatsappChats.jid, nome: schema.whatsappChats.name })
+          .from(schema.whatsappChats)
+          .where(and(eq(schema.whatsappChats.numberId, numberId), eq(schema.whatsappChats.isGroup, true)))
+      ).map((g) => [g.jid, g.nome]),
+    );
+  for (const n of numeros) {
+    const antes = await nomes(n.id);
+    if (!antes.size) continue;
+    r.numeros += 1;
+    let grupos;
+    try {
+      grupos = await fonte.nomesDosGrupos(n.instanceName);
+    } catch (error) {
+      if (!(error instanceof WhatsAppError)) throw error;
+      r.erros += 1;
+      continue;
+    }
+    const agora = await nomes(n.id);
+    for (const g of grupos) {
+      if (!g.nome || !agora.has(g.jid) || agora.get(g.jid) === g.nome || agora.get(g.jid) !== antes.get(g.jid)) continue;
+      const [x] = (await db.execute<{ mudou: boolean }>(sql`SELECT app.whatsapp_grupo_renomeado(${n.instanceName}, ${g.jid}, ${g.nome}) AS mudou`)).rows;
+      if (x?.mudou) r.renomeados += 1;
+    }
   }
   return r;
 }

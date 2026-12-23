@@ -104,6 +104,8 @@ export type EventoWhatsApp =
   | { tipo: "status-apagado"; instancia: string; id: string }
   /** Voto numa enquete (decifrado pela Evolution): a escolha atual de quem votou (vazia = tirou o voto). */
   | { tipo: "voto"; instancia: string; chatJid: string; lid: string | null; enqueteId: string; deMim: boolean; votante: string | null; opcoes: string[]; em: Date }
+  /** Nome atual do grupo (grupo renomeado, por qualquer participante). */
+  | { tipo: "nome-do-grupo"; instancia: string; chatJid: string; nome: string }
   /** Presença (não é guardada): quem, na conversa, está digitando/gravando/online; "visto" quando o WhatsApp manda. */
   | { tipo: "presenca"; instancia: string; chatJid: string; lid: null; quem: string; estado: PresencaWhatsApp; visto: Date | null }
   /** motivo: código do WhatsApp ao fechar (401 tirou o aparelho, 403 recusou…; `statusReason` da Evolution). */
@@ -669,6 +671,14 @@ export function lerEventoWebhook(corpo: unknown): EventoWhatsApp[] {
       const id = u.success ? (u.data.keyId ?? u.data.key?.id ?? null) : null;
       const status = u.success ? STATUS[u.data.status] : undefined;
       return u.success && id && status ? [{ tipo: "status" as const, instancia, chatJid: u.data.remoteJid, id, status }] : [];
+    });
+  }
+  if (evento === "group.update") {
+    // [{ id, subject }], do patch-nome-do-grupo da imagem da Evolution.
+    return lista.flatMap((d) => {
+      const g = z.object({ id: z.string(), subject: z.string() }).loose().safeParse(d);
+      const nome = g.success ? s(g.data.subject, 120)?.trim() : null;
+      return g.success && nome && JID_GRUPO.test(g.data.id) ? [{ tipo: "nome-do-grupo" as const, instancia, chatJid: g.data.id, nome }] : [];
     });
   }
   if (evento === "presence.update") {

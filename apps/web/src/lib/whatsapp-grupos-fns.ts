@@ -124,6 +124,8 @@ export const dadosDaConversa = createServerFn({ method: "GET" })
       if (c.grupo) {
         const g = await w.whatsapp.dadosDoGrupo(c.instancia, c.jid);
         if (g) {
+          // Grupo renomeado fora do Omni: abrir os dados já acerta o nome nas listas (0129).
+          if (g.nome) await withPerson(getPool(), personId, (db) => db.execute(sql`SELECT app.whatsapp_grupo_renomeado(${c.instancia}, ${c.jid}, ${g.nome})`));
           const meu = (c.linha ?? "").replace(/\D/g, "");
           const participantes = g.participantes
             .map((p): Participante => {
@@ -302,7 +304,7 @@ export const editarGrupo = createServerFn({ method: "POST" })
       if (data.descricao !== undefined) await w.mudarDescricaoDoGrupo(c.instancia, c.jid, data.descricao);
     });
     if (data.nome !== undefined) {
-      // O nome novo já na lista (o job dos perfis relê de 30 em 30 min); "Missão XXXX" liga à missão (0093).
+      // O nome novo já na lista (a conferência com o WhatsApp é diária); "Missão XXXX" liga à missão (0093).
       await withPerson(getPool(), personId, (db) => db.execute(sql`SELECT app.whatsapp_nome_do_grupo(${data.chatId}::uuid, ${data.nome})`));
     }
     await registrar(personId, "whatsapp.grupo_editado", data.chatId, { campos: [data.nome !== undefined && "nome", data.descricao !== undefined && "descricao"].filter(Boolean) });

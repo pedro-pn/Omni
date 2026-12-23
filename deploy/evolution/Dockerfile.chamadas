@@ -87,6 +87,12 @@ RUN node /tmp/omni-som/patch-figurinha-com-som.mjs \
     && node -e 'import("/evolution/node_modules/baileys/lib/index.js").then(() => console.log("BAILEYS_MODULE_LOAD_OK"))' \
     && node /tmp/omni-som/figurinha-com-som.test.mjs \
     && rm -r /tmp/omni-som
+# Grupo renomeado: o aviso saía com um nome de evento que o webhook não aceita (o Omni ficava com o nome antigo).
+COPY patch-nome-do-grupo.mjs nome-do-grupo.test.mjs /tmp/omni-grupo/
+RUN node /tmp/omni-grupo/patch-nome-do-grupo.mjs \
+    && node --check /evolution/dist/main.js && node --check /evolution/dist/main.mjs \
+    && node /tmp/omni-grupo/nome-do-grupo.test.mjs \
+    && rm -r /tmp/omni-grupo
 COPY --from=ponte *.mjs /evolution/node_modules/baileys/lib/omni-chamada/
 RUN node /evolution/node_modules/baileys/lib/omni-chamada/patch.mjs \
     && node --check /evolution/node_modules/baileys/lib/Socket/index.js \
@@ -109,6 +115,7 @@ LABEL com.filtrovali.patch-midia-em-fluxo="baileys-media-streaming-1"
 LABEL com.filtrovali.patch-status="evolution-status-no-autoread-3"
 LABEL com.filtrovali.patch-fila="baileys-offline-queue-4"
 LABEL com.filtrovali.patch-figurinha-som="baileys-sound-sticker-1"
+LABEL com.filtrovali.patch-nome-do-grupo="evolution-group-rename-1"
 LABEL com.filtrovali.app="omni"
 # Travas do Omni: chave geral forte e senha do banco; com a ponte ligada, token forte.
 ENTRYPOINT ["/bin/bash", "-c", "if [ ${#AUTHENTICATION_API_KEY} -lt 32 ]; then echo 'AUTHENTICATION_API_KEY ausente ou curta (mínimo 32)'; exit 1; fi; case \"$DATABASE_CONNECTION_URI\" in *evolution:@*) echo 'senha do banco da Evolution ausente'; exit 1;; esac; if [ -n \"$OMNI_CHAMADA_PONTE\" ] && [ ${#OMNI_CHAMADA_TOKEN} -lt 32 ]; then echo 'OMNI_CHAMADA_TOKEN ausente ou curto (mínimo 32)'; exit 1; fi; if [ -n \"$OMNI_ACOES_TOKEN\" ] && [ ${#OMNI_ACOES_TOKEN} -lt 32 ]; then echo 'OMNI_ACOES_TOKEN curto (mínimo 32)'; exit 1; fi; . ./Docker/scripts/deploy_database.sh && npm run start:prod"]
