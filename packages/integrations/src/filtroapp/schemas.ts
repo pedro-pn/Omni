@@ -111,8 +111,9 @@ export const eventoSchema = z.object({
   id: z.string(),
   type: z.string(),
   occurredAt: datetime,
-  projectId: z.string(),
-  projectCode: z.string(),
+  // Vazios quando o recurso não tem projeto (registro da Qualidade sem projeto, 23/12/2026).
+  projectId: z.string().nullable(),
+  projectCode: z.string().nullable(),
   resource: z.string(),
   resourceId: z.string(),
 });

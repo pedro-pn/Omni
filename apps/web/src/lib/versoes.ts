@@ -23,6 +23,8 @@ export const VERSOES: Versao[] = [
       "Gatilhos do WhatsApp: escolha as conversas e os grupos em que uma mensagem nova chama o seu robô do Grok Bot, sem ele precisar conferir de tempos em tempos. Fica no menu do perfil, em API e automações.",
     ],
     correcoes: [
+      "Missões: RDOs, etapas e registros da Qualidade do filtroAPP estavam demorando até 30 minutos para aparecer no Omni. Agora voltam a chegar em poucos minutos.",
+      "WhatsApp: a foto ou o vídeo de um status ou de uma conversa podia não abrir quando a conexão caía no meio. Agora o Omni tenta de novo sozinho.",
       "WhatsApp: o grupo renomeado no celular ou no WhatsApp Web continuava com o nome antigo no Omni. Agora o nome acompanha, e o grupo passa sozinho para a missão do número novo; o que você ligou à mão continua ligado.",
       "WhatsApp: a mensagem que chegava com a conversa aberta às vezes só aparecia depois de trocar de conversa e voltar. Agora aparece na hora, também depois de uma queda de conexão ou de o computador dormir.",
       "WhatsApp: bloquear um contato dava sempre \"O WhatsApp não aceitou agora. Tente de novo.\". Agora bloqueia e desbloqueia, e o Omni reconhece também quem você bloqueou pelo celular.",
