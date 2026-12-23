@@ -20,6 +20,7 @@ export const VERSOES: Versao[] = [
     novidades: [
       "WhatsApp: clique com o botão direito numa conversa para bloquear o contato ou apagar a conversa. Também estão nos dados da conversa.",
       "Apagar conversa tira as mensagens do Omni e do seu WhatsApp, em todos os seus aparelhos. A conversa só volta se chegar mensagem nova. Dos grupos, saia pelos dados do grupo.",
+      "Gatilhos do WhatsApp: escolha as conversas e os grupos em que uma mensagem nova chama o seu robô do Grok Bot, sem ele precisar conferir de tempos em tempos. Fica no menu do perfil, em API e automações.",
     ],
     correcoes: [
       "WhatsApp: a mensagem que chegava com a conversa aberta às vezes só aparecia depois de trocar de conversa e voltar. Agora aparece na hora, também depois de uma queda de conexão ou de o computador dormir.",

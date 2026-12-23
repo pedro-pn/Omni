@@ -133,6 +133,7 @@ services:
       WHATSAPP_WEBHOOK_URL: ${WHATSAPP_WEBHOOK_URL:-}
       # "real" só depois do inventário dos números e do comunicado ao time
       WHATSAPP_ENVIO: ${WHATSAPP_ENVIO:-ensaio}
+      GATILHOS_ENVIO: ${GATILHOS_ENVIO:-ensaio}
       # Alertas pedidos à IA (@IA, /alerta) e chave pública das notificações no celular
       IA_ALERTAS: ${IA_ALERTAS:-desligada}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
@@ -211,6 +212,7 @@ services:
       CHAMADAS_SERVICO_URL: ${CHAMADAS_SERVICO_URL:-}
       CHAMADAS_SERVICO_KEY: ${CHAMADAS_SERVICO_KEY:-}
       # Chave mestra das gravações cifradas (a mesma no web): sem ela, nada vai ao SharePoint
+      GATILHOS_ENVIO: ${GATILHOS_ENVIO:-ensaio}
       GRAVACOES_CHAVE_MESTRA: ${GRAVACOES_CHAVE_MESTRA:-}
       # Avisos das tarefas por e-mail e resumo semanal ("real" só em producao e com a caixa remetente)
       EMAIL_ENVIO: ${EMAIL_ENVIO:-ensaio}

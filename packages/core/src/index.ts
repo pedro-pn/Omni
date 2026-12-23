@@ -36,3 +36,4 @@ export * from "./limites.ts";
 export * from "./desempenho.ts";
 export * from "./incidentes.ts";
 export * from "./formatacao.ts";
+export * from "./gatilhos.ts";

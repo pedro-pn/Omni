@@ -19,7 +19,7 @@ function ApiEAutomacoes() {
   const { me } = Route.useRouteContext();
   return (
     <PaginaComTrilho me={me}>
-      <ChavesApi />
+      <ChavesApi comGatilhos={me.modulos.includes("whatsapp")} />
     </PaginaComTrilho>
   );
 }

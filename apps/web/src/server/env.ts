@@ -48,6 +48,8 @@ const schema = z
     WHATSAPP_WEBHOOK_URL: opcional(z.url({ protocol: /^https?$/ })),
     // Envio pelo WhatsApp: "desligado", "ensaio" (registra, não envia) ou "real" (só em produção).
     WHATSAPP_ENVIO: z.enum(["desligado", "ensaio", "real"]).default("ensaio"),
+    /** Gatilhos de automação (0128): chamar o webhook do robô de cada pessoa ("real" só na produção). */
+    GATILHOS_ENVIO: z.enum(["desligado", "ensaio", "real"]).default("ensaio"),
     // Agenda das tarefas por link privado (.ics). Mesma chave do Foco para os links migrados continuarem valendo.
     APPLE_CALENDAR_SIGNING_KEY: opcional(z.string().min(32)),
     // PDF dos relatórios (spec 038): o servidor busca no filtroAPP na hora (só leitura; mesmo token do worker).
@@ -99,6 +101,9 @@ const schema = z
       ctx.addIssue({ code: "custom", path: ["EMAIL_ENVIO"], message: "fora da produção, envio de e-mail só desligado ou em ensaio" });
     }
     // Fora da produção do Omni, nenhuma mensagem de WhatsApp sai de verdade.
+    if (ambiente !== "producao" && env.GATILHOS_ENVIO === "real") {
+      ctx.addIssue({ code: "custom", path: ["GATILHOS_ENVIO"], message: "fora da produção, gatilhos de automação só desligados ou em ensaio" });
+    }
     if (ambiente !== "producao" && env.WHATSAPP_ENVIO === "real") {
       ctx.addIssue({ code: "custom", path: ["WHATSAPP_ENVIO"], message: "fora da produção, envio pelo WhatsApp só desligado ou em ensaio" });
     }

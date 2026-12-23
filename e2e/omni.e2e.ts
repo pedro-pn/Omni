@@ -136,6 +136,38 @@ describe("Omni de ponta a ponta", () => {
     await owner.query("UPDATE people SET active = false WHERE email = $1", [email]);
   });
 
+  it("gatilho do WhatsApp: escolhe o grupo, guarda a chave cifrada e exclui", async () => {
+    const email = "e2e.gatilhos@omni.invalid";
+    const eu = await pessoa(email, ["operacao"]);
+    const instancia = `omni-e2egatilho${Date.now()}`;
+    const numero = (await owner.query("INSERT INTO whatsapp_numbers (instance_name, label, purpose, owner_person_id, status) VALUES ($1, 'Meu', 'outro', $2, 'conectado') RETURNING id", [instancia, eu])).rows[0].id;
+    await owner.query("INSERT INTO whatsapp_chats (number_id, jid, is_group, name, last_message_at) VALUES ($1, '120363000000000088@g.us', true, 'Grupo do robô', now())", [numero]);
+    const { page, erros } = await entrar(email);
+    await page.goto("/conta/api");
+    await page.getByRole("button", { name: "Novo gatilho" }).click();
+    await page.getByLabel("Nome", { exact: true }).fill("Robô de teste");
+    await page.getByLabel("URL do webhook").fill("https://api2.cursor.sh/automations/webhook/00000000-0000-4000-8000-000000000000");
+    await page.getByLabel("Chave do webhook").fill("Authorization: Bearer chave-de-teste");
+    await page.getByRole("button", { name: "Escolher conversas" }).click();
+    await page.getByRole("dialog").getByText("Grupo do robô").click();
+    await page.getByRole("dialog").getByRole("button", { name: "Adicionar" }).click();
+    await page.getByRole("button", { name: "Salvar gatilho" }).click();
+    await page.getByRole("button", { name: "Testar" }).waitFor();
+    const g = (await owner.query("SELECT chave_cifrada AS c FROM whatsapp_gatilhos WHERE person_id = $1", [eu])).rows;
+    expect(g).toHaveLength(1);
+    expect(g[0].c.includes("chave-de-teste")).toBe(false);
+    // Fora da produção, o teste não sai do Omni.
+    await page.getByRole("button", { name: "Testar" }).click();
+    await page.getByText("Este Omni está em ensaio").waitFor();
+    await page.getByRole("button", { name: "OK" }).click();
+    await page.getByRole("button", { name: "Excluir" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Excluir" }).click();
+    await expect.poll(async () => (await owner.query("SELECT count(*)::int AS n FROM whatsapp_gatilhos WHERE person_id = $1", [eu])).rows[0].n).toBe(0);
+    expect(erros).toEqual([]);
+    await owner.query("DELETE FROM whatsapp_chats WHERE number_id = $1", [numero]);
+    await owner.query("DELETE FROM whatsapp_numbers WHERE id = $1", [numero]);
+  });
+
   it("tarefa pela captura rápida: cria com data e prioridade e conclui", async () => {
     await pessoa("e2e.tarefas@omni.invalid", ["operacao"]);
     const { page, erros } = await entrar("e2e.tarefas@omni.invalid");

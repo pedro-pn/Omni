@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlarmClock, AtSign, Bell, BellRing, Bug, CheckCircle2, MessageSquare, PhoneMissed, ShieldAlert, Siren, SmilePlus, Sparkles, UserPlus } from "lucide-react";
+import { AlarmClock, AtSign, Bell, BellRing, Bug, CheckCircle2, MessageSquare, PhoneMissed, ShieldAlert, Siren, SmilePlus, Sparkles, UserPlus, Webhook } from "lucide-react";
 import { useState } from "react";
 
 import { listarAvisos, marcarAvisosLidos, type Aviso } from "../../lib/avisos-fns.ts";
@@ -19,6 +19,7 @@ const ICONE: Record<Aviso["tipo"], typeof Bell> = {
   chamada_perdida: PhoneMissed,
   risco: ShieldAlert,
   erro_sistema: Bug,
+  gatilho_falhou: Webhook,
 };
 
 function haQuanto(iso: string): string {
@@ -109,6 +110,8 @@ export function SinoAvisos({
                       } else if (a.tipo === "erro_sistema") {
                         // Erro do sistema (E09): a lista fica na Administração → Erros.
                         window.location.href = "/admin?aba=erros";
+                      } else if (a.tipo === "gatilho_falhou") {
+                        window.location.href = "/conta/api";
                       }
                     }}
                     className={`flex w-full gap-3 border-b border-linha px-4 py-3 text-left hover:bg-superficie-2 ${a.lido ? "" : "bg-floresta-clara"}`}

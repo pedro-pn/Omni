@@ -511,7 +511,7 @@ export const taskActivity = pgTable("task_activity", {
 });
 
 // 0011: avisos (o sino). Nascem de triggers ou do worker; a tela só marca como lido.
-export const TIPOS_AVISO = ["tarefa_atribuida", "tarefa_concluida", "tarefa_comentario", "tarefa_lembrete", "tarefa_mencao", "tarefa_reacao", "ia_alerta", "ia_pergunta", "teste_push", "chamada_perdida", "risco", "erro_sistema"] as const;
+export const TIPOS_AVISO = ["tarefa_atribuida", "tarefa_concluida", "tarefa_comentario", "tarefa_lembrete", "tarefa_mencao", "tarefa_reacao", "ia_alerta", "ia_pergunta", "teste_push", "chamada_perdida", "risco", "erro_sistema", "gatilho_falhou"] as const;
 
 export const notifications = pgTable("notifications", {
   id: uuid("id").primaryKey().default(sql`gen_random_uuid()`),
@@ -1931,4 +1931,35 @@ export const novidadesVistas = pgTable(
     vistaEm: timestamp("vista_em", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [primaryKey({ columns: [t.personId, t.novidade] })],
+);
+
+// ---------------------------------------------------------------- 0128: gatilhos de automação
+
+/** Mensagem nova numa conversa escolhida chama o robô da pessoa (webhook do Grok Bot). A chave fica cifrada. */
+export const whatsappGatilhos = pgTable("whatsapp_gatilhos", {
+  id: uuid("id").primaryKey(),
+  personId: uuid("person_id").notNull().references(() => people.id, { onDelete: "cascade" }),
+  nome: text("nome").notNull(),
+  url: text("url").notNull(),
+  chaveCifrada: bytea("chave_cifrada").notNull(),
+  ativo: boolean("ativo").notNull().default(true),
+  /** As mensagens que a pessoa manda pelo celular também avisam (as que saem pelo Omni, nunca). */
+  incluirMinhas: boolean("incluir_minhas").notNull().default(false),
+  avisadoEm: timestamp("avisado_em", { withTimezone: true }),
+  falhas: integer("falhas").notNull().default(0),
+  ultimoErro: text("ultimo_erro"),
+  tentarEm: timestamp("tentar_em", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const whatsappGatilhoConversas = pgTable(
+  "whatsapp_gatilho_conversas",
+  {
+    gatilhoId: uuid("gatilho_id").notNull().references(() => whatsappGatilhos.id, { onDelete: "cascade" }),
+    chatId: uuid("chat_id").notNull().references(() => whatsappChats.id, { onDelete: "cascade" }),
+    /** Só as mensagens que entraram depois disto avisam. */
+    avisadoAte: timestamp("avisado_ate", { withTimezone: true }).notNull().defaultNow(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.gatilhoId, t.chatId] })],
 );

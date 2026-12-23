@@ -24,7 +24,7 @@ export type Novidade = {
   soComputador?: boolean;
 };
 
-// A da versão 2026.12.23: de 23/12 a 29/12/2026, até a meia-noite de 30/12 em Brasília.
+// As da versão 2026.12.23: de 23/12 a 29/12/2026, até a meia-noite de 30/12 em Brasília.
 const ATE_30_12 = "2026-12-30T00:00:00-03:00";
 // As da versão 2026.12.22: de 22/12 a 28/12/2026, até a meia-noite de 29/12 em Brasília.
 const ATE_29_12 = "2026-12-29T00:00:00-03:00";
@@ -34,6 +34,19 @@ const ATE_25_12 = "2026-12-25T00:00:00-03:00";
 const ATE_16_12 = "2026-12-16T00:00:00-03:00";
 
 export const NOVIDADES: Novidade[] = [
+  {
+    id: "gatilhos-do-whatsapp",
+    titulo: "O WhatsApp chama o seu robô",
+    texto: "Usa o Grok Bot? Escolha as conversas e os grupos em que uma mensagem nova chama a sua rotina, sem ela precisar conferir de tempos em tempos. Fica no menu do perfil, em API e automações.",
+    imagem: {
+      src: "/novidades/gatilhos-do-whatsapp.gif",
+      largura: 720,
+      altura: 476,
+      alt: "Em API e automações, um gatilho novo recebe a URL e a chave do webhook, três grupos são escolhidos e o gatilho aparece ligado.",
+    },
+    ate: ATE_30_12,
+    modulo: "whatsapp",
+  },
   {
     id: "bloquear-e-apagar-conversa",
     titulo: "Bloqueie ou apague com o botão direito",
