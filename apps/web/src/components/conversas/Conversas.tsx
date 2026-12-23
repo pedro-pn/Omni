@@ -1403,6 +1403,8 @@ export function PainelConversa({
     queryFn: () => mensagensDaConversa({ data: { chatId: conversa.id } }),
     // Já vista: aparece na hora; o tempo real (e esta releitura) trazem o que mudou.
     staleTime: 15_000,
+    // Rede de segurança do tempo real, como na lista (só com a janela à vista).
+    refetchInterval: 30_000,
   });
   // Histórico baixado neste aparelho (só o dono do número): junta com o servidor sem repetir.
   const aparelho = useMensagensDoAparelho(conversa.id, conversa.numero.id, conversa.podeResponder, conversa.apagadaAte ?? null);

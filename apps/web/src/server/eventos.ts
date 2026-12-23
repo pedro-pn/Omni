@@ -1,9 +1,9 @@
 import { withPerson } from "@omni/db";
 import { sql } from "drizzle-orm";
-import pg from "pg";
 
 import { getPool } from "./db.ts";
 import { getEnv } from "./env.ts";
+import { criarEscuta, type Escuta } from "./escuta-do-banco.ts";
 
 /**
  * Tempo real por SSE. Uma conexão dedicada faz LISTEN em:
@@ -17,6 +17,8 @@ import { getEnv } from "./env.ts";
  *     Não é guardada no banco: o web lembra a última de cada conversa (para quem abre depois).
  *   - `omni_whatsapp_envio` (whatsapp-envio.ts, 02/12/2026): mensagem saindo pelo Omni, só a quem enviou
  *     (a conversa sobe na lista na hora, antes de o WhatsApp confirmar pelo webhook).
+ * Se a conexão cair, reabre sozinha e manda `recuperar` a todos: a tela relê o que chegou no meio.
+ * `pulso` a cada 25 s: a tela que fica sem ele reabre a conexão dela (lib/pulso.ts).
  * Os eventos levam só identificadores; o conteúdo é relido pela tela, com RLS.
  */
 
@@ -24,7 +26,8 @@ type Aviso = { missionId: string; channel: "interno" | "gerencial"; id: string }
 type Assinante = { personId: string; enviar: (evento: string, dados: unknown) => void };
 
 const assinantes = new Set<Assinante>();
-let ouvinte: Promise<pg.Client> | null = null;
+let escuta: Escuta | null = null;
+const CANAIS = ["omni_mensagens", "omni_avisos", "omni_whatsapp", "omni_chamadas", "omni_email", "omni_whatsapp_presenca", "omni_whatsapp_envio"] as const;
 
 async function podeVer(personId: string, aviso: Aviso): Promise<boolean> {
   try {
@@ -99,119 +102,109 @@ async function donoDoNumero(personId: string, numberId: string): Promise<boolean
   }
 }
 
-function iniciarOuvinte(): Promise<pg.Client> {
-  ouvinte ??= (async () => {
-    const client = new pg.Client({ connectionString: getEnv().DATABASE_URL_APP, application_name: "omni-sse" });
-    client.on("notification", (msg) => {
-      if (!msg.payload) return;
-      if (msg.channel === "omni_avisos") {
-        try {
-          const { personId } = JSON.parse(msg.payload) as { personId: string };
-          for (const a of assinantes) if (a.personId === personId) a.enviar("aviso", {});
-        } catch {
-          // aviso malformado: ignora
-        }
-        return;
-      }
-      if (msg.channel === "omni_chamadas") {
-        try {
-          const { personId, numberId, estado } = JSON.parse(msg.payload) as { personId: string; numberId: string; estado: string };
-          for (const a of assinantes) if (a.personId === personId) a.enviar("chamada", { numberId, estado });
-        } catch {
-          // evento malformado: ignora
-        }
-        return;
-      }
-      if (msg.channel === "omni_whatsapp") {
-        try {
-          const { chatId, numberId, agenda, nomes } = JSON.parse(msg.payload) as { chatId?: string | null; numberId?: string; agenda?: boolean; nomes?: boolean };
-          // Sem conversa: a agenda (0088) ou os nomes (whatsapp-perfis) do número mudaram. Só o dono
-          // recarrega as listas — quem acabou de conectar vê os nomes chegando (08/12/2026).
-          if (!chatId) {
-            if ((agenda || nomes) && numberId && UUID.test(numberId)) {
-              for (const a of assinantes) {
-                void donoDoNumero(a.personId, numberId).then((ok) => {
-                  if (ok) a.enviar("whatsapp-nomes", { numberId });
-                });
-              }
-            }
-            return;
-          }
+function aoAviso(canal: string, conteudo: string) {
+  if (canal === "omni_avisos") {
+    try {
+      const { personId } = JSON.parse(conteudo) as { personId: string };
+      for (const a of assinantes) if (a.personId === personId) a.enviar("aviso", {});
+    } catch {
+      // aviso malformado: ignora
+    }
+    return;
+  }
+  if (canal === "omni_chamadas") {
+    try {
+      const { personId, numberId, estado } = JSON.parse(conteudo) as { personId: string; numberId: string; estado: string };
+      for (const a of assinantes) if (a.personId === personId) a.enviar("chamada", { numberId, estado });
+    } catch {
+      // evento malformado: ignora
+    }
+    return;
+  }
+  if (canal === "omni_whatsapp") {
+    try {
+      const { chatId, numberId, agenda, nomes } = JSON.parse(conteudo) as { chatId?: string | null; numberId?: string; agenda?: boolean; nomes?: boolean };
+      // Sem conversa: a agenda (0088) ou os nomes (whatsapp-perfis) do número mudaram. Só o dono
+      // recarrega as listas — quem acabou de conectar vê os nomes chegando (08/12/2026).
+      if (!chatId) {
+        if ((agenda || nomes) && numberId && UUID.test(numberId)) {
           for (const a of assinantes) {
-            void veConversa(a.personId, chatId).then((ok) => {
-              if (ok) a.enviar("whatsapp", { chatId });
+            void donoDoNumero(a.personId, numberId).then((ok) => {
+              if (ok) a.enviar("whatsapp-nomes", { numberId });
             });
           }
-        } catch {
-          // evento malformado: ignora
         }
-        return;
-      }
-      if (msg.channel === "omni_whatsapp_envio") {
-        try {
-          const { personId, chatId, fase } = JSON.parse(msg.payload) as { personId: string; chatId: string; fase: string };
-          for (const a of assinantes) if (a.personId === personId) a.enviar("whatsapp-envio", { chatId, fase });
-        } catch {
-          // evento malformado: ignora
-        }
-        return;
-      }
-      if (msg.channel === "omni_whatsapp_presenca") {
-        try {
-          const { chatId, quem, estado, visto } = JSON.parse(msg.payload) as { chatId: string; quem: string; estado: PresencaNaConversa["estado"]; visto: string | null };
-          const p: PresencaNaConversa = { quem, estado, visto: visto ?? presencas.get(chatId)?.get(quem)?.visto ?? null, em: Date.now() };
-          lembrarPresenca(chatId, p);
-          for (const a of assinantes) {
-            void veConversaLembrando(a.personId, chatId).then((ok) => {
-              if (ok) a.enviar("presenca", { chatId, ...p });
-            });
-          }
-        } catch {
-          // evento malformado: ignora
-        }
-        return;
-      }
-      if (msg.channel === "omni_email") {
-        // E-mail novo na caixa pessoal (0067): só a dona da caixa.
-        try {
-          const { personId } = JSON.parse(msg.payload) as { personId: string };
-          for (const a of assinantes) if (a.personId === personId) a.enviar("email", {});
-        } catch {
-          // evento malformado: ignora
-        }
-        return;
-      }
-      if (msg.channel !== "omni_mensagens") return;
-      let aviso: Aviso;
-      try {
-        aviso = JSON.parse(msg.payload) as Aviso;
-      } catch {
         return;
       }
       for (const a of assinantes) {
-        void podeVer(a.personId, aviso).then((ok) => {
-          if (ok) a.enviar("mensagem", { missionId: aviso.missionId, channel: aviso.channel });
+        void veConversa(a.personId, chatId).then((ok) => {
+          if (ok) a.enviar("whatsapp", { chatId });
         });
       }
+    } catch {
+      // evento malformado: ignora
+    }
+    return;
+  }
+  if (canal === "omni_whatsapp_envio") {
+    try {
+      const { personId, chatId, fase } = JSON.parse(conteudo) as { personId: string; chatId: string; fase: string };
+      for (const a of assinantes) if (a.personId === personId) a.enviar("whatsapp-envio", { chatId, fase });
+    } catch {
+      // evento malformado: ignora
+    }
+    return;
+  }
+  if (canal === "omni_whatsapp_presenca") {
+    try {
+      const { chatId, quem, estado, visto } = JSON.parse(conteudo) as { chatId: string; quem: string; estado: PresencaNaConversa["estado"]; visto: string | null };
+      const p: PresencaNaConversa = { quem, estado, visto: visto ?? presencas.get(chatId)?.get(quem)?.visto ?? null, em: Date.now() };
+      lembrarPresenca(chatId, p);
+      for (const a of assinantes) {
+        void veConversaLembrando(a.personId, chatId).then((ok) => {
+          if (ok) a.enviar("presenca", { chatId, ...p });
+        });
+      }
+    } catch {
+      // evento malformado: ignora
+    }
+    return;
+  }
+  if (canal === "omni_email") {
+    // E-mail novo na caixa pessoal (0067): só a dona da caixa.
+    try {
+      const { personId } = JSON.parse(conteudo) as { personId: string };
+      for (const a of assinantes) if (a.personId === personId) a.enviar("email", {});
+    } catch {
+      // evento malformado: ignora
+    }
+    return;
+  }
+  if (canal !== "omni_mensagens") return;
+  let aviso: Aviso;
+  try {
+    aviso = JSON.parse(conteudo) as Aviso;
+  } catch {
+    return;
+  }
+  for (const a of assinantes) {
+    void podeVer(a.personId, aviso).then((ok) => {
+      if (ok) a.enviar("mensagem", { missionId: aviso.missionId, channel: aviso.channel });
     });
-    client.on("error", (error) => {
-      console.error("[sse] conexão de avisos caiu:", error.message);
-      ouvinte = null; // a próxima assinatura reabre
-    });
-    await client.connect();
-    await client.query("LISTEN omni_mensagens");
-    await client.query("LISTEN omni_avisos");
-    await client.query("LISTEN omni_whatsapp");
-    await client.query("LISTEN omni_chamadas");
-    await client.query("LISTEN omni_email");
-    await client.query("LISTEN omni_whatsapp_presenca");
-    await client.query("LISTEN omni_whatsapp_envio");
-    return client;
-  })().catch((error: unknown) => {
-    ouvinte = null;
-    throw error;
+  }
+}
+
+function iniciarOuvinte(): Promise<void> {
+  escuta ??= criarEscuta({
+    url: getEnv().DATABASE_URL_APP,
+    nome: "omni-sse",
+    canais: CANAIS,
+    aoAviso,
+    aoVoltar: () => {
+      for (const a of assinantes) a.enviar("recuperar", {});
+    },
   });
-  return ouvinte;
+  return escuta.garantir();
 }
 
 /** Resposta SSE para uma pessoa. Fecha quando o navegador desconecta. */
@@ -294,7 +287,7 @@ export async function abrirEventos(personId: string, signal: AbortSignal, opcoes
       manterLinha(personId, receber);
       linhaMantida = true;
       escrever("retry: 5000\n\n");
-      pulso = setInterval(() => escrever(": pulso\n\n"), 25_000);
+      pulso = setInterval(() => escrever("event: pulso\ndata: {}\n\n"), 25_000);
       signal.addEventListener("abort", () => {
         fechar();
         try {
