@@ -5,7 +5,7 @@ import { eq } from "drizzle-orm";
 import { z } from "zod";
 
 import { getPool } from "../../../../server/db.ts";
-import { foraDoArAgora, respostaPassageira } from "../../../../server/falhas-passageiras.ts";
+import { causaDoWhatsApp, foraDoArAgora, MARCA_CAUSA, respostaPassageira } from "../../../../server/falhas-passageiras.ts";
 import { personIdFromRequest } from "../../../../server/session.ts";
 import { getWhatsApp } from "../../../../server/whatsapp.ts";
 
@@ -45,7 +45,9 @@ export const Route = createFileRoute("/api/whatsapp/status/$id")({
         } catch (error) {
           // A Evolution reiniciando (deploy): só vira erro do sistema se durar.
           if (foraDoArAgora(error)) return respostaPassageira("", "vazio");
-          if (error instanceof WhatsAppError) return vazio(error.status === 404 ? 404 : 502);
+          if (error instanceof WhatsAppError && error.status === 404) return vazio(404);
+          // A causa vai para o erro do sistema e não sai para o navegador (server.ts). Sem cache: a falha passa.
+          if (error instanceof WhatsAppError) return new Response(null, { status: 502, headers: { "Cache-Control": "no-store", [MARCA_CAUSA]: causaDoWhatsApp(error) } });
           throw error;
         }
       },
