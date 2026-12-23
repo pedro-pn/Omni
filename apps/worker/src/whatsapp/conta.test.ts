@@ -93,4 +93,21 @@ describe.skipIf(!available)("controle da conversa vindo do celular", () => {
     expect((await owner.query("SELECT wa_id FROM whatsapp_messages WHERE chat_id = $1 ORDER BY wa_id", [chats.a])).rows.map((x) => x.wa_id)).toEqual(["V2"]);
     expect((await owner.query("SELECT last_preview FROM whatsapp_chats WHERE id = $1", [chats.a])).rows[0].last_preview).toBe("vale");
   });
+
+  it("temporária vencida que era um arquivo enviado pelo Omni também some (0127); o registro fica sem o texto e o nome", async () => {
+    await owner.query(
+      "INSERT INTO whatsapp_messages (chat_id, wa_id, from_me, kind, file_name, sent_at, expires_at) VALUES ($1, 'V3', true, 'documento', 'medicao.pdf', now() - interval '2 days', now() - interval '1 day')",
+      [chats.a],
+    );
+    await owner.query(
+      `INSERT INTO whatsapp_outbox (chat_id, person_id, body, file_name, file_mime, file_size, mode, status, wa_id)
+       SELECT c.id, n.owner_person_id, 'Segue a medição', 'medicao.pdf', 'application/pdf', 10, 'real', 'enviada', 'V3' FROM whatsapp_chats c JOIN whatsapp_numbers n ON n.id = c.number_id WHERE c.id = $1`,
+      [chats.a],
+    );
+    await apagarTemporariasVencidas(createWorkerDb(worker));
+    expect((await owner.query("SELECT 1 FROM whatsapp_messages WHERE chat_id = $1 AND wa_id = 'V3'", [chats.a])).rowCount).toBe(0);
+    expect((await owner.query("SELECT body, file_name, file_size::int FROM whatsapp_outbox WHERE chat_id = $1 AND wa_id = 'V3'", [chats.a])).rows).toEqual([
+      { body: "[mensagem temporária]", file_name: "[arquivo]", file_size: 10 },
+    ]);
+  });
 });

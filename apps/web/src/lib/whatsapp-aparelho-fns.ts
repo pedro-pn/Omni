@@ -3,7 +3,7 @@ import { schema, withPerson } from "@omni/db";
 import { lerMensagemEvolution, WhatsAppError } from "@omni/integrations/whatsapp";
 import { createServerFn } from "@tanstack/react-start";
 import { getRequest } from "@tanstack/react-start/server";
-import { and, eq, ne, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 
 import { getPool } from "../server/db.ts";
@@ -92,10 +92,22 @@ export const paginaDoHistorico = createServerFn({ method: "POST" })
       // Temporária já vencida não vem para o aparelho (o WhatsApp já apagou).
       .filter((m): m is MensagemDoHistorico => m !== null && !(m.expiracao && m.em.getTime() + m.expiracao * 1000 < Date.now()));
     const ids = await conversasDoHistorico(getPool(), personId, data.numberId, lidas);
+    // Conversa apagada no Omni (0126): o que é de antes não volta para o aparelho.
+    const c = schema.whatsappChats;
+    const apagadas = new Map(
+      ids.size
+        ? (
+            await withPerson(getPool(), personId, (db) =>
+              db.select({ id: c.id, ate: c.clearedAt }).from(c).where(and(inArray(c.id, [...new Set(ids.values())]), isNotNull(c.clearedAt))),
+            )
+          ).map((x) => [x.id, x.ate!] as const)
+        : [],
+    );
+    const guardadas = lidas.filter((m) => !((apagadas.get(ids.get(m.chatJid)!) ?? 0) >= m.em));
     return {
       paginas: pagina.paginas,
       total: pagina.total,
-      mensagens: lidas.map((m) => ({
+      mensagens: guardadas.map((m) => ({
         id: `h:${m.id}`,
         chatId: ids.get(m.chatJid)!,
         waId: m.id,

@@ -78,12 +78,15 @@ async function lerEstado(personId: string, numberId: string): Promise<Estado | u
   return pedido(db.transaction("sincronizacao").objectStore("sincronizacao").get(numberId)) as Promise<Estado | undefined>;
 }
 
-/** As `limite` mensagens mais recentes de uma conversa guardadas no aparelho, em ordem de envio. */
-export async function mensagensDoAparelho(personId: string, chatId: string, limite: number): Promise<{ mensagens: MensagemDoAparelho[]; haMais: boolean }> {
+/**
+ * As `limite` mensagens mais recentes de uma conversa guardadas no aparelho, em ordem de envio.
+ * `depoisDe`: conversa apagada até ali (0126), em qualquer aparelho — o que é de antes não aparece.
+ */
+export async function mensagensDoAparelho(personId: string, chatId: string, limite: number, depoisDe?: string | null): Promise<{ mensagens: MensagemDoAparelho[]; haMais: boolean }> {
   if (typeof indexedDB === "undefined") return { mensagens: [], haMais: false };
   const db = await banco(personId);
   const indice = db.transaction("mensagens").objectStore("mensagens").index("conversa");
-  const faixa = IDBKeyRange.bound([chatId, ""], [chatId, "￿"]);
+  const faixa = IDBKeyRange.bound([chatId, depoisDe ?? ""], [chatId, "￿"], Boolean(depoisDe));
   const lista: MensagemDoAparelho[] = [];
   return new Promise((resolve, reject) => {
     const c = indice.openCursor(faixa, "prev");
@@ -96,6 +99,18 @@ export async function mensagensDoAparelho(personId: string, chatId: string, limi
       cursor.continue();
     };
   });
+}
+
+/** Conversa apagada: tira do aparelho as mensagens dela até `ate` (sem data, todas). */
+export async function apagarConversaDoAparelho(personId: string, chatId: string, ate: string | null) {
+  if (typeof indexedDB === "undefined") return;
+  const t = (await banco(personId)).transaction("mensagens", "readwrite");
+  const c = t.objectStore("mensagens").index("conversa").openCursor(IDBKeyRange.bound([chatId, ""], [chatId, ate ?? "￿"]));
+  c.onsuccess = () => {
+    c.result?.delete();
+    c.result?.continue();
+  };
+  await fim(t);
 }
 
 /** Ao sair do Omni: tudo o que ele guardou neste aparelho (histórico e rascunhos do WhatsApp e dos e-mails). */

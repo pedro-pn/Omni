@@ -1,9 +1,11 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Ban, Bell, BellOff, Timer, X } from "lucide-react";
+import { Ban, Bell, BellOff, Timer, Trash2, X } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import type { ConversaResumo } from "../../lib/conversas-fns.ts";
-import { bloquearContato, mudarTemporarias, silenciarConversa } from "../../lib/whatsapp-acoes-fns.ts";
+import { guardarRascunho } from "../../lib/rascunhos.ts";
+import { apagarConversa, bloquearContato, mudarTemporarias, silenciarConversa } from "../../lib/whatsapp-acoes-fns.ts";
+import { apagarConversaDoAparelho, pessoaDoAparelho } from "../../lib/whatsapp-aparelho.ts";
 import { avisar, confirmar } from "../comum/Confirmacao.tsx";
 
 /**
@@ -32,6 +34,53 @@ function useAtualizarConversa() {
       void qc.invalidateQueries({ queryKey: ["whatsapp", "missao"] });
     },
   };
+}
+
+/** Bloquear e desbloquear: pergunta antes de bloquear e muda a lista quando o WhatsApp aceita. */
+export function useBloquearContato(conversa: ConversaResumo | null) {
+  const lista = useAtualizarConversa();
+  const m = useMutation({
+    mutationFn: (v: { chatId: string; bloquear: boolean }) => bloquearContato({ data: v }),
+    onSuccess: (_r, v) => lista.mudar(v.chatId, { bloqueada: v.bloquear }),
+    onSettled: lista.reler,
+  });
+  const alternar = async (aoFalhar?: (mensagem: string) => void) => {
+    if (!conversa) return;
+    const bloquear = !conversa.bloqueada;
+    if (bloquear && !(await confirmar(`Bloquear ${conversa.nome}?`, { detalhe: "Contatos bloqueados não podem ligar nem mandar mensagens para você.", confirmar: "Bloquear", perigo: true }))) return;
+    m.mutate({ chatId: conversa.id, bloquear }, { onError: (e) => aoFalhar?.(erroDe(e, "Não foi possível agora.")) });
+  };
+  return { alternar, enviando: m.isPending, erro: m.isError ? erroDe(m.error, "Não foi possível agora.") : null };
+}
+
+/** Apagar a conversa com uma pessoa (0126): pergunta antes; sai da lista, do rascunho e do histórico deste aparelho. */
+export function useApagarConversa(conversa: ConversaResumo | null) {
+  const qc = useQueryClient();
+  const lista = useAtualizarConversa();
+  const m = useMutation({
+    mutationFn: (chatId: string) => apagarConversa({ data: { chatId } }),
+    onSuccess: async (r, chatId) => {
+      guardarRascunho(chatId, "");
+      const eu = pessoaDoAparelho();
+      // Se o aparelho não deixar, a leitura dele já esconde o que é de antes (apagadaAte).
+      if (eu) await apagarConversaDoAparelho(eu, chatId, r.ate).catch(() => undefined);
+      qc.setQueryData<ConversaResumo[]>(["whatsapp", "conversas"], (l) => l?.filter((c) => c.id !== chatId));
+      for (const parte of ["mensagens", "detalhes", "busca"]) qc.removeQueries({ queryKey: ["whatsapp", parte, chatId] });
+      void qc.invalidateQueries({ queryKey: ["whatsapp", "favoritas"] });
+    },
+    onError: (e) => void avisar(erroDe(e, "Não foi possível apagar a conversa.")),
+    onSettled: lista.reler,
+  });
+  const apagar = async () => {
+    if (!conversa || m.isPending) return;
+    const ok = await confirmar(`Apagar a conversa com ${conversa.nome}?`, {
+      detalhe: "As mensagens saem do Omni e do seu WhatsApp, em todos os seus aparelhos, e não dá para recuperar. A outra pessoa continua com as dela.",
+      confirmar: "Apagar conversa",
+      perigo: true,
+    });
+    if (ok) m.mutate(conversa.id);
+  };
+  return { apagar, enviando: m.isPending };
 }
 
 /** Escolher por quanto tempo silenciar (ou voltar a avisar). */
@@ -105,7 +154,7 @@ export function DialogoSilenciar({ conversa, fechar }: { conversa: ConversaResum
   );
 }
 
-/** Nos dados da conversa: silenciar, mensagens temporárias e (com pessoa) bloquear. */
+/** Nos dados da conversa: silenciar, mensagens temporárias e (com pessoa) bloquear e apagar a conversa. */
 export function ControleNosDados({ conversa }: { conversa: ConversaResumo }) {
   const lista = useAtualizarConversa();
   const [silenciar, setSilenciar] = useState(false);
@@ -119,11 +168,8 @@ export function ControleNosDados({ conversa }: { conversa: ConversaResumo }) {
     },
     onSettled: lista.reler,
   });
-  const bloquear = useMutation({
-    mutationFn: (b: boolean) => bloquearContato({ data: { chatId: conversa.id, bloquear: b } }),
-    onSuccess: (_r, b) => lista.mudar(conversa.id, { bloqueada: b }),
-    onSettled: lista.reler,
-  });
+  const bloquear = useBloquearContato(conversa);
+  const apagar = useApagarConversa(conversa);
   if (!conversa.podeResponder) return null;
   const linha = "flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-superficie-2 disabled:opacity-60";
   return (
@@ -171,17 +217,19 @@ export function ControleNosDados({ conversa }: { conversa: ConversaResumo }) {
       {!conversa.grupo && (
         <button
           type="button"
-          disabled={bloquear.isPending}
-          onClick={async () =>
-            (conversa.bloqueada || (await confirmar(`Bloquear ${conversa.nome}?`, { detalhe: "Contatos bloqueados não podem ligar nem mandar mensagens para você.", confirmar: "Bloquear", perigo: true }))) &&
-            bloquear.mutate(!conversa.bloqueada)
-          }
+          disabled={bloquear.enviando}
+          onClick={() => void bloquear.alternar()}
           className={`${linha} ${conversa.bloqueada ? "" : "text-vermelho"}`}
         >
           <Ban size={18} aria-hidden /> {conversa.bloqueada ? `Desbloquear ${conversa.nome}` : `Bloquear ${conversa.nome}`}
         </button>
       )}
-      {bloquear.isError && <p className="px-4 pb-2 text-xs text-vermelho">{erroDe(bloquear.error, "Não foi possível agora.")}</p>}
+      {bloquear.erro && <p className="px-4 pb-2 text-xs text-vermelho">{bloquear.erro}</p>}
+      {!conversa.grupo && (
+        <button type="button" disabled={apagar.enviando} onClick={() => void apagar.apagar()} className={`${linha} text-vermelho`}>
+          <Trash2 size={18} aria-hidden /> Apagar conversa
+        </button>
+      )}
       {silenciar && <DialogoSilenciar conversa={conversa} fechar={() => setSilenciar(false)} />}
     </section>
   );
@@ -189,19 +237,14 @@ export function ControleNosDados({ conversa }: { conversa: ConversaResumo }) {
 
 /** No lugar da caixa de escrever, com o contato bloqueado (como no WhatsApp). */
 export function AvisoDeBloqueio({ conversa }: { conversa: ConversaResumo }) {
-  const lista = useAtualizarConversa();
-  const desbloquear = useMutation({
-    mutationFn: () => bloquearContato({ data: { chatId: conversa.id, bloquear: false } }),
-    onSuccess: () => lista.mudar(conversa.id, { bloqueada: false }),
-    onSettled: lista.reler,
-  });
+  const desbloquear = useBloquearContato(conversa);
   return (
     <footer className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1 border-t border-linha bg-superficie px-5 py-3 text-sm text-muted">
       <span>Você bloqueou este contato.</span>
-      <button type="button" onClick={() => desbloquear.mutate()} disabled={desbloquear.isPending} className="font-medium text-floresta-texto hover:underline disabled:opacity-60">
+      <button type="button" onClick={() => void desbloquear.alternar()} disabled={desbloquear.enviando} className="font-medium text-floresta-texto hover:underline disabled:opacity-60">
         Desbloquear
       </button>
-      {desbloquear.isError && <span className="w-full text-center text-vermelho">{erroDe(desbloquear.error, "Não foi possível agora.")}</span>}
+      {desbloquear.erro && <span className="w-full text-center text-vermelho">{desbloquear.erro}</span>}
     </footer>
   );
 }

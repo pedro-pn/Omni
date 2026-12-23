@@ -24,6 +24,8 @@ export type Novidade = {
   soComputador?: boolean;
 };
 
+// A da versão 2026.12.23: de 23/12 a 29/12/2026, até a meia-noite de 30/12 em Brasília.
+const ATE_30_12 = "2026-12-30T00:00:00-03:00";
 // As da versão 2026.12.22: de 22/12 a 28/12/2026, até a meia-noite de 29/12 em Brasília.
 const ATE_29_12 = "2026-12-29T00:00:00-03:00";
 // As da versão 2026.12.18: de 18/12 a 24/12/2026, até a meia-noite de 25/12 em Brasília.
@@ -32,6 +34,20 @@ const ATE_25_12 = "2026-12-25T00:00:00-03:00";
 const ATE_16_12 = "2026-12-16T00:00:00-03:00";
 
 export const NOVIDADES: Novidade[] = [
+  {
+    id: "bloquear-e-apagar-conversa",
+    titulo: "Bloqueie ou apague com o botão direito",
+    texto: "Clique com o botão direito numa conversa do WhatsApp para bloquear o contato ou apagar a conversa. Apagar vale também no seu celular e não tem volta; o Omni pergunta antes.",
+    imagem: {
+      src: "/novidades/bloquear-e-apagar-conversa.gif",
+      largura: 720,
+      altura: 476,
+      alt: "O botão direito numa conversa abre o menu com Bloquear contato e Apagar conversa; Apagar conversa pergunta antes e a conversa sai da lista.",
+    },
+    ate: ATE_30_12,
+    modulo: "whatsapp",
+    soComputador: true,
+  },
   {
     id: "email-com-formatacao",
     titulo: "E-mails com formatação completa",

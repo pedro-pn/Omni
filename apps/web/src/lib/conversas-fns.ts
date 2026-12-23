@@ -69,6 +69,8 @@ export type ConversaResumo = {
   temporarias?: number | null;
   /** Contato bloqueado pelo dono do número (0098). */
   bloqueada?: boolean;
+  /** Apagada pelo dono até este momento (ISO): o histórico do aparelho só mostra o que veio depois (0126). */
+  apagadaAte?: string | null;
   /** Mensagens do contato depois da última leitura desta pessoa (até 99; 0075). */
   naoLidas: number;
   /** A última mensagem é minha: o status dela (✓ enviada, ✓✓ entregue, ✓✓ azul lida), como no WhatsApp Web. */
@@ -275,6 +277,7 @@ async function resumir(db: Db, filtro: ReturnType<typeof and> | undefined, limit
     silenciadaAte: x.mutedUntil ? (Number.isFinite(x.mutedUntil.getTime()) ? x.mutedUntil.toISOString() : "sempre") : null,
     temporarias: x.ephemeralSeconds ?? null,
     bloqueada: Boolean(x.blockedAt),
+    apagadaAte: x.clearedAt?.toISOString() ?? null,
     naoLidas: contagens.get(x.id) ?? 0,
     minhaUltima: statusDaUltima(ultimas.get(x.id), x.lastMessageAt),
     marcadaNaoLida: leituras.get(x.id)?.markedUnread ?? false,
@@ -319,12 +322,13 @@ function statusDaUltima(u: { from_me: boolean; status: string | null; sent_at: s
 /**
  * Quem pareou o WhatsApp de novo tem as mesmas conversas no número antigo (removido, histórico parado)
  * e no novo (14/12/2026): na lista fica uma cópia de cada conversa (mesmo JID, mesmo dono) — a do número
- * que segue; sem ela, a do número removido mais novo.
+ * que segue; sem ela, a do número removido mais novo. Apagada no número que segue (0126), a cópia antiga
+ * também não aparece.
  */
 const semCopiaRepetidaDeNumeroRemovido = sql`NOT (${schema.whatsappNumbers.status} = 'removido' AND EXISTS (
   SELECT 1 FROM whatsapp_chats c2 JOIN whatsapp_numbers n2 ON n2.id = c2.number_id
    WHERE c2.jid = ${schema.whatsappChats.jid} AND n2.owner_person_id = ${schema.whatsappNumbers.ownerPersonId}
-     AND c2.last_message_at IS NOT NULL
+     AND (c2.last_message_at IS NOT NULL OR c2.cleared_at IS NOT NULL)
      AND (n2.status <> 'removido' OR n2.created_at > ${schema.whatsappNumbers.createdAt})))`;
 
 export const listarConversas = createServerFn({ method: "GET" }).handler(async (): Promise<ConversaResumo[]> => {

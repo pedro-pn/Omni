@@ -666,6 +666,23 @@ export class PonteDeAcoes {
     if (!(versaoNum(v?.version) > 0)) throw Object.assign(new Error('colecao_fora_de_sincronia'), { status: 409 });
   }
 
+  /**
+   * Bloquear ou desbloquear. O WhatsApp só aceita o @lid da pessoa em `jid` e, ao bloquear, o número em
+   * `pn_jid`; o updateBlockStatus do Baileys rc.9 manda só o número, e a resposta era sempre erro
+   * (corrigido depois no Baileys #2265 e no whatsmeow, que mandam assim).
+   */
+  async bloquear(l, jid, bloquear) {
+    const mapa = l.sock.signalRepository?.lidMapping;
+    const lid = semAparelho(jid.endsWith('@lid') ? jid : await mapa?.getLIDForPN(jid));
+    if (!/^\d{5,20}@lid$/.test(lid)) throw Object.assign(new Error('sem_lid'), { status: 409 });
+    const numero = bloquear ? semAparelho(jid.endsWith('@lid') ? await mapa?.getPNForLID(jid) : jid) : '';
+    await l.sock.query({
+      tag: 'iq',
+      attrs: { xmlns: 'blocklist', to: 's.whatsapp.net', type: 'set' },
+      content: [{ tag: 'item', attrs: { action: bloquear ? 'block' : 'unblock', jid: lid, ...(numero.endsWith('@s.whatsapp.net') ? { pn_jid: numero } : {}) } }],
+    });
+  }
+
   /** "online" (como o WhatsApp Web em foco) até `ate`; um relógio volta a "offline" quando vence. */
   async ficarOnline(l, ms) {
     l.onlineAte = Date.now() + ms;
@@ -939,13 +956,30 @@ export class PonteDeAcoes {
       }
       case 'bloqueados': {
         // A lista de bloqueados da conta (vale em todos os aparelhos).
-        const lista = await l.sock.fetchBlocklist();
-        return { bloqueados: (lista ?? []).map((j) => String(j ?? '').replace(/:\d+@/, '@')).filter((j) => PESSOA.test(j)).slice(0, 5000) };
+        // O WhatsApp responde pelo @lid, com o número ao lado (pn_jid), que o fetchBlocklist do rc.9
+        // descarta: sem ele, a conversa conhecida só pelo número parecia desbloqueada. Vão os dois.
+        const r = await l.sock.query({ tag: 'iq', attrs: { xmlns: 'blocklist', to: 's.whatsapp.net', type: 'get' } });
+        const filhos = (no, tag) => (Array.isArray(no?.content) ? no.content.filter((x) => x?.tag === tag) : []);
+        const jids = filhos(filhos(r, 'list')[0], 'item')
+          .flatMap((i) => [i.attrs?.jid, i.attrs?.pn_jid])
+          .map(semAparelho)
+          .filter((j) => PESSOA.test(j));
+        return { bloqueados: [...new Set(jids)].slice(0, 5000) };
       }
       case 'bloquear':
         if (!PESSOA.test(jid)) throw Object.assign(new Error('dados_invalidos'), { status: 400 });
-        await l.sock.updateBlockStatus(jid, corpo.bloquear === true ? 'block' : 'unblock');
+        await this.bloquear(l, jid, corpo.bloquear === true);
         return { ok: true };
+      case 'apagar-conversa': {
+        // Apagar a conversa em todos os aparelhos, como o WhatsApp Web (deleteChat, pela última mensagem).
+        // Só com pessoa: do grupo, primeiro se sai.
+        const u = corpo.ultima;
+        if (!PESSOA.test(jid) || !ID.test(String(u?.id ?? '')) || !(Number(u?.em) > 0)) throw Object.assign(new Error('dados_invalidos'), { status: 400 });
+        await this.exigirSincronizada(l, 'regular_high');
+        const lastMessages = [{ key: { remoteJid: jid, id: u.id, fromMe: u.fromMe === true }, messageTimestamp: Math.floor(Number(u.em) / 1000) }];
+        await l.sock.chatModify({ delete: true, lastMessages }, jid);
+        return { ok: true };
+      }
       case 'silenciar': {
         // Até quando (ms desde 1970), -1 = sempre, null = deixar de silenciar. Vale no celular também.
         const ate = corpo.ate === null ? null : Number(corpo.ate);

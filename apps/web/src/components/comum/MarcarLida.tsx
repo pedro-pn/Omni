@@ -62,7 +62,8 @@ export function useDeslizarLados({ direita, esquerda }: { direita?: AcaoDeslize;
   };
 }
 
-export type ItemDeMenu = { rotulo: string; icone?: LucideIcon; acao: () => void };
+/** `perigo`: ação que apaga ou bloqueia, em vermelho. */
+export type ItemDeMenu = { rotulo: string; icone?: LucideIcon; acao: () => void; perigo?: boolean };
 
 /** Menu do botão direito: abre onde o mouse está; fecha com Esc, clique fora ou rolagem. */
 export function useMenuDeContexto(itens: ItemDeMenu[]) {
@@ -95,9 +96,9 @@ export function useMenuDeContexto(itens: ItemDeMenu[]) {
             setPos(null);
             i.acao();
           }}
-          className="flex w-full items-center gap-2 px-3 py-2 text-left hover:bg-superficie-2"
+          className={`flex w-full items-center gap-2 px-3 py-2 text-left hover:bg-superficie-2 ${i.perigo ? "text-vermelho" : ""}`}
         >
-          {i.icone && <i.icone size={16} aria-hidden className="text-muted" />} {i.rotulo}
+          {i.icone && <i.icone size={16} aria-hidden className={i.perigo ? undefined : "text-muted"} />} {i.rotulo}
         </button>
       ))}
     </div>

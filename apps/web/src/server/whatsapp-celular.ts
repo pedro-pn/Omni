@@ -29,7 +29,7 @@ export async function noCelularDoDono(personId: string, chatId: string, fazer: (
 }
 
 /** A última mensagem que se vê na conversa (o WhatsApp pede para arquivar e marcar como lida). */
-async function ultimaMensagem(personId: string, chatId: string): Promise<{ id: string; fromMe: boolean; em: number } | null> {
+export async function ultimaMensagem(personId: string, chatId: string): Promise<{ id: string; fromMe: boolean; em: number } | null> {
   const m = schema.whatsappMessages;
   const [u] = await withPerson(getPool(), personId, (db) =>
     db
