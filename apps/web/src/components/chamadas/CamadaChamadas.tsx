@@ -3,6 +3,7 @@ import { useRouter, useRouterState } from "@tanstack/react-router";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import { receberPresenca, type EstadoPresenca } from "../../lib/presenca.ts";
+import { vigiarPulso } from "../../lib/pulso.ts";
 import { marcarEnvio, type FaseDoEnvio } from "../../lib/rascunhos.ts";
 import { recargasAgrupadas } from "../../lib/recarga-agrupada.ts";
 import { esperaParaReabrir, quandoResponder, suspeitarForaDoAr } from "../../lib/servidor-fora-do-ar.ts";
@@ -58,15 +59,27 @@ function useEventosAoVivo(ativo: boolean) {
     // com o que chegou no meio (09/12/2026).
     let caiu = abertura > 0;
     let desistir: (() => void) | undefined;
-    fonte.addEventListener("open", () => {
-      quedasSeguidas.current = 0;
-      if (!caiu) return;
-      caiu = false;
+    const recuperar = () => {
       listas.pedir(["whatsapp", "conversas"]);
       listas.pedir(["whatsapp", "missao"]);
       for (const queryKey of [["whatsapp", "mensagens"], ["mensagens"], ["canais"], ["nao-lidas"], ["chamadas"], ["caixa"], ["unica"], ["avisos"], ["tarefas"]])
         void queryClient.invalidateQueries({ queryKey });
+    };
+    // Conexão "aberta" que parou de receber (notebook que dormiu, rede trocada): abre outra (23/12/2026).
+    const vigia = vigiarPulso(() => {
+      // Fechada de vez, quem reabre é o `quandoResponder` abaixo.
+      if (fonte.readyState !== EventSource.CLOSED) setAbertura((n) => n + 1);
     });
+    fonte.addEventListener("pulso", vigia.sinal);
+    fonte.addEventListener("open", () => {
+      vigia.sinal();
+      quedasSeguidas.current = 0;
+      if (!caiu) return;
+      caiu = false;
+      recuperar();
+    });
+    // O servidor ficou um tempo sem ouvir o banco e voltou: relê o que chegou no meio.
+    fonte.addEventListener("recuperar", recuperar);
     fonte.addEventListener("error", () => {
       caiu = true;
       suspeitarForaDoAr();
@@ -137,6 +150,7 @@ function useEventosAoVivo(ativo: boolean) {
     });
     return () => {
       desistir?.();
+      vigia.encerrar();
       fonte.close();
       listas.encerrar();
       conversaAberta.encerrar();

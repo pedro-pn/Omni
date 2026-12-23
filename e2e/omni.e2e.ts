@@ -312,6 +312,39 @@ describe("Omni de ponta a ponta", () => {
     }
   });
 
+  it("WhatsApp: a mensagem que chega aparece na conversa aberta, também depois de cair a escuta do banco", async () => {
+    const email = `e2e.aovivo.${Date.now()}@omni.invalid`;
+    const eu = await pessoa(email, ["operacao"]);
+    const instancia = `omni-e2e${Date.now()}`;
+    await owner.query("INSERT INTO whatsapp_numbers (instance_name, label, purpose, owner_person_id, phone, status) VALUES ($1, 'Meu número', 'outro', $2, '5547900000087', 'conectado')", [instancia, eu]);
+    const chega = (id: string, texto: string) =>
+      owner.query("SELECT app.whatsapp_registrar_mensagem($1, '5547900000062@s.whatsapp.net', NULL, false, '5547900000062', $2, false, NULL, 'Contato Ao Vivo', 'texto', $3, NULL, now())", [instancia, id, texto]);
+    const app = new pg.Client({ connectionString: env.DATABASE_URL_APP });
+    try {
+      await chega("VIVO1", "Mensagem um");
+      const { page, erros } = await entrar(email, "/?ver=conversas");
+      const naConversa = (texto: string) => page.locator("[data-msg]").filter({ hasText: texto });
+      await page.getByRole("button", { name: /Contato Ao Vivo/ }).first().click();
+      await naConversa("Mensagem um").waitFor();
+      await page.waitForTimeout(1500); // o tempo real abre
+      await chega("VIVO2", "Mensagem dois");
+      await naConversa("Mensagem dois").waitFor({ timeout: 5_000 });
+      // A escuta cai e a mensagem chega com ela fora: aparece quando volta, sem trocar de conversa.
+      await app.connect();
+      await app.query("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE application_name = 'omni-sse'");
+      await chega("VIVO3", "Mensagem três");
+      await naConversa("Mensagem três").waitFor({ timeout: 8_000 });
+      await chega("VIVO4", "Mensagem quatro");
+      await naConversa("Mensagem quatro").waitFor({ timeout: 5_000 });
+      expect(erros).toEqual([]);
+    } finally {
+      await app.end().catch(() => undefined);
+      await owner.query("DELETE FROM whatsapp_chats WHERE number_id IN (SELECT id FROM whatsapp_numbers WHERE instance_name = $1)", [instancia]);
+      await owner.query("DELETE FROM whatsapp_numbers WHERE instance_name = $1", [instancia]);
+      await owner.query("UPDATE people SET active = false WHERE email = $1", [email]);
+    }
+  });
+
   it("e-mail: formata, põe tabela e imagem, mostra a miniatura do anexo e guarda o rascunho ao trocar de aba", async () => {
     const email = `e2e.email.${Date.now()}@omni.invalid`;
     const eu = await pessoa(email, ["diretoria"]);
