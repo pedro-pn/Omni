@@ -79,4 +79,25 @@ describe.skipIf(!available)("grupo da missão pelo nome", () => {
     const pessoa = (await owner.query("INSERT INTO whatsapp_chats (number_id, jid, is_group, name) VALUES ($1, '5547900000099@s.whatsapp.net', false, $2) RETURNING id", [numero, `Missão ${m1.code}`])).rows[0].id;
     expect(await ligadas(pessoa)).toEqual([]);
   });
+
+  it("renomeado para outra missão: a ligação automática antiga sai, a feita à mão fica (0129)", async () => {
+    const [velha, nova, aMao] = [await missao(), await missao(), await missao()];
+    const g = await grupo(`Missão ${velha.code} - Cliente Fictício`);
+    await owner.query("INSERT INTO whatsapp_chat_missions (chat_id, mission_id, linked_by) VALUES ($1, $2, $3)", [g, aMao.id, dono]);
+    const jid = (await owner.query("SELECT jid FROM whatsapp_chats WHERE id = $1", [g])).rows[0].jid;
+    const renomear = async (nome: string, instancia = `omni-grp${tag}`) =>
+      (await owner.query("SELECT app.whatsapp_grupo_renomeado($1, $2, $3) AS mudou", [instancia, jid, nome])).rows[0].mudou;
+    // Nome sem número de missão não desliga nada.
+    expect(await renomear("Obra do cliente")).toBe(true);
+    expect((await ligadas(g)).sort()).toEqual([velha.id, aMao.id].sort());
+    expect(await renomear(`Missão ${nova.code} - Cliente Fictício`)).toBe(true);
+    expect((await ligadas(g)).sort()).toEqual([nova.id, aMao.id].sort());
+    // Mesmo nome, nome vazio e outro número: nada muda.
+    expect(await renomear(`Missão ${nova.code} - Cliente Fictício`)).toBe(false);
+    expect(await renomear("  ")).toBe(false);
+    expect(await renomear("Outro", "omni-inexistente")).toBe(false);
+    // Já ligado à mão à missão do nome novo: a ligação à mão continua, sem duplicar.
+    expect(await renomear(`Missão ${aMao.code}`)).toBe(true);
+    expect((await owner.query("SELECT mission_id, linked_by FROM whatsapp_chat_missions WHERE chat_id = $1", [g])).rows).toEqual([{ mission_id: aMao.id, linked_by: dono }]);
+  });
 });

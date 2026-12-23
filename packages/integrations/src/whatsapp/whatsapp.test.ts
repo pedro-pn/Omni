@@ -374,6 +374,10 @@ describe("eventos do webhook", () => {
       { tipo: "presenca", instancia: "omni-abc123", chatJid: "120363000000000001@g.us", lid: null, quem: "5547900000011@s.whatsapp.net", estado: "digitando", visto: null },
       { tipo: "presenca", instancia: "omni-abc123", chatJid: "120363000000000001@g.us", lid: null, quem: "123456789012345@lid", estado: "offline", visto: new Date(1764500000 * 1000) },
     ]);
+    // Grupo renomeado (patch-nome-do-grupo): só grupo com nome.
+    expect(lerEventoWebhook({ event: "group.update", instance: "omni-abc123", data: [{ id: "120363000000000001@g.us", subject: " Missão 1234 - Cliente " }, { id: "120363000000000002@g.us" }, { id: "5547900000011@s.whatsapp.net", subject: "Pessoa" }] })).toEqual([
+      { tipo: "nome-do-grupo", instancia: "omni-abc123", chatJid: "120363000000000001@g.us", nome: "Missão 1234 - Cliente" },
+    ]);
     expect(lerEventoWebhook({ event: "presence.update", instance: "omni-abc123", data: { id: "status@broadcast", presences: { "5547900000011@s.whatsapp.net": { lastKnownPresence: "available" } } } })).toEqual([]);
     expect(lerEventoWebhook({ event: "connection.update", instance: "omni-abc123", data: { instance: "omni-abc123", state: "open", wuid: "5547999990000@s.whatsapp.net", profileName: "Operação" } })).toEqual([
       { tipo: "conexao", instancia: "omni-abc123", estado: "conectado", telefone: "5547999990000", nomePerfil: "Operação", motivo: null },

@@ -27,7 +27,7 @@ import { conferirAtraso } from "./whatsapp/atraso.ts";
 import { conferirNumeros } from "./whatsapp/estado.ts";
 import { sincronizarPessoasDoEntra } from "./entra/pessoas.ts";
 import { completarContextoAntigo, recuperarRecentes } from "./whatsapp/historico.ts";
-import { atualizarPerfis } from "./whatsapp/perfis.ts";
+import { atualizarPerfis, conferirNomesDosGrupos } from "./whatsapp/perfis.ts";
 import { lerAgendas } from "./whatsapp/agenda.ts";
 import { lerLigacoesDoCelular } from "./whatsapp/ligacoes-do-celular.ts";
 import { agendarAoConectar, FILA_AO_CONECTAR, ouvirConexoesDoWhatsApp } from "./whatsapp/ao-conectar.ts";
@@ -84,6 +84,7 @@ import { ehFalhaPassageira, FALHAS_PASSAGEIRAS_PARA_AVISAR } from "@omni/core";
  *   whatsapp-recuperar 10 min  relê as últimas 2 h na Evolution e grava o que o webhook perdeu
  *   whatsapp-contexto  1 h     uma vez por número: completa citação e marcações dos últimos 30 dias (0105)
  *   whatsapp-perfis    30 min  nome dos grupos e endereço da foto das conversas (lista da Evolution)
+ *   whatsapp-nomes-dos-grupos  05:10  nome atual de todos os grupos, dito pelo WhatsApp (grupo renomeado; 0129)
  *   whatsapp-agenda    6 h     contatos salvos na agenda do celular (ponte de ações; 0088)
  *   whatsapp-ligacoes 30 min  ligações do celular: histórico do pareamento e as de depois da conexão (ponte; 0108)
  *   whatsapp-ao-conectar  aviso  número que acabou de conectar: nomes, fotos, agenda e ligações dele em 20 s, 3 e 10 min (0106, 0108)
@@ -319,6 +320,8 @@ if (env.WHATSAPP_EVOLUTION_URL && env.WHATSAPP_EVOLUTION_KEY) {
   // Uma vez por número (0105): completa citação e marcações das mensagens dos últimos 30 dias.
   await tarefa("whatsapp-contexto", "25 * * * *", () => completarContextoAntigo(db, evolution));
   await tarefa("whatsapp-perfis", "*/30 * * * *", () => atualizarPerfis(db, evolution));
+  // A Evolution lê a foto de cada grupo junto: só de madrugada, não a cada partida.
+  await tarefa("whatsapp-nomes-dos-grupos", "10 5 * * *", () => conferirNomesDosGrupos(db, evolution), false);
   // Mensagens temporárias vencidas somem do Omni como somem do WhatsApp (0098).
   await tarefa("whatsapp-temporarias", "*/10 * * * *", () => apagarTemporariasVencidas(db));
   const ponte = env.WHATSAPP_ACOES_URL && env.WHATSAPP_ACOES_TOKEN ? new PonteDeAcoes({ url: env.WHATSAPP_ACOES_URL, token: env.WHATSAPP_ACOES_TOKEN }) : null;

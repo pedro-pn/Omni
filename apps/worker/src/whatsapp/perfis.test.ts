@@ -4,7 +4,7 @@ import { createPool, createWorkerDb, migrate } from "@omni/db";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { atualizarPerfis } from "./perfis.ts";
+import { atualizarPerfis, conferirNomesDosGrupos } from "./perfis.ts";
 
 /** Nome dos grupos (whatsapp-perfis): o grupo sem nome pega o nome pelos dados do grupo. */
 const urls = {
@@ -96,6 +96,29 @@ describe.skipIf(!available)("nome dos grupos", () => {
     expect(porGrupo).toBe(0);
     const nomes = (await owner.query<{ jid: string; name: string | null }>("SELECT jid, name FROM whatsapp_chats WHERE number_id = $1", [numero])).rows;
     expect(Object.fromEntries(nomes.map((n) => [n.jid, n.name]))).toEqual({ [semNome]: "Obra A", [outroGrupo]: "Obra B", [comNome]: "Já tem nome" });
+  });
+
+  it("grupo renomeado no WhatsApp: a lista antiga não vale por cima; a conferência diária acerta (0129)", async () => {
+    const db = createWorkerDb(worker);
+    const nome = async (jid: string) => (await owner.query<{ name: string }>("SELECT name FROM whatsapp_chats WHERE number_id = $1 AND jid = $2", [numero, jid])).rows[0]!.name;
+    await owner.query("UPDATE whatsapp_chats SET name = 'Obra antiga' WHERE number_id = $1", [numero]);
+    const r = await conferirNomesDosGrupos(db, {
+      nomesDosGrupos: async (inst: string) => {
+        if (inst !== instancia) return [];
+        // Trocado enquanto a leitura corria: o nome da leitura já é velho.
+        await owner.query("UPDATE whatsapp_chats SET name = 'Trocado agora' WHERE number_id = $1 AND jid = $2", [numero, comNome]);
+        return [{ jid: semNome, nome: "Obra nova" }, { jid: comNome, nome: "Leitura velha" }];
+      },
+    });
+    expect(r.renomeados).toBe(1);
+    expect(await nome(semNome)).toBe("Obra nova");
+    expect(await nome(comNome)).toBe("Trocado agora");
+    // A lista de conversas da Evolution segue com o nome de quando a conversa foi criada.
+    await atualizarPerfis(db, {
+      conversas: async (inst: string) => (inst === instancia ? [{ jid: semNome, grupo: true, nome: "Obra antiga", foto: null, ultimaEm: null }] : []),
+      contatos: async () => [],
+    });
+    expect(await nome(semNome)).toBe("Obra nova");
   });
 
   it("nome novo avisa a tela do dono na hora (08/12/2026); sem mudança, não avisa", async () => {
