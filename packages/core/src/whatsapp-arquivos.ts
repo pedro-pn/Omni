@@ -127,3 +127,11 @@ export function comoSaiNoWhatsApp(mimetype: string): ComoSaiNoWhatsApp {
   if (/^audio\/(mpeg|ogg|mp4|aac|amr)$/.test(mimetype)) return "audio";
   return "documento";
 }
+
+/**
+ * Áudio que precisa sair como mensagem de voz (28/12/2026). No envio de arquivo, a Evolution ignora o
+ * tipo informado e o refaz pela extensão: a voz encaminhada (OGG) saía como `audio/ogg`, sem o
+ * `codecs=opus` que o WhatsApp exige, e o AAC como `audio/x-aac` ou `false`. O caminho da voz converte
+ * para Opus e manda o tipo certo. MP3, M4A e AMR saem certos como arquivo de áudio.
+ */
+export const saiComoVoz = (mimetype: string): boolean => /^audio\/(ogg|aac)$/.test(mimetype);
