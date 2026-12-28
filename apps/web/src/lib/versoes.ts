@@ -18,7 +18,7 @@ export const VERSOES: Versao[] = [
   {
     numero: "2026.12.28",
     novidades: ["Entrar: o botão da Microsoft agora tem o símbolo e o visual da Microsoft, como no Precifica."],
-    correcoes: [],
+    correcoes: ["Administração: marcar um perfil de alguém mais abaixo na lista de Pessoas deixava a tela toda verde. Corrigido."],
   },
   {
     numero: "2026.12.23",

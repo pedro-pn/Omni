@@ -130,7 +130,7 @@ export function Pessoas({ meuId, souAdmin }: { meuId: string; souAdmin: boolean 
                   return (
                     <label
                       key={perfil}
-                      className={`flex cursor-pointer items-center gap-1.5 rounded-full border px-3 py-1 text-sm ${
+                      className={`relative flex cursor-pointer items-center gap-1.5 rounded-full border px-3 py-1 text-sm focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-floresta ${
                         marcado ? "border-floresta bg-floresta-clara text-floresta-texto" : "border-linha"
                       } ${bloqueado ? "cursor-not-allowed opacity-60" : ""}`}
                     >

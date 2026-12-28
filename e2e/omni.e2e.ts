@@ -213,6 +213,16 @@ describe("Omni de ponta a ponta", () => {
     await adm.page.goto("/admin?aba=desempenho");
     await adm.page.getByRole("heading", { name: "Tempo por rota e ação" }).waitFor();
     await adm.page.getByRole("heading", { name: "Consultas mais lentas no banco" }).waitFor();
+    // Marcar o perfil de quem está no fim da lista não rola a página para fora da tela (28/12/2026: ficava tudo verde).
+    const alvo = "e2e.perfil@omni.invalid";
+    const alvoId = await pessoa(alvo, []);
+    await owner.query("UPDATE people SET display_name = 'zzz e2e perfil' WHERE id = $1", [alvoId]);
+    await adm.page.setViewportSize({ width: 1280, height: 400 });
+    await adm.page.goto("/admin?aba=pessoas");
+    const cartao = adm.page.locator("li", { hasText: alvo });
+    await cartao.locator("label", { hasText: "Operação" }).click();
+    await expect.poll(() => cartao.getByRole("checkbox", { name: "Operação" }).isChecked()).toBe(true);
+    expect(await adm.page.evaluate(() => document.querySelector("div.fixed.inset-0")!.scrollTop)).toBe(0);
     // Saúde (E20).
     await adm.page.goto("/admin?aba=saude");
     await adm.page.getByRole("heading", { name: /Tarefas automáticas/ }).waitFor();

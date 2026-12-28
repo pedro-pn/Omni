@@ -34,7 +34,9 @@ export function PaginaComTrilho({ me, ativa = null, children }: { me: Me; ativa?
         onNotificacoes={() => setNotificacoesAbertas(true)}
       />
       {notificacoesAbertas && <NotificacoesApp fechar={() => setNotificacoesAbertas(false)} />}
-      <div className="min-h-0 overflow-y-auto bg-fundo">{children}</div>
+      {/* `relative`: sem ele, um campo escondido (`sr-only`, posição absoluta) media a partir da tela toda, e o
+          foco nele rolava a página inteira para fora — só sobrava o verde do fundo (28/12/2026). */}
+      <div className="relative min-h-0 overflow-y-auto bg-fundo">{children}</div>
     </div>
   );
 }
