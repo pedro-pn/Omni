@@ -20,5 +20,8 @@ describe("gatilhos de automação", () => {
     expect(await chamarGatilho("https://api2.cursor.sh/x", "k", {}, async () => new Response("segredo", { status: 401 }))).toMatchObject({ ok: false, erro: expect.stringContaining("chave") });
     expect(await chamarGatilho("https://api2.cursor.sh/x", "k", {}, async () => new Response(null, { status: 302 }))).toMatchObject({ ok: false });
     expect(await chamarGatilho("https://api2.cursor.sh/x", "k", {}, async () => Promise.reject(new Error("rede")))).toEqual({ ok: false, erro: "O Grok não respondeu." });
+    const openbot = "https://hooks.openbot.run/v1/webhooks/x";
+    expect(await chamarGatilho(openbot, "k", {}, async () => new Response(null, { status: 503 }))).toMatchObject({ ok: false, erro: expect.stringContaining("OpenBot está desligado") });
+    expect(await chamarGatilho(openbot, "k", {}, async () => new Response(null, { status: 401 }))).toMatchObject({ ok: false, erro: expect.stringContaining("O OpenBot recusou a chave") });
   });
 });

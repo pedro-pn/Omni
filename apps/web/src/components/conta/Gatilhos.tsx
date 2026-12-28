@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { MAX_CONVERSAS_DO_GATILHO, MAX_GATILHOS } from "@omni/core";
+import { MAX_CONVERSAS_DO_GATILHO, MAX_GATILHOS, separarChaveDoEndereco } from "@omni/core";
 import { Plus, Webhook, X } from "lucide-react";
 import { useState } from "react";
 
@@ -9,7 +9,7 @@ import { Carregando } from "../comum/Carregando.tsx";
 import { avisar, confirmar } from "../comum/Confirmacao.tsx";
 import { EscolherConversas } from "../conversas/EscolherConversas.tsx";
 
-/** API e automações → Gatilhos do WhatsApp (0128): mensagem nova numa conversa escolhida chama o robô (Grok Bot). */
+/** API e automações → Gatilhos do WhatsApp (0128): mensagem nova numa conversa escolhida chama o robô (Grok Bot ou OpenBot). */
 
 const data = (iso: string) => new Date(iso).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", timeZone: "America/Sao_Paulo" });
 const erroDe = (e: unknown) => (e instanceof Error && e.message ? e.message : "Não foi possível concluir. Tente de novo.");
@@ -31,7 +31,7 @@ export function Gatilhos() {
     mutationFn: (id: string) => testarGatilho({ data: { id } }),
     onSuccess: (r) => {
       reler();
-      void avisar(r.enviado ? "O Grok aceitou o teste. Confira na conversa do robô se a rotina começou." : "Este Omni está em ensaio: o gatilho está certo, mas o aviso não saiu.");
+      void avisar(r.enviado ? `O ${r.robo} aceitou o teste. Confira na conversa do robô se a rotina começou.` : "Este Omni está em ensaio: o gatilho está certo, mas o aviso não saiu.");
     },
     onError: (e) => void avisar(erroDe(e)),
   });
@@ -44,7 +44,7 @@ export function Gatilhos() {
         <Webhook size={18} aria-hidden /> Gatilhos do WhatsApp
       </h2>
       <p className="mt-1 text-sm text-muted">
-        Quando chega mensagem nas conversas que você escolher, o Omni chama a sua rotina do Grok Bot. As mensagens seguidas viram um aviso só, em até 2 minutos. O aviso leva o link da
+        Quando chega mensagem nas conversas que você escolher, o Omni chama a sua rotina do Grok Bot ou do OpenBot. As mensagens seguidas viram um aviso só, em até 2 minutos. O aviso leva o link da
         conversa, sem o texto, o nome nem o telefone.
       </p>
       {gatilhos.isLoading && <Carregando className="mt-2" />}
@@ -118,6 +118,11 @@ function Formulario({ inicial, conversas, nomeDe, fechar, salvo }: { inicial: Ra
   const [r, setR] = useState(inicial);
   const [escolhendo, setEscolhendo] = useState(false);
   const mudar = (v: Partial<Rascunho>) => setR((x) => ({ ...x, ...v }));
+  // A URL do OpenBot traz a chave no fim: vai para o campo dela, que não fica à vista.
+  const mudarUrl = (texto: string) => {
+    const { url, chave } = separarChaveDoEndereco(texto);
+    mudar(chave ? { url, chave } : { url });
+  };
   const salvar = useMutation({
     mutationFn: () => salvarGatilho({ data: r }),
     onSuccess: () => {
@@ -140,7 +145,10 @@ function Formulario({ inicial, conversas, nomeDe, fechar, salvo }: { inicial: Ra
         </label>
         <label className="grid gap-1">
           URL do webhook
-          <input value={r.url} onChange={(e) => mudar({ url: e.target.value })} required type="url" inputMode="url" autoComplete="off" placeholder="https://api2.cursor.sh/automations/webhook/…" className={campo} />
+          <input value={r.url} onChange={(e) => mudarUrl(e.target.value)} required type="url" inputMode="url" autoComplete="off" placeholder="https://…" className={campo} />
+          <span className="text-xs text-muted">
+            No Grok Bot, copie a URL e a chave da rotina. No OpenBot, gere o segredo da rotina, toque em “Sender cannot sign?” e cole aqui a URL que aparece: a chave vem junto.
+          </span>
         </label>
         <label className="grid gap-1">
           Chave do webhook
@@ -150,7 +158,7 @@ function Formulario({ inicial, conversas, nomeDe, fechar, salvo }: { inicial: Ra
             required={!r.id}
             type="password"
             autoComplete="new-password"
-            placeholder={r.id ? "Em branco, mantém a chave atual" : "Copie na rotina do Grok Bot"}
+            placeholder={r.id ? "Em branco, mantém a chave atual" : "Copie na rotina do robô"}
             className={campo}
           />
         </label>

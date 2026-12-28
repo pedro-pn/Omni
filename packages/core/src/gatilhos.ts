@@ -1,16 +1,31 @@
 /**
  * Gatilhos de automação (23/12/2026): mensagem nova numa conversa escolhida do WhatsApp chama o robô da
- * própria pessoa (rotina do Grok Bot com gatilho de webhook), em vez de ele conferir de tempos em tempos.
+ * própria pessoa (rotina do Grok Bot ou do OpenBot com webhook), em vez de ele conferir de tempos em tempos.
  * O aviso leva só o id e o link da conversa e quantas mensagens chegaram: nada de texto, nome ou telefone.
  */
 
 export const MAX_GATILHOS = 5;
 export const MAX_CONVERSAS_DO_GATILHO = 30;
 
-/** Só endereços do Grok/Cursor (os webhooks das rotinas): o servidor não chama um endereço qualquer. */
-const DOMINIOS = ["cursor.sh", "cursor.com", "grok.com", "x.ai"];
+export type RoboDoGatilho = "Grok" | "OpenBot";
 
-/** O endereço do webhook, conferido; null se não for de uma rotina do Grok Bot. */
+/** Só os webhooks das rotinas do Grok/Cursor e do OpenBot: o servidor não chama um endereço qualquer. */
+const DOMINIOS_DO_GROK = ["cursor.sh", "cursor.com", "grok.com", "x.ai"];
+const HOST_DO_OPENBOT = "hooks.openbot.run";
+const ROTA_DO_OPENBOT = /^\/v1\/webhooks\/[\w-]{1,128}$/;
+/** A "URL with secret" do OpenBot: o endereço da rotina e, no fim, o token de 43 caracteres. */
+const OPENBOT_COM_TOKEN = /^(https:\/\/hooks\.openbot\.run\/v1\/webhooks\/[\w-]{1,128})\/([\w-]{43})$/i;
+
+/** Tira a chave que veio dentro do endereço: ela é guardada cifrada, e o endereço aparece na tela. */
+export function separarChaveDoEndereco(texto: string): { url: string; chave: string | null } {
+  const m = OPENBOT_COM_TOKEN.exec(texto.trim());
+  return m ? { url: m[1]!, chave: m[2]! } : { url: texto, chave: null };
+}
+
+/** De quem é o endereço (já conferido por `enderecoDoGatilho`). */
+export const roboDoGatilho = (url: string): RoboDoGatilho => (new URL(url).hostname === HOST_DO_OPENBOT ? "OpenBot" : "Grok");
+
+/** O endereço do webhook, conferido; null se não for de uma rotina do Grok Bot ou do OpenBot. */
 export function enderecoDoGatilho(texto: string): string | null {
   let url: URL;
   try {
@@ -20,7 +35,9 @@ export function enderecoDoGatilho(texto: string): string | null {
   }
   if (url.protocol !== "https:" || url.port || url.username || url.password || url.href.length > 500) return null;
   const host = url.hostname.toLowerCase();
-  if (!DOMINIOS.some((d) => host === d || host.endsWith(`.${d}`))) return null;
+  if (host === HOST_DO_OPENBOT) {
+    if (!ROTA_DO_OPENBOT.test(url.pathname) || url.search) return null;
+  } else if (!DOMINIOS_DO_GROK.some((d) => host === d || host.endsWith(`.${d}`))) return null;
   url.hash = "";
   return url.href;
 }
@@ -32,13 +49,16 @@ export function chaveDoGatilho(texto: string): string | null {
 }
 
 export type AvisoDoGatilho = {
+  /** O mesmo nas novas tentativas do mesmo aviso: o OpenBot lê este campo e não roda a rotina duas vezes. */
+  event_id: string;
   evento: "whatsapp.mensagem_nova" | "teste";
   enviado_em: string;
   conversas: { id: string; link: string; mensagens_novas: number }[];
 };
 
-export function avisoDoGatilho(evento: AvisoDoGatilho["evento"], conversas: { id: string; mensagens: number }[], origem: string, agora: Date): AvisoDoGatilho {
+export function avisoDoGatilho(id: string, evento: AvisoDoGatilho["evento"], conversas: { id: string; mensagens: number }[], origem: string, agora: Date): AvisoDoGatilho {
   return {
+    event_id: id,
     evento,
     enviado_em: agora.toISOString(),
     conversas: conversas.map((c) => ({ id: c.id, link: new URL(`/?conversa=${c.id}`, origem).toString(), mensagens_novas: c.mensagens })),

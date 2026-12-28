@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { avisoDoGatilho, chaveDoGatilho, enderecoDoGatilho, MAX_CONVERSAS_DO_GATILHO, MAX_GATILHOS } from "@omni/core";
+import { avisoDoGatilho, chaveDoGatilho, enderecoDoGatilho, MAX_CONVERSAS_DO_GATILHO, MAX_GATILHOS, roboDoGatilho, separarChaveDoEndereco, type RoboDoGatilho } from "@omni/core";
 import { schema, withPerson } from "@omni/db";
 import { chamarGatilho, cifrarChaveDoGatilho, decifrarChaveDoGatilho } from "@omni/integrations/gatilhos";
 import { createServerFn } from "@tanstack/react-start";
@@ -16,7 +16,7 @@ import { ErroParaTela } from "./erros.ts";
 
 /**
  * Gatilhos de automação (0128; Meu perfil → API e automações): as conversas do WhatsApp que chamam o robô da
- * pessoa (webhook do Grok Bot) quando chega mensagem. A chave entra e nunca volta para a tela.
+ * pessoa (webhook do Grok Bot ou do OpenBot) quando chega mensagem. A chave entra e nunca volta para a tela.
  */
 
 async function pessoa(): Promise<string> {
@@ -77,10 +77,14 @@ export const salvarGatilho = createServerFn({ method: "POST" })
   .handler(async ({ data }): Promise<{ id: string }> => {
     const personId = await pessoa();
     const segredo = mestra();
-    const url = enderecoDoGatilho(data.url);
-    if (!url) throw new ErroParaTela("Cole a URL do webhook da rotina do Grok Bot (começa com https://api2.cursor.sh/).");
-    const chave = data.chave.trim() ? chaveDoGatilho(data.chave) : null;
-    if (data.chave.trim() && !chave) throw new ErroParaTela("A chave não parece certa. Copie de novo na rotina do Grok Bot.");
+    const colado = separarChaveDoEndereco(data.url);
+    const url = enderecoDoGatilho(colado.url);
+    if (!url) throw new ErroParaTela("Cole a URL do webhook da rotina: no Grok Bot, começa com https://api2.cursor.sh/; no OpenBot, com https://hooks.openbot.run/v1/webhooks/.");
+    const digitada = colado.chave ?? data.chave.trim();
+    const chave = digitada ? chaveDoGatilho(digitada) : null;
+    if (digitada && !chave) throw new ErroParaTela("A chave não parece certa. Copie de novo na rotina.");
+    if (chave?.startsWith("whsec_") && roboDoGatilho(url) === "OpenBot")
+      throw new ErroParaTela('Este é o segredo de assinatura, não a chave. No OpenBot, embaixo dele, toque em "Sender cannot sign?" e cole aqui a URL que aparece.');
     if (!data.id && !chave) throw new ErroParaTela("Cole a chave do webhook.");
     const id = data.id ?? randomUUID();
     const conversas = [...new Set(data.conversas)];
@@ -126,22 +130,22 @@ export const excluirGatilho = createServerFn({ method: "POST" })
 /** Chama o robô agora, com o evento "teste" (inicia a rotina de verdade). Em ensaio, não sai do Omni. */
 export const testarGatilho = createServerFn({ method: "POST" })
   .validator(z.object({ id: z.uuid() }))
-  .handler(async ({ data }): Promise<{ enviado: boolean }> => {
+  .handler(async ({ data }): Promise<{ enviado: boolean; robo: RoboDoGatilho }> => {
     const personId = await pessoa();
     const segredo = mestra();
     const [g] = await withPerson(getPool(), personId, (db) => db.select().from(schema.whatsappGatilhos).where(eq(schema.whatsappGatilhos.id, data.id)));
     const url = g && enderecoDoGatilho(g.url);
     if (!g || !url) throw new ErroParaTela("Este gatilho não existe mais.");
-    if (getEnv().GATILHOS_ENVIO !== "real") return { enviado: false };
+    if (getEnv().GATILHOS_ENVIO !== "real") return { enviado: false, robo: roboDoGatilho(url) };
     let chave: string;
     try {
       chave = decifrarChaveDoGatilho(g.chaveCifrada, segredo, g.id);
     } catch {
       throw new ErroParaTela("Não foi possível abrir a chave guardada. Edite o gatilho e cole a chave de novo.");
     }
-    const r = await chamarGatilho(url, chave, avisoDoGatilho("teste", [], getEnv().APP_ORIGIN, new Date()));
+    const r = await chamarGatilho(url, chave, avisoDoGatilho(randomUUID(), "teste", [], getEnv().APP_ORIGIN, new Date()));
     if (!r.ok) throw new ErroParaTela(r.erro);
     // Voltou a responder: o próximo aviso não espera o intervalo das falhas.
     await withPerson(getPool(), personId, (db) => db.update(schema.whatsappGatilhos).set({ falhas: 0, ultimoErro: null, tentarEm: null }).where(eq(schema.whatsappGatilhos.id, g.id)));
-    return { enviado: true };
+    return { enviado: true, robo: roboDoGatilho(url) };
   });
