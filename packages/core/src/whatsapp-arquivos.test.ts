@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { comoSaiNoWhatsApp, mimetypeDoArquivo, TIPO_GENERICO } from "./whatsapp-arquivos.ts";
+import { comoSaiNoWhatsApp, mimetypeDoArquivo, saiComoVoz, TIPO_GENERICO } from "./whatsapp-arquivos.ts";
 
 /** O mesmo CHECK de whatsapp_outbox.file_mime (0030) e o formato que a ponte de ações aceita. */
 const NO_BANCO = /^[a-z]+\/[a-z0-9.+-]+$/;
@@ -58,6 +58,13 @@ describe("como o arquivo aparece no WhatsApp", () => {
     for (const m of ["image/jpeg", "image/png", "image/webp"]) expect(comoSaiNoWhatsApp(m)).toBe("imagem");
     for (const m of ["video/mp4", "video/3gpp"]) expect(comoSaiNoWhatsApp(m)).toBe("video");
     for (const m of ["audio/mpeg", "audio/ogg", "audio/mp4", "audio/aac", "audio/amr"]) expect(comoSaiNoWhatsApp(m)).toBe("audio");
+  });
+
+  it("OGG (a voz encaminhada) e AAC saem como mensagem de voz; os outros áudios, como arquivo", () => {
+    expect(saiComoVoz(mimetypeDoArquivo("audio/ogg; codecs=opus", "3EB0F1.oga"))).toBe(true);
+    expect(saiComoVoz(mimetypeDoArquivo("", "PTT-20261228-WA0001.opus"))).toBe(true);
+    expect(saiComoVoz("audio/aac")).toBe(true);
+    for (const m of ["audio/mpeg", "audio/mp4", "audio/amr", "audio/wav", "video/mp4", "application/pdf"]) expect(saiComoVoz(m)).toBe(false);
   });
 
   it("o resto vai como documento (ZIP, RAR, GIF, HEIC, MOV, WAV, PDF…)", () => {

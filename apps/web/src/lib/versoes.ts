@@ -21,7 +21,10 @@ export const VERSOES: Versao[] = [
       "Entrar: o botão da Microsoft agora tem o símbolo e o visual da Microsoft, como no Precifica.",
       "Gatilhos do WhatsApp: agora também chamam o seu robô do OpenBot, além do Grok Bot. Fica no menu do perfil, em API e automações.",
     ],
-    correcoes: ["Administração: marcar um perfil de alguém mais abaixo na lista de Pessoas deixava a tela toda verde. Corrigido."],
+    correcoes: [
+      "Administração: marcar um perfil de alguém mais abaixo na lista de Pessoas deixava a tela toda verde. Corrigido.",
+      "WhatsApp: a mensagem de voz encaminhada pelo Omni podia não aparecer no celular nem no WhatsApp Web de quem recebia. Agora ela sai como mensagem de voz, igual à gravada na hora.",
+    ],
   },
   {
     numero: "2026.12.23",

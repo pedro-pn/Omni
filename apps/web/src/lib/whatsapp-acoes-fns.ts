@@ -154,7 +154,7 @@ export const editarMensagem = createServerFn({ method: "POST" })
     return { modo };
   });
 
-/** Encaminhar até 10 mensagens para até 5 conversas (texto; foto, vídeo, áudio e arquivo vão como arquivo). */
+/** Encaminhar até 10 mensagens para até 5 conversas (texto; foto, vídeo, áudio e arquivo vão como arquivo; a voz, como mensagem de voz). */
 export const encaminharMensagens = createServerFn({ method: "POST" })
   .validator(
     z.object({
