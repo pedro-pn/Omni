@@ -1,4 +1,4 @@
-import { comoSaiNoWhatsApp, dentroDoLimite, mimetypeDoArquivo, podeSairPeloWhatsApp } from "@omni/core";
+import { comoSaiNoWhatsApp, dentroDoLimite, mimetypeDoArquivo, podeSairPeloWhatsApp, saiComoVoz } from "@omni/core";
 import { schema, withPerson } from "@omni/db";
 import { WhatsAppError } from "@omni/integrations/whatsapp";
 import { eq, sql } from "drizzle-orm";
@@ -18,7 +18,7 @@ import { getPonteDeAcoes, getWhatsApp } from "./whatsapp.ts";
  * conforme WHATSAPP_ENVIO, ensaio (registra e não sai) ou envio real.
  */
 
-/** `voz`: gravado no Omni, sai como mensagem de voz (não como arquivo de áudio). */
+/** `voz`: gravado no Omni, sai como mensagem de voz (não como arquivo de áudio). OGG e AAC saem assim de qualquer jeito (`saiComoVoz`). */
 export type ArquivoParaEnviar = {
   conteudo: Buffer;
   mimetype: string;
@@ -85,6 +85,8 @@ export async function enviarPeloWhatsApp(
   }
   // Voz e figurinha já vêm conferidas; o resto com o tipo no nome de sempre (ou pela extensão).
   const mimetype = !arquivo ? "" : arquivo.voz || arquivo.figurinha ? arquivo.mimetype : mimetypeDoArquivo(arquivo.mimetype, arquivo.nome);
+  // Voz encaminhada ou anexada: como arquivo, o áudio não aparecia no celular de quem recebia (28/12/2026).
+  const voz = Boolean(arquivo && !arquivo.figurinha && (arquivo.voz || saiComoVoz(mimetype)));
   const { saida, alvo } = await registrarSaida(personId, chatId, texto, modo, arquivo ? { nome: arquivo.nome, mimetype, tamanho: arquivo.conteudo.length } : null);
   if (modo === "ensaio") return { modo };
   const w = getWhatsApp();
@@ -95,7 +97,7 @@ export async function enviarPeloWhatsApp(
     // sumiria do outro lado); texto, foto, vídeo e documento saem pela ponte, com ela. Voz e
     // figurinha seguem pela Evolution.
     const ponte = getPonteDeAcoes();
-    const como = arquivo && !arquivo.voz && !arquivo.figurinha ? comoSaiNoWhatsApp(mimetype) : null;
+    const como = arquivo && !voz && !arquivo.figurinha ? comoSaiNoWhatsApp(mimetype) : null;
     const tipoNaPonte = !arquivo ? null : !como || como === "audio" ? undefined : como;
     const pelaPonte = !alvo.grupo && alvo.temporarias && ponte && alvo.linha && tipoNaPonte !== undefined;
     const e = opcoes.especial;
@@ -140,7 +142,7 @@ export async function enviarPeloWhatsApp(
         })
       : arquivo?.figurinha
       ? await w.whatsapp.enviarFigurinha(alvo.instancia, para, arquivo.conteudo)
-      : arquivo?.voz
+      : arquivo && voz
       ? await w.whatsapp.enviarAudio(alvo.instancia, para, arquivo.conteudo)
       : arquivo
         ? await w.whatsapp.enviarArquivo(alvo.instancia, para, { conteudo: arquivo.conteudo, mimetype, nome: arquivo.nome, legenda: texto || undefined, tipo: como ?? undefined })
