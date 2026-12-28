@@ -1935,7 +1935,7 @@ export const novidadesVistas = pgTable(
 
 // ---------------------------------------------------------------- 0128: gatilhos de automação
 
-/** Mensagem nova numa conversa escolhida chama o robô da pessoa (webhook do Grok Bot). A chave fica cifrada. */
+/** Mensagem nova numa conversa escolhida chama o robô da pessoa (webhook do Grok Bot ou do OpenBot). A chave fica cifrada. */
 export const whatsappGatilhos = pgTable("whatsapp_gatilhos", {
   id: uuid("id").primaryKey(),
   personId: uuid("person_id").notNull().references(() => people.id, { onDelete: "cascade" }),

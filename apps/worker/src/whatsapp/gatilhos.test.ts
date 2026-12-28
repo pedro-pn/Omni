@@ -164,6 +164,20 @@ describe.skipIf(!(await disponivel()))("gatilhos de automação", () => {
     expect(await estado()).toMatchObject({ falhas: 0, ultimo_erro: null, tentar_em: null, avisado_em: expect.any(Date) });
   });
 
+  it("a nova tentativa leva o mesmo id; com mensagem nova, outro", async () => {
+    const id = (n: number) => (chamar.mock.calls[n]![2] as { event_id: string }).event_id;
+    const denovo = () => owner.query("UPDATE whatsapp_gatilhos SET tentar_em = NULL WHERE id = $1", [gatilho]).then(() => rodar());
+    chamar.mockResolvedValue({ ok: false, erro: "Sem resposta." });
+    await chega("H1", { ha: 40 });
+    await rodar();
+    await denovo();
+    expect(id(0)).toMatch(/^[0-9a-f]{64}$/);
+    expect(id(1)).toBe(id(0));
+    await chega("H2", { ha: 20 });
+    await denovo();
+    expect(id(2)).not.toBe(id(0));
+  });
+
   it("cada pessoa só vê os seus e só escolhe conversas do próprio número; os dados exportados vão sem a chave", async () => {
     const lista = (quem: string) => withPerson(app, quem, async (db) => (await db.execute(sql`SELECT id FROM whatsapp_gatilhos`)).rows.length);
     expect(await lista(dono)).toBe(1);

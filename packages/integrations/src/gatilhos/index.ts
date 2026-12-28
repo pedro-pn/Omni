@@ -1,5 +1,7 @@
 import { createCipheriv, createDecipheriv, hkdfSync, randomBytes } from "node:crypto";
 
+import { roboDoGatilho } from "@omni/core";
+
 /**
  * Gatilhos de automação (0128): a cifra da chave do webhook e o envio, iguais no web (cadastro e teste) e no
  * worker (mensagem nova). A chave de cifra é derivada da GRAVACOES_CHAVE_MESTRA, que os dois já têm, só para
@@ -31,6 +33,7 @@ export type RespostaDoGatilho = { ok: true } | { ok: false; erro: string };
 
 /** Chama o webhook. O motivo da falha é um texto nosso, para a tela: nunca o que o outro lado respondeu. */
 export async function chamarGatilho(url: string, chave: string, corpo: object, buscar: typeof fetch = fetch): Promise<RespostaDoGatilho> {
+  const robo = roboDoGatilho(url);
   let status: number;
   try {
     const r = await buscar(url, {
@@ -43,12 +46,13 @@ export async function chamarGatilho(url: string, chave: string, corpo: object, b
     status = r.status;
     await r.body?.cancel().catch(() => undefined);
   } catch {
-    return { ok: false, erro: "O Grok não respondeu." };
+    return { ok: false, erro: `O ${robo} não respondeu.` };
   }
   if (status >= 200 && status < 300) return { ok: true };
-  if (status === 401 || status === 403) return { ok: false, erro: "O Grok recusou a chave. Copie a chave de novo na rotina." };
-  if (status === 400) return { ok: false, erro: "O Grok recusou o aviso. Confira se a rotina está ativa." };
-  if (status === 404) return { ok: false, erro: "O Grok não achou esta rotina. Confira o endereço." };
-  if (status === 429) return { ok: false, erro: "A rotina passou do limite de execuções do Grok." };
-  return { ok: false, erro: `O Grok respondeu com erro (${status}).` };
+  if (status === 401 || status === 403) return { ok: false, erro: `O ${robo} recusou a chave. Copie a chave de novo na rotina.` };
+  if (status === 400) return { ok: false, erro: `O ${robo} recusou o aviso. Confira se a rotina está ativa.` };
+  if (status === 404) return { ok: false, erro: `O ${robo} não achou esta rotina. Confira o endereço.` };
+  if (status === 429) return { ok: false, erro: `A rotina passou do limite de execuções do ${robo}.` };
+  if (robo === "OpenBot" && status === 503) return { ok: false, erro: "O OpenBot está desligado ou ocupado. Confira se ele está aberto no computador ou servidor." };
+  return { ok: false, erro: `O ${robo} respondeu com erro (${status}).` };
 }

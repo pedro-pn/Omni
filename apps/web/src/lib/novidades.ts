@@ -37,7 +37,7 @@ export const NOVIDADES: Novidade[] = [
   {
     id: "gatilhos-do-whatsapp",
     titulo: "O WhatsApp chama o seu robô",
-    texto: "Usa o Grok Bot? Escolha as conversas e os grupos em que uma mensagem nova chama a sua rotina, sem ela precisar conferir de tempos em tempos. Fica no menu do perfil, em API e automações.",
+    texto: "Usa o Grok Bot ou o OpenBot? Escolha as conversas e os grupos em que uma mensagem nova chama a sua rotina, sem ela precisar conferir de tempos em tempos. Fica no menu do perfil, em API e automações.",
     imagem: {
       src: "/novidades/gatilhos-do-whatsapp.gif",
       largura: 720,

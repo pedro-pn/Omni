@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+
 import { avisoDoGatilho, enderecoDoGatilho, esperaDepoisDaFalha, FALHAS_PARA_AVISAR } from "@omni/core";
 import type { Db } from "@omni/db";
 import { chamarGatilho, decifrarChaveDoGatilho, type RespostaDoGatilho } from "@omni/integrations/gatilhos";
@@ -49,7 +51,7 @@ export async function avisarGatilhos(db: Db, { modo, mestra, app, chamar = chama
       const g = conversas[0]!;
       if (!conversas.some((c) => Number(c.primeira_s) >= ESPERA_MAXIMA_S) && conversas.some((c) => Number(c.ultima_s) < SOSSEGO_S)) return;
       if (modo === "real") {
-        const resposta = await enviar(g, avisoDoGatilho("whatsapp.mensagem_nova", conversas.map((c) => ({ id: c.chat, mensagens: Number(c.n) })), app, new Date()));
+        const resposta = await enviar(g, avisoDoGatilho(idDoAviso(conversas), "whatsapp.mensagem_nova", conversas.map((c) => ({ id: c.chat, mensagens: Number(c.n) })), app, new Date()));
         if (!resposta.ok) {
           r.falhas += 1;
           return falhou(db, g, resposta.erro);
@@ -76,6 +78,15 @@ export async function avisarGatilhos(db: Db, { modo, mestra, app, chamar = chama
     }
     return chamar(url, chave, corpo);
   }
+}
+
+/**
+ * Mesmas mensagens pendentes, mesmo id: se o robô recebeu e a resposta se perdeu, a nova tentativa não roda a
+ * rotina de novo. Chegou mensagem nova nesse meio, o id muda e a rotina roda (senão ela seria descartada).
+ */
+function idDoAviso(conversas: Pendente[]): string {
+  const partes = conversas.map((c) => `${c.chat} ${c.ate}`).sort();
+  return createHash("sha256").update([conversas[0]!.gatilho, ...partes].join("\n")).digest("hex");
 }
 
 /** Guarda o motivo, espera cada vez mais e, na quinta falha seguida, avisa a pessoa no sino. */

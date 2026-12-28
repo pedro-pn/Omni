@@ -302,7 +302,7 @@ if (modoRetencao !== "desligada") {
   await tarefa("retencao", "40 3 * * *", () => aplicarRetencao(db, modoRetencao, graphGeral), false);
 }
 
-// Gatilhos de automação (0128): mensagem nova numa conversa escolhida chama o robô da pessoa (Grok Bot).
+// Gatilhos de automação (0128): mensagem nova numa conversa escolhida chama o robô da pessoa (Grok Bot ou OpenBot).
 const mestraGatilhos = env.GRAVACOES_CHAVE_MESTRA;
 const modoGatilhos = env.GATILHOS_ENVIO;
 if (modoGatilhos !== "desligado" && mestraGatilhos) {
