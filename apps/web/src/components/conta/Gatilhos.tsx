@@ -147,7 +147,7 @@ function Formulario({ inicial, conversas, nomeDe, fechar, salvo }: { inicial: Ra
           URL do webhook
           <input value={r.url} onChange={(e) => mudarUrl(e.target.value)} required type="url" inputMode="url" autoComplete="off" placeholder="https://…" className={campo} />
           <span className="text-xs text-muted">
-            No Grok Bot, copie a URL e a chave da rotina. No OpenBot, gere o segredo da rotina, toque em “Sender cannot sign?” e cole aqui a URL que aparece: a chave vem junto.
+            No Grok Bot, copie a URL e a chave da rotina. No OpenBot, gere o segredo da rotina, toque em “O remetente não consegue assinar?” (“Sender cannot sign?”) e cole aqui a URL com segredo: a chave vem junto.
           </span>
         </label>
         <label className="grid gap-1">

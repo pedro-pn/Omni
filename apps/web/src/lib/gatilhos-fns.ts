@@ -84,7 +84,7 @@ export const salvarGatilho = createServerFn({ method: "POST" })
     const chave = digitada ? chaveDoGatilho(digitada) : null;
     if (digitada && !chave) throw new ErroParaTela("A chave não parece certa. Copie de novo na rotina.");
     if (chave?.startsWith("whsec_") && roboDoGatilho(url) === "OpenBot")
-      throw new ErroParaTela('Este é o segredo de assinatura, não a chave. No OpenBot, embaixo dele, toque em "Sender cannot sign?" e cole aqui a URL que aparece.');
+      throw new ErroParaTela('Este é o segredo de assinatura, não a chave. No OpenBot, embaixo dele, toque em "O remetente não consegue assinar?" e cole a URL com segredo no campo da URL.');
     if (!data.id && !chave) throw new ErroParaTela("Cole a chave do webhook.");
     const id = data.id ?? randomUUID();
     const conversas = [...new Set(data.conversas)];
