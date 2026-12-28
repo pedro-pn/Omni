@@ -31,6 +31,18 @@ export const Route = createFileRoute("/entrar")({
   component: Entrar,
 });
 
+/** Símbolo da Microsoft nas cores oficiais (o mesmo botão do Precifica): não muda com o tema. */
+function SimboloMicrosoft() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true" className="size-5 shrink-0">
+      <path fill="#f25022" d="M1 1h10v10H1z" />
+      <path fill="#7fba00" d="M13 1h10v10H13z" />
+      <path fill="#00a4ef" d="M1 13h10v10H1z" />
+      <path fill="#ffb900" d="M13 13h10v10H13z" />
+    </svg>
+  );
+}
+
 function Entrar() {
   const options = Route.useLoaderData();
   const { erro, volta: voltaBruta, usuario, aviso } = Route.useSearch();
@@ -63,8 +75,9 @@ function Entrar() {
           {options.microsoft ? (
             <a
               href={volta === "/" ? "/auth/microsoft" : `/auth/microsoft?volta=${encodeURIComponent(volta)}`}
-              className="mt-5 flex w-full items-center justify-center gap-2 rounded-md bg-floresta px-4 py-2.5 font-medium text-white hover:bg-floresta-escura"
+              className="mt-5 flex min-h-12 w-full items-center justify-center gap-2.5 rounded-md border-[1.5px] border-ink bg-superficie px-4 py-2.5 font-semibold text-ink transition-colors hover:bg-superficie-2"
             >
+              <SimboloMicrosoft />
               Entrar com a Microsoft
             </a>
           ) : (
