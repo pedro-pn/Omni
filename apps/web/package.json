@@ -14,9 +14,9 @@
     "@fontsource/poppins": "^5.3.1",
     "@omni/core": "*",
     "@omni/db": "*",
-    "@tanstack/react-query": "^5.108.8",
-    "@tanstack/react-router": "^1.171.0",
-    "@tanstack/react-start": "^1.170.1",
+    "@tanstack/react-query": "^5.108.10",
+    "@tanstack/react-router": "^1.172.1",
+    "@tanstack/react-start": "^1.170.3",
     "@tiptap/core": "^3.35.3",
     "@tiptap/extension-image": "^3.35.3",
     "@tiptap/extension-subscript": "^3.35.3",
@@ -32,7 +32,7 @@
     "highlight.js": "~11.13.0",
     "lottie-web": "^5.13.0",
     "lowlight": "^3.3.0",
-    "lucide-react": "^1.94.0",
+    "lucide-react": "^1.96.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "sanitize-html": "^2.19.0",
@@ -43,9 +43,9 @@
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "@types/sanitize-html": "^2.16.2",
-    "@vitejs/plugin-react": "^6.3.1",
-    "nitro": "3.0.260903-beta",
+    "@vitejs/plugin-react": "^6.4.0",
+    "nitro": "3.0.26122300",
     "tailwindcss": "^4.3.3",
-    "vite": "^8.4.4"
+    "vite": "^8.4.6"
   }
 }
