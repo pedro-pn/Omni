@@ -189,6 +189,12 @@ describe("FiltroAppClient", () => {
     expect((erro as FiltroAppError).code).toBe("CURSOR_EXPIRED");
   });
 
+  it("feed de eventos: evento sem projeto (registro da Qualidade sem projeto) não trava a página", async () => {
+    const evento = { id: "evt_2", type: "qualidade.criado", occurredAt: "2026-12-23T14:00:00.000Z", projectId: null, projectCode: null, resource: "qualidade", resourceId: "q" };
+    const { client } = fakeServer([{ status: 200, body: colecao([evento], "c3") }]);
+    expect(await client.listEventos("c2")).toMatchObject({ itens: [{ type: "qualidade.criado", projectId: null }], nextCursor: "c3" });
+  });
+
   it("criar registro na Qualidade repete a mesma chave e o mesmo corpo após 5xx", async () => {
     const corpos: string[] = [];
     const chaves: string[] = [];

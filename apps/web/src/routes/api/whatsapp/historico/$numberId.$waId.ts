@@ -5,7 +5,7 @@ import { sql } from "drizzle-orm";
 import { z } from "zod";
 
 import { getPool } from "../../../../server/db.ts";
-import { foraDoArAgora, respostaPassageira } from "../../../../server/falhas-passageiras.ts";
+import { causaDoWhatsApp, foraDoArAgora, MARCA_CAUSA, respostaPassageira } from "../../../../server/falhas-passageiras.ts";
 import { personIdFromRequest } from "../../../../server/session.ts";
 import { getWhatsApp } from "../../../../server/whatsapp.ts";
 
@@ -16,7 +16,9 @@ import { getWhatsApp } from "../../../../server/whatsapp.ts";
  * `?som=1`: o som da figurinha com som (18/12/2026).
  */
 
-const texto = (msg: string, status: number) => new Response(msg, { status, headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" } });
+/** `causa`: vai para o erro do sistema e não sai para o navegador (server.ts). */
+const texto = (msg: string, status: number, causa?: WhatsAppError) =>
+  new Response(msg, { status, headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store", ...(causa ? { [MARCA_CAUSA]: causaDoWhatsApp(causa) } : {}) } });
 const nomeSeguro = (nome: string) => nome.replace(/[\r\n"\\/]/g, "_").slice(0, 200) || "arquivo";
 const EM_LINHA = /^(image\/(jpeg|png|webp|gif)|audio\/(ogg|mpeg|mp4|aac)|video\/(mp4|3gpp))$/;
 const MAX_BYTES = 64 * 1024 * 1024;
@@ -63,7 +65,7 @@ export const Route = createFileRoute("/api/whatsapp/historico/$numberId/$waId")(
           if (error instanceof WhatsAppError && error.code === "inexistente") return texto("O arquivo não está mais disponível no WhatsApp.", 404);
           // A Evolution reiniciando (deploy): só vira erro do sistema se durar.
           if (foraDoArAgora(error)) return respostaPassageira("Não foi possível buscar o arquivo agora.");
-          if (error instanceof WhatsAppError) return texto("Não foi possível buscar o arquivo agora.", 502);
+          if (error instanceof WhatsAppError) return texto("Não foi possível buscar o arquivo agora.", 502, error);
           throw error;
         }
       },

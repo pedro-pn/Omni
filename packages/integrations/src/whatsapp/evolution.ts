@@ -96,7 +96,16 @@ export class EvolutionClient implements WhatsApp {
       if (erro instanceof Error && erro.name === "TimeoutError") throw new WhatsAppError("Evolution sem resposta no prazo", 504, "indisponivel");
       throw new WhatsAppError("Evolution fora do ar", 503, "indisponivel");
     }
-    const texto = await r.text();
+    let texto: string;
+    try {
+      texto = await r.text();
+    } catch (erro) {
+      // A resposta começou e parou no meio ("terminated"): a Evolution recebeu o pedido, então não é o
+      // mesmo que fora do ar (503) — repetir um envio poderia duplicar a mensagem.
+      if (opcoes.sinal?.aborted) throw new WhatsAppError("Pedido cancelado", 499, "cancelado");
+      if (erro instanceof Error && erro.name === "TimeoutError") throw new WhatsAppError("Evolution sem resposta no prazo", 504, "indisponivel");
+      throw new WhatsAppError("Evolution interrompeu a resposta", 502, "interrompida");
+    }
     let dados: unknown = null;
     try {
       dados = texto ? JSON.parse(texto) : null;
@@ -473,13 +482,19 @@ export class EvolutionClient implements WhatsApp {
     // Mídia antiga: a Evolution pede o arquivo de novo ao celular do dono e espera até 30 s
     // (deploy/evolution/patch-reenvio-midia.mjs), mais 5 s e o endereço antigo; 60 s cobrem.
     // Som da figurinha (patch-figurinha-com-som da imagem): as chaves do som ficam na Evolution.
-    const r = await this.chamar(
-      "POST",
-      "chat/getBase64FromMediaMessage",
-      instancia,
-      { message: { key: { id: waId } }, convertToMp4: false, ...(opcoes.som ? { omniSomDaFigurinha: true } : {}) },
-      { timeoutMs: 60_000, sinal: opcoes.sinal },
-    );
+    const pedir = () =>
+      this.chamar(
+        "POST",
+        "chat/getBase64FromMediaMessage",
+        instancia,
+        { message: { key: { id: waId } }, convertToMp4: false, ...(opcoes.som ? { omniSomDaFigurinha: true } : {}) },
+        { timeoutMs: 60_000, sinal: opcoes.sinal },
+      );
+    // Conexão que caiu no meio do arquivo: é só leitura, então pede mais uma vez.
+    const r = await pedir().catch((erro: unknown) => {
+      if (erro instanceof WhatsAppError && erro.code === "interrompida") return pedir();
+      throw erro;
+    });
     if (r.status === 400 || r.status === 404) throw new WhatsAppError("Arquivo não encontrado", 404, "inexistente");
     // 201 com `null`: a mensagem guardada não tem arquivo (só messageContextInfo).
     if (r.dados === null && (r.status === 200 || r.status === 201)) throw new WhatsAppError("Mensagem sem arquivo", 404, "inexistente");

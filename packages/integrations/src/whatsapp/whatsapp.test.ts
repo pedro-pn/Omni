@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { CABECALHO_WEBHOOK, cortarTexto, EvolutionClient, EVENTOS_WEBHOOK, lerEventoWebhook, lerMensagemEvolution, PonteDeAcoes, WhatsAppError } from "./index.ts";
 
@@ -517,6 +517,33 @@ describe("histórico e mídia", () => {
         new Promise((_resolve, reject) => init?.signal?.addEventListener("abort", () => reject(init.signal!.reason)))) as typeof fetch,
     });
     await expect(presa.estado("omni-abc123")).rejects.toMatchObject({ status: 504, code: "indisponivel" });
+  });
+
+  it("resposta interrompida no meio: a mídia é pedida mais uma vez; o envio, não", async () => {
+    const cortada = () =>
+      new Response(
+        new ReadableStream({
+          start(controle) {
+            controle.enqueue(new TextEncoder().encode('{"base64":"AAAA'));
+            controle.error(Object.assign(new TypeError("terminated"), { cause: { code: "UND_ERR_SOCKET" } }));
+          },
+        }),
+        { status: 201 },
+      );
+    const inteira = () => Response.json({ base64: Buffer.from("foto").toString("base64"), mimetype: "image/jpeg" }, { status: 201 });
+    const cliente = (respostas: Array<() => Response>) => {
+      const f = vi.fn(async () => respostas.shift()!());
+      return { f, c: new EvolutionClient({ url: "http://evolution:8080/", chave: CHAVE, fetch: f as unknown as typeof fetch }) };
+    };
+    const volta = cliente([cortada, inteira]);
+    expect((await volta.c.midia("omni-abc123", "3EB0ABCDEF")).conteudo.toString()).toBe("foto");
+    const segue = cliente([cortada, cortada, inteira]);
+    await expect(segue.c.midia("omni-abc123", "3EB0ABCDEF")).rejects.toMatchObject({ status: 502, code: "interrompida" });
+    expect(segue.f).toHaveBeenCalledTimes(2);
+    // O WhatsApp pode já ter recebido a mensagem: repetir duplicaria.
+    const envio = cliente([cortada, inteira]);
+    await expect(envio.c.enviarTexto("omni-abc123", "5547999990000", "oi")).rejects.toMatchObject({ status: 502, code: "interrompida" });
+    expect(envio.f).toHaveBeenCalledTimes(1);
   });
 
   it("mensagem de voz: convertida pela Evolution (encoding), destino e tamanho conferidos", async () => {
