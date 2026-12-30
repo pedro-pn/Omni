@@ -40,7 +40,7 @@ export function EscolherConversas({
   const digitos = termo.replace(/\D/g, "");
   const lista = conversas
     .filter((c) => c.podeResponder && !excluir.includes(c.id) && (!termo || c.nome.toLowerCase().includes(termo) || (digitos.length >= 3 && (c.telefone ?? "").includes(digitos))))
-    .slice(0, 60);
+    .slice(0, Math.max(60, maximo));
   const Icone = botao.icone;
   return (
     <dialog

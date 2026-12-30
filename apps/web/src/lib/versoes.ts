@@ -16,6 +16,11 @@ export type Versao = {
 
 export const VERSOES: Versao[] = [
   {
+    numero: "2026.12.30",
+    novidades: ["Gatilhos do WhatsApp: cada gatilho agora aceita até 100 conversas (antes, 30)."],
+    correcoes: [],
+  },
+  {
     numero: "2026.12.28",
     novidades: [
       "Entrar: o botão da Microsoft agora tem o símbolo e o visual da Microsoft, como no Precifica.",
