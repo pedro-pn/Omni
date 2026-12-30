@@ -5,7 +5,7 @@
  */
 
 export const MAX_GATILHOS = 5;
-export const MAX_CONVERSAS_DO_GATILHO = 30;
+export const MAX_CONVERSAS_DO_GATILHO = 100;
 
 export type RoboDoGatilho = "Grok" | "OpenBot";
 
