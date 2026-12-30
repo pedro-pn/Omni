@@ -378,6 +378,27 @@ describe("eventos do webhook", () => {
     expect(lerEventoWebhook({ event: "group.update", instance: "omni-abc123", data: [{ id: "120363000000000001@g.us", subject: " Missão 1234 - Cliente " }, { id: "120363000000000002@g.us" }, { id: "5547900000011@s.whatsapp.net", subject: "Pessoa" }] })).toEqual([
       { tipo: "nome-do-grupo", instancia: "omni-abc123", chatJid: "120363000000000001@g.us", nome: "Missão 1234 - Cliente" },
     ]);
+    // Entrei num grupo: quem adicionou pelo número (também quando só vem o @lid); a comunidade em si não é conversa.
+    const participants = [{ id: "123456789012345@lid", phoneNumber: "5547900000011@s.whatsapp.net" }];
+    expect(
+      lerEventoWebhook({
+        event: "groups.upsert",
+        instance: "omni-abc123",
+        data: [
+          { id: "120363000000000001@g.us", subject: " Missão 1234 ", author: "123456789012345@lid", authorPn: "5547900000011@s.whatsapp.net", owner: "123456789012345@lid", participants },
+          { id: "120363000000000002@g.us", subject: "Obra", author: "123456789012345@lid", participants },
+          { id: "120363000000000003@g.us", subject: "Só o lid", author: "999999999999999@lid", participants },
+          { id: "120363000000000004@g.us", subject: "Pelo link" },
+          { id: "120363000000000005@g.us", subject: "Comunidade", isCommunity: true },
+          { id: "5547900000011@s.whatsapp.net", subject: "Pessoa" },
+        ],
+      }),
+    ).toEqual([
+      { tipo: "entrada-no-grupo", instancia: "omni-abc123", chatJid: "120363000000000001@g.us", nome: "Missão 1234", autor: "5547900000011@s.whatsapp.net", autorLid: "123456789012345@lid", criador: "5547900000011@s.whatsapp.net" },
+      { tipo: "entrada-no-grupo", instancia: "omni-abc123", chatJid: "120363000000000002@g.us", nome: "Obra", autor: "5547900000011@s.whatsapp.net", autorLid: "123456789012345@lid", criador: null },
+      { tipo: "entrada-no-grupo", instancia: "omni-abc123", chatJid: "120363000000000003@g.us", nome: "Só o lid", autor: null, autorLid: "999999999999999@lid", criador: null },
+      { tipo: "entrada-no-grupo", instancia: "omni-abc123", chatJid: "120363000000000004@g.us", nome: "Pelo link", autor: null, autorLid: null, criador: null },
+    ]);
     expect(lerEventoWebhook({ event: "presence.update", instance: "omni-abc123", data: { id: "status@broadcast", presences: { "5547900000011@s.whatsapp.net": { lastKnownPresence: "available" } } } })).toEqual([]);
     expect(lerEventoWebhook({ event: "connection.update", instance: "omni-abc123", data: { instance: "omni-abc123", state: "open", wuid: "5547999990000@s.whatsapp.net", profileName: "Operação" } })).toEqual([
       { tipo: "conexao", instancia: "omni-abc123", estado: "conectado", telefone: "5547999990000", nomePerfil: "Operação", motivo: null },

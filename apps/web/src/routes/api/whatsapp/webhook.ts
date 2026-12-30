@@ -62,6 +62,8 @@ export const Route = createFileRoute("/api/whatsapp/webhook")({
               await pool.query("SELECT app.whatsapp_avisar_presenca($1, $2, $3, $4, $5)", [e.instancia, e.chatJid, e.quem, e.estado, e.visto]);
             } else if (e.tipo === "nome-do-grupo") {
               await pool.query("SELECT app.whatsapp_grupo_renomeado($1, $2, $3)", [e.instancia, e.chatJid, e.nome]);
+            } else if (e.tipo === "entrada-no-grupo") {
+              await pool.query("SELECT app.whatsapp_entrada_no_grupo($1, $2, $3, $4, $5, $6)", [e.instancia, e.chatJid, e.nome, e.autor, e.autorLid, e.criador]);
             } else if (e.tipo === "fixada") {
               await pool.query("SELECT app.whatsapp_registrar_fixada($1, $2, $3, $4, $5)", [e.instancia, e.chatJid, e.lid, e.id, e.fixar]);
             } else {

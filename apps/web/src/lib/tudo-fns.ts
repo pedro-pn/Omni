@@ -1,7 +1,7 @@
 import { schema, withPerson } from "@omni/db";
 import { createServerFn } from "@tanstack/react-start";
 import { getRequest } from "@tanstack/react-start/server";
-import { and, desc, eq, isNotNull, like, sql } from "drizzle-orm";
+import { and, desc, eq, isNotNull, like, ne, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { z } from "zod";
 
@@ -67,7 +67,7 @@ export const linhaDoTempoDaMissao = createServerFn({ method: "GET" })
           .from(schema.whatsappMessages)
           .innerJoin(schema.whatsappChats, eq(schema.whatsappChats.id, schema.whatsappMessages.chatId))
           .innerJoin(schema.whatsappChatMissions, eq(schema.whatsappChatMissions.chatId, schema.whatsappChats.id))
-          .where(eq(schema.whatsappChatMissions.missionId, data.missionId))
+          .where(and(eq(schema.whatsappChatMissions.missionId, data.missionId), ne(schema.whatsappMessages.kind, "aviso")))
           .orderBy(desc(schema.whatsappMessages.sentAt))
           .limit(POR_FONTE),
         acesso?.emails

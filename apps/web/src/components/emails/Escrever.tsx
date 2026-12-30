@@ -3,6 +3,7 @@ import { Check, Forward, Paperclip, Send, Trash2 } from "lucide-react";
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { separarImagens, textoComoParagrafos, type ImagemDoCorpo } from "../../lib/corpo-email.ts";
+import { ANEXOS_GRANDES_DEMAIS, MAX_ANEXOS_BYTES } from "../../lib/limite-anexos-email.ts";
 import { contextoEnvio, enviarEmailDaMissao, type ContextoEnvio } from "../../lib/emails-fns.ts";
 import { apagarRascunho, guardarRascunho, idDoRascunho, lerRascunho, temOQueGuardar, type Rascunho, type RascunhoGuardado } from "../../lib/rascunhos-email.ts";
 import { Carregando } from "../comum/Carregando.tsx";
@@ -28,8 +29,6 @@ export type EmailMontado = {
   semAssinatura: boolean;
 };
 
-/** Limite do Graph por pedido (4 MB): até 3 MB no total, contando as imagens da mensagem e da assinatura. */
-const MAX_ANEXOS = 3 * 1024 * 1024;
 const MAX_ARQUIVOS = 10;
 /** Pausa na digitação antes de guardar o rascunho. */
 const ESPERA_RASCUNHO_MS = 800;
@@ -171,11 +170,11 @@ function Formulario({ missionId, inicial, sugestoes, onFechar, enviar: enviarFn,
   };
 
   const totalAnexos = anexos.reduce((t, a) => t + a.size, 0) + mensagem.bytesDasImagens;
-  // As imagens da assinatura vão no mesmo pedido: o que sobra dos 3 MB é dos anexos e das imagens da mensagem.
-  const limiteAnexos = MAX_ANEXOS - (incluirAssinatura ? ctx.assinaturaBytes : 0);
+  // As imagens da assinatura contam no limite: o que sobra do limite é dos anexos e das imagens da mensagem.
+  const limiteAnexos = MAX_ANEXOS_BYTES - (incluirAssinatura ? ctx.assinaturaBytes : 0);
   const enviar = useMutation({
     mutationFn: async () => {
-      if (totalAnexos > limiteAnexos) throw new Error("Anexos grandes demais: até 3 MB no total por e-mail, contando as imagens da mensagem e da assinatura.");
+      if (totalAnexos > limiteAnexos) throw new Error(ANEXOS_GRANDES_DEMAIS);
       if (!editor.current) throw new Error("A caixa da mensagem ainda está abrindo. Tente de novo.");
       // Encaminhar pode ir sem mensagem, como no Outlook.
       if (mensagem.vazia && !inicial.encaminhar) throw new Error("Escreva a mensagem.");

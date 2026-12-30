@@ -101,7 +101,7 @@ export async function confirmarLeitura(personId: string, chatId: string, desde: 
     db
       .select({ id: m.waId, autor: m.authorJid })
       .from(m)
-      .where(and(eq(m.chatId, chatId), eq(m.fromMe, false), isNull(m.deletedAt), gt(m.sentAt, corte)))
+      .where(and(eq(m.chatId, chatId), eq(m.fromMe, false), ne(m.kind, "aviso"), isNull(m.deletedAt), gt(m.sentAt, corte)))
       .orderBy(desc(m.sentAt))
       .limit(100),
   );

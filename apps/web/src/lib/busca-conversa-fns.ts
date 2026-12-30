@@ -1,7 +1,7 @@
 import { schema, withPerson } from "@omni/db";
 import { createServerFn } from "@tanstack/react-start";
 import { getRequest } from "@tanstack/react-start/server";
-import { and, desc, eq, gte, ilike, isNotNull, isNull, lt, or, sql } from "drizzle-orm";
+import { and, desc, eq, gte, ilike, isNotNull, isNull, lt, ne, or, sql } from "drizzle-orm";
 import { z } from "zod";
 
 import { getPool } from "../server/db.ts";
@@ -56,7 +56,7 @@ export const buscarNaConversa = createServerFn({ method: "GET" })
     const personId = await pessoa();
     return withPerson(getPool(), personId, async (db) => {
       const m = schema.whatsappMessages;
-      const filtros = [eq(m.chatId, data.chatId), isNull(m.deletedAt)];
+      const filtros = [eq(m.chatId, data.chatId), isNull(m.deletedAt), ne(m.kind, "aviso")];
       if (data.termo.length >= 2) filtros.push(or(ilike(m.body, `%${literal(data.termo)}%`), ilike(m.fileName, `%${literal(data.termo)}%`))!);
       // Dias de Brasília: de 00:00 do "de" até 00:00 do dia seguinte ao "até".
       if (data.de) filtros.push(gte(m.sentAt, sql`(${data.de}::date)::timestamp AT TIME ZONE 'America/Sao_Paulo'`));

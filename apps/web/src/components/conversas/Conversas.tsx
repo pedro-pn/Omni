@@ -1066,6 +1066,7 @@ const ROTULO_TIPO: Record<MensagemWhatsApp["tipo"], string> = {
   localizacao: "Localização",
   contato: "Contato",
   enquete: "Enquete",
+  aviso: "",
   outro: "Mensagem que o Omni ainda não mostra",
 };
 
@@ -1205,6 +1206,15 @@ async function abrirConversaComTelefone(numberId: string, telefone: string) {
   }
 }
 
+/** Aviso do WhatsApp no meio da conversa ("Fulano adicionou você ao grupo"): não é mensagem de ninguém. */
+function LinhaDeAviso({ texto }: { texto: string | null }) {
+  return (
+    <p className="my-1 text-center">
+      <span className="inline-block max-w-full break-words rounded-lg bg-superficie px-2.5 py-1 text-xs text-muted shadow-sm">{texto}</span>
+    </p>
+  );
+}
+
 function Balao({
   m,
   grupo,
@@ -1224,6 +1234,7 @@ function Balao({
   onAutor?: () => void;
 }) {
   if (m.chamada) return <LinhaDeChamada m={m} />;
+  if (m.tipo === "aviso") return <LinhaDeAviso texto={m.texto} />;
   const comAutor = grupo && !m.deMim;
   const acoes = useAcoes();
   // Número escrito sem DDD: o DDD de quem escreveu (eu, o contato ou o autor no grupo); sem ele, o meu.

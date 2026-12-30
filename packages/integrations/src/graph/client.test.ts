@@ -11,10 +11,11 @@ const THUMB = "ab".repeat(32);
 const G = "https://graph.microsoft.com/v1.0";
 
 type Resp = { status: number; body?: unknown; headers?: Record<string, string> };
-function cliente(rotas: Array<[RegExp, Resp | ((url: string) => Resp)]>) {
+function cliente(rotas: Array<[RegExp, Resp | ((url: string) => Resp)]>, aoSubir?: (init: RequestInit) => void) {
   const chamadas: Array<{ url: string; auth: string | null; body?: string; redirect?: string; prefer?: string | null; method?: string }> = [];
   const fetchImpl = (async (input: string | URL, init?: RequestInit) => {
     const url = String(input);
+    if (init?.method === "PUT") aoSubir?.(init);
     const headers = new Headers(init?.headers);
     chamadas.push({ url, auth: headers.get("authorization"), body: init?.body ? String(init.body) : undefined, redirect: init?.redirect, prefer: headers.get("prefer"), method: init?.method });
     if (url.startsWith("https://login.microsoftonline.com/")) {
@@ -246,6 +247,62 @@ describe("cliente do Graph", () => {
     expect(embutida).toEqual({ "@odata.type": "#microsoft.graph.fileAttachment", name: "assinatura-1.png", contentType: "image/png", contentBytes: Buffer.from("png").toString("base64"), isInline: true, contentId: "assinatura-1.png@abc" });
     expect(arquivo).not.toHaveProperty("isInline");
     expect(chamadas.find((c) => c.url.endsWith("/send"))!.body).toBeUndefined();
+  });
+
+  it("anexos acima de 3 MB no total: rascunho, os grandes por sessão de upload em partes e os pequenos no pedido; falha apaga o rascunho", async () => {
+    const R = "RASCUNHO00009";
+    const MB = 1024 * 1024;
+    const sessao = "https://outlook.office.com/api/v2.0/Users('x')/Messages('y')/AttachmentSessions('z')?authtoken=t";
+    const partes: Array<{ faixa: string | null; bytes: number; auth: string | null }> = [];
+    const rotas = (uploadUrl: string): Parameters<typeof cliente>[0] => [
+      [/\/messages$/, { status: 201, body: { id: R } }],
+      [/\/createReply$/, { status: 403, body: { error: { code: "ErrorAccessDenied" } } }],
+      [/\/createUploadSession$/, { status: 201, body: { uploadUrl } }],
+      [/AttachmentSessions/, { status: 200, body: {} }],
+      [/\/RASCUNHO00009\/attachments$/, { status: 201, body: {} }],
+      [/\/RASCUNHO00009\/send$/, { status: 202 }],
+      [/\/RASCUNHO00009$/, { status: 204 }],
+    ];
+    const { g, chamadas } = cliente(rotas(sessao), (init) => {
+      const h = new Headers(init.headers);
+      partes.push({ faixa: h.get("content-range"), bytes: (init.body as Uint8Array).byteLength, auth: h.get("authorization") });
+    });
+    const e = {
+      assunto: "Relatórios",
+      texto: "segue",
+      html: "<p>segue</p>",
+      para: ["a@b.com"],
+      cc: [],
+      cco: [],
+      anexos: [
+        { nome: "relatorios.zip", tipo: "application/zip", conteudo: Buffer.alloc(7 * MB) },
+        { nome: "nota.pdf", tipo: "application/pdf", conteudo: Buffer.from("%PDF") },
+      ],
+    };
+    await g.enviarEmail("eu@filtrovali.com.br", e);
+    const base = `${G}/users/eu%40filtrovali.com.br/messages`;
+    expect(chamadas.filter((c) => c.url.startsWith(G)).map((c) => `${c.method} ${c.url.replace(base, "")}`)).toEqual([
+      "POST ",
+      `POST /${R}/attachments/createUploadSession`,
+      `POST /${R}/attachments`,
+      `POST /${R}/send`,
+    ]);
+    expect(JSON.parse(chamadas.find((c) => c.url.endsWith("/createUploadSession"))!.body!)).toEqual({ AttachmentItem: { attachmentType: "file", name: "relatorios.zip", size: 7 * MB, contentType: "application/zip" } });
+    // Partes menores que 4 MB, em ordem, sem o token do Graph.
+    const P = 10 * 320 * 1024;
+    expect(partes).toEqual([
+      { faixa: `bytes 0-${P - 1}/${7 * MB}`, bytes: P, auth: null },
+      { faixa: `bytes ${P}-${2 * P - 1}/${7 * MB}`, bytes: P, auth: null },
+      { faixa: `bytes ${2 * P}-${7 * MB - 1}/${7 * MB}`, bytes: 7 * MB - 2 * P, auth: null },
+    ]);
+
+    // Endereço de upload fora do Outlook: nada sai e o rascunho é apagado.
+    const estranho = cliente(rotas("https://exemplo.invalid/AttachmentSessions"));
+    await expect(estranho.g.enviarEmail("eu@filtrovali.com.br", e)).rejects.toThrow(/inesperado/);
+    expect(estranho.chamadas.at(-1)).toMatchObject({ method: "DELETE", url: `${base}/${R}` });
+    // Sem Mail.ReadWrite não há rascunho, e o /reply não aguenta o tamanho: o erro chega.
+    await expect(g.responderEmail("eu@filtrovali.com.br", "AAMkID123456", e)).rejects.toMatchObject({ status: 403 });
+    expect(chamadas.some((c) => c.url.endsWith("/reply"))).toBe(false);
   });
 
   it("resposta em HTML: sem Mail.ReadWrite (403 no rascunho), vai pelo /reply com o HTML; falha no meio apaga o rascunho", async () => {

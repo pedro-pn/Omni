@@ -5,7 +5,7 @@
  * Fora dos grupos, e nas minhas mensagens, cada item é um bloco.
  */
 
-type Mensagem = { deMim: boolean; chamada?: unknown; autorId?: string | null; autor?: string | null };
+type Mensagem = { deMim: boolean; chamada?: unknown; tipo?: string; autorId?: string | null; autor?: string | null };
 
 export type ItemNoBloco<T> = { item: T; /** Primeiro item do dia (leva o separador). */ novoDia: boolean; dia: string };
 
@@ -29,7 +29,7 @@ export function blocosDaConversa<T extends { id: string; em: string; m?: Mensage
     const novoDia = d !== dia;
     dia = d;
     const m = item.m;
-    const deOutro = Boolean(opcoes.grupo && m && !m.deMim && !m.chamada);
+    const deOutro = Boolean(opcoes.grupo && m && !m.deMim && !m.chamada && m.tipo !== "aviso");
     const chave = deOutro ? chaveDoAutor(m!) : null;
     if (atual?.autor && deOutro && !novoDia && item.id !== opcoes.divisor && atual.chave === chave) {
       atual.itens.push({ item, novoDia, dia: d });

@@ -387,6 +387,36 @@ describe("Omni de ponta a ponta", () => {
     }
   });
 
+  it("WhatsApp: ao ser adicionado a um grupo, ele aparece na hora na lista, não lido, com quem adicionou", async () => {
+    const email = `e2e.entrada.${Date.now()}@omni.invalid`;
+    const eu = await pessoa(email, ["operacao"]);
+    const instancia = `omni-e2e${Date.now()}`;
+    await owner.query("INSERT INTO whatsapp_numbers (instance_name, label, purpose, owner_person_id, phone, status) VALUES ($1, 'Meu número', 'outro', $2, '5547900000088', 'conectado')", [instancia, eu]);
+    try {
+      await owner.query("SELECT app.whatsapp_registrar_mensagem($1, '5547900000063@s.whatsapp.net', NULL, false, '5547900000063', 'ENTR1', false, NULL, 'Bia Exemplo', 'texto', 'Oi', NULL, now() - interval '1 hour')", [instancia]);
+      const { page, erros } = await entrar(email, "/?ver=conversas");
+      await page.getByRole("button", { name: /Bia Exemplo/ }).first().waitFor();
+      await page.waitForTimeout(1500); // o tempo real abre
+      const r = await page.request.post("/api/whatsapp/webhook", {
+        headers: { "x-omni-webhook-key": env.WHATSAPP_WEBHOOK_SECRET ?? "e2e-sem-evolution-segredo-0123456789abcdef", origin: BASE },
+        data: { event: "groups.upsert", instance: instancia, data: [{ id: "120363000000000071@g.us", subject: "Obra Exemplo", author: "123456789012345@lid", authorPn: "5547900000063@s.whatsapp.net", participants: [] }] },
+      });
+      expect(r.status()).toBe(200);
+      const item = page.getByRole("button", { name: /Obra Exemplo/ }).first();
+      await item.waitFor({ timeout: 5_000 });
+      await page.getByText("Bia Exemplo adicionou você ao grupo").first().waitFor();
+      // A da Bia e a do grupo.
+      await expect.poll(() => page.getByLabel("1 mensagens não lidas").count()).toBe(2);
+      await item.click();
+      await page.locator("[data-msg]").filter({ hasText: "Bia Exemplo adicionou você ao grupo" }).waitFor();
+      expect(erros).toEqual([]);
+    } finally {
+      await owner.query("DELETE FROM whatsapp_chats WHERE number_id IN (SELECT id FROM whatsapp_numbers WHERE instance_name = $1)", [instancia]);
+      await owner.query("DELETE FROM whatsapp_numbers WHERE instance_name = $1", [instancia]);
+      await owner.query("UPDATE people SET active = false WHERE email = $1", [email]);
+    }
+  });
+
   it("e-mail: formata, põe tabela e imagem, mostra a miniatura do anexo e guarda o rascunho ao trocar de aba", async () => {
     const email = `e2e.email.${Date.now()}@omni.invalid`;
     const eu = await pessoa(email, ["diretoria"]);

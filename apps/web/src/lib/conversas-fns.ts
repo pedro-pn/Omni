@@ -89,7 +89,8 @@ export type MensagemWhatsApp = {
   autorId?: string | null;
   /** Grupo, quem não está salvo na agenda: o nome de perfil ("~ Nome"), ao lado do número. */
   autorPerfil?: string | null;
-  tipo: "texto" | "imagem" | "video" | "audio" | "documento" | "figurinha" | "localizacao" | "contato" | "enquete" | "outro";
+  /** `aviso`: linha do próprio WhatsApp ("Fulano adicionou você ao grupo", 0130), sem autor nem ações. */
+  tipo: "texto" | "imagem" | "video" | "audio" | "documento" | "figurinha" | "localizacao" | "contato" | "enquete" | "aviso" | "outro";
   /** Mensagem de voz transcrita (0100), quando alguém pediu. */
   transcricao?: string | null;
   /** Mensagem de voz recebida que o dono do número ainda não ouviu (0112; só para ele). */
@@ -215,16 +216,16 @@ async function resumir(db: Db, filtro: ReturnType<typeof and> | undefined, limit
   const ultimas = ids.length
     ? new Map(
         (
-          await db.execute<{ chat_id: string; from_me: boolean; status: string | null; sent_at: string }>(sql`
-            SELECT c.id AS chat_id, m.from_me, m.status, m.sent_at
+          await db.execute<UltimaMensagem>(sql`
+            SELECT c.id AS chat_id, m.from_me, m.status, m.sent_at, m.kind
               FROM unnest(${`{${ids.join(",")}}`}::uuid[]) AS c(id)
               CROSS JOIN LATERAL (
-                SELECT from_me, status, sent_at FROM whatsapp_messages w
+                SELECT from_me, status, sent_at, kind FROM whatsapp_messages w
                  WHERE w.chat_id = c.id AND w.kind <> 'outro' AND w.deleted_at IS NULL
                  ORDER BY w.sent_at DESC LIMIT 1) m`)
         ).rows.map((r) => [r.chat_id, r]),
       )
-    : new Map<string, { from_me: boolean; status: string | null; sent_at: string }>();
+    : new Map<string, UltimaMensagem>();
   // Lida / não lida (0075): leitura da pessoa e, só nas conversas com algo depois dela, a contagem.
   const leituras = ids.length
     ? new Map(
@@ -232,13 +233,15 @@ async function resumir(db: Db, filtro: ReturnType<typeof and> | undefined, limit
       )
     : new Map<string, typeof schema.whatsappChatReads.$inferSelect>();
   const comNovas = linhas.filter((l) => l.c.lastMessageAt && (!leituras.get(l.c.id) || l.c.lastMessageAt > leituras.get(l.c.id)!.readAt)).map((l) => l.c.id);
+  // "Adicionou você ao grupo" (0130) é com o dono do número: quem vê o grupo pela missão não o conta nem o lê.
+  const meus = linhas.filter((l) => permissoes.get(l.numero.id)?.responder).map((l) => l.c.id);
   const contagens = comNovas.length
     ? new Map(
         (
           await db.execute<{ chat_id: string; n: number }>(sql`
             SELECT c.id AS chat_id, (SELECT count(*)::int FROM (
                      SELECT 1 FROM whatsapp_messages m
-                      WHERE m.chat_id = c.id AND NOT m.from_me
+                      WHERE m.chat_id = c.id AND NOT m.from_me AND (m.kind <> 'aviso' OR c.id = ANY(${`{${meus.join(",")}}`}::uuid[]))
                         AND m.sent_at > coalesce((SELECT r.read_at FROM whatsapp_chat_reads r WHERE r.chat_id = c.id AND r.person_id = app.current_person_id()), '-infinity')
                       LIMIT 99) x) AS n
               FROM unnest(${`{${comNovas.join(",")}}`}::uuid[]) AS c(id)`)
@@ -260,7 +263,7 @@ async function resumir(db: Db, filtro: ReturnType<typeof and> | undefined, limit
     // Sempre: sem endereço guardado, a rota pergunta ao WhatsApp; sem foto, a tela fica com as iniciais.
     foto: `/api/whatsapp/foto/${x.id}?v=${x.profileSyncAt?.getTime() ?? 0}`,
     ultimaEm: x.lastMessageAt?.toISOString() ?? null,
-    previa: semFormatacao(previas.get(x.id) ?? x.lastPreview),
+    previa: ultimas.get(x.id)?.kind === "aviso" && !permissoes.get(numero.id)?.responder ? null : semFormatacao(previas.get(x.id) ?? x.lastPreview),
     podeResponder: Boolean(podeResponder),
     podeLigar: Boolean(podeLigar),
     numeroRemovido,
@@ -312,9 +315,11 @@ export const marcarConversaLida = createServerFn({ method: "POST" })
     return { ok: true };
   });
 
+type UltimaMensagem = { chat_id: string; from_me: boolean; status: string | null; sent_at: string; kind: string };
+
 /** Status da última mensagem, se ela for minha e for a da prévia (a do histórico do aparelho pode ser mais nova). */
-function statusDaUltima(u: { from_me: boolean; status: string | null; sent_at: string } | undefined, ultimaEm: Date | null): ConversaResumo["minhaUltima"] {
-  if (!u?.from_me) return null;
+function statusDaUltima(u: UltimaMensagem | undefined, ultimaEm: Date | null): ConversaResumo["minhaUltima"] {
+  if (!u?.from_me || u.kind === "aviso") return null;
   if (ultimaEm && Math.abs(new Date(u.sent_at).getTime() - ultimaEm.getTime()) > 2000) return null;
   return u.status === "entregue" || u.status === "lida" || u.status === "erro" ? u.status : "enviada";
 }
@@ -364,7 +369,8 @@ export const mensagensDaConversa = createServerFn({ method: "GET" })
     return withPerson(getPool(), personId, async (db) => {
       const m = schema.whatsappMessages;
       // As 300 mais recentes, em ordem de envio.
-      const linhas = await db.select().from(m).where(eq(m.chatId, data.chatId)).orderBy(desc(m.sentAt)).limit(300);
+      // O aviso de entrada no grupo (0130) fala com o dono do número: só ele o vê.
+      const linhas = await db.select().from(m).where(and(eq(m.chatId, data.chatId), sql`(${m.kind} <> 'aviso' OR ${m.chatId} IN (SELECT c.id FROM whatsapp_chats c WHERE c.id = ${data.chatId}::uuid AND app.ve_numero_whatsapp(c.number_id)))`)).orderBy(desc(m.sentAt)).limit(300);
       const ensaios = await db
         .select()
         .from(schema.whatsappOutbox)
