@@ -45,7 +45,7 @@ describe("corpo formatado do e-mail", () => {
     expect(() => lerMensagem({ texto: "", html: "<p>x</p>", imagens: [{ cid: "imagem-1.png", base64: Buffer.from("<svg>").toString("base64") }] })).toThrow(ErroParaTela);
   });
 
-  it("prepara o envio: imagens da mensagem embutidas e no registro; vazia só ao encaminhar; 3 MB no total", () => {
+  it("prepara o envio: imagens da mensagem embutidas e no registro; vazia só ao encaminhar; 25 MB no total", () => {
     const vazio = { texto: "", html: "<p></p>", imagens: [], anexos: [] };
     expect(() => prepararEmail(vazio, null)).toThrow("Escreva a mensagem.");
     expect(prepararEmail(vazio, null, true).corpo.texto).toBe("");
@@ -53,10 +53,10 @@ describe("corpo formatado do e-mail", () => {
     expect(r.registro.map((x) => x.nome)).toEqual(["a.pdf", "imagem-1.png"]);
     expect(r.anexos).toHaveLength(2);
     expect(r.corpo.html).toContain(`cid:${r.anexos[1]!.contentId}"`);
-    const grande = Buffer.concat([Buffer.from(PNG, "base64"), Buffer.alloc(2 * 1024 * 1024)]).toString("base64");
+    const grande = Buffer.concat([Buffer.from(PNG, "base64"), Buffer.alloc(13 * 1024 * 1024)]).toString("base64");
     expect(() =>
       prepararEmail({ texto: "", html: '<img src="cid:imagem-1.png">', imagens: [{ cid: "imagem-1.png", base64: grande }], anexos: [{ nome: "a.pdf", tipo: "application/pdf", base64: grande }] }, null),
-    ).toThrow(/3 MB/);
+    ).toThrow(/25 MB/);
     // Tela de antes do editor (aba aberta durante a atualização): só o texto.
     expect(prepararEmail({ texto: "a <b>\nc", imagens: [], anexos: [] }, null).corpo.html).toContain("a &lt;b&gt;<br>c");
   });

@@ -253,7 +253,7 @@ function ImportarDoOutlook({ fechar, importada }: { fechar: () => void; importad
             <QuadroDaAssinatura html={previaLocal(lida)} titulo={`Assinatura ${escolhida.nome}`} />
             <p className="text-xs text-muted">
               {lida.imagens.length
-                ? `${lida.imagens.length} ${lida.imagens.length === 1 ? "imagem" : "imagens"} (${kb(lida.imagens.reduce((t, i) => t + i.bytes, 0))}), que contam no limite de 3 MB dos anexos.`
+                ? `${lida.imagens.length} ${lida.imagens.length === 1 ? "imagem" : "imagens"} (${kb(lida.imagens.reduce((t, i) => t + i.bytes, 0))}), que contam no limite de 25 MB dos anexos.`
                 : "Sem imagens."}
             </p>
             {lida.faltando > 0 && (

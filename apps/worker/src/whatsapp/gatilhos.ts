@@ -11,7 +11,7 @@ import { sql } from "drizzle-orm";
  * primeira já espera há 1 min (no máximo um aviso por minuto e por gatilho).
  *
  * Não avisam: o que saiu pelo Omni (o robô escreve pela conta da pessoa e se chamaria sem parar), as mensagens
- * da própria pessoa se ela não pediu, as que o Omni não sabe mostrar e as de mais de 2 h (histórico, fila
+ * da própria pessoa se ela não pediu, as que o Omni não sabe mostrar, a entrada num grupo e as de mais de 2 h (histórico, fila
  * parada). Conversa silenciada avisa: foi a pessoa que a escolheu.
  */
 const SOSSEGO_S = 15;
@@ -36,7 +36,7 @@ export async function avisarGatilhos(db: Db, { modo, mestra, app, chamar = chama
       JOIN whatsapp_messages m ON m.chat_id = gc.chat_id AND m.sent_at > now() - interval '2 hours' AND m.created_at > gc.avisado_ate
      WHERE g.ativo AND (g.tentar_em IS NULL OR g.tentar_em <= now())
        AND app.modulo_liberado_para(g.person_id, 'whatsapp')
-       AND m.kind <> 'outro' AND m.deleted_at IS NULL
+       AND m.kind NOT IN ('outro', 'aviso') AND m.deleted_at IS NULL
        AND (NOT m.from_me OR (g.incluir_minhas AND NOT EXISTS (
              -- Saiu pelo Omni, ou há um envio ainda sem o id do WhatsApp (pode ser esta): espera ele se resolver.
              SELECT 1 FROM whatsapp_outbox o WHERE o.chat_id = m.chat_id AND o.mode = 'real'

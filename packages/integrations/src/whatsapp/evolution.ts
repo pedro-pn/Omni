@@ -15,7 +15,8 @@ export const INSTANCIA_VALIDA = /^omni-[a-z0-9]{6,32}$/;
 
 /** Eventos que o Omni recebe pelo webhook (um endereço só, sem base64 de mídia). */
 // GROUP_UPDATE (23/12/2026): é o nome que a Evolution aceita; ela só o manda com o patch-nome-do-grupo da imagem.
-export const EVENTOS_WEBHOOK = ["MESSAGES_UPSERT", "SEND_MESSAGE", "MESSAGES_UPDATE", "MESSAGES_DELETE", "MESSAGES_EDITED", "CONNECTION_UPDATE", "PRESENCE_UPDATE", "GROUP_UPDATE"] as const;
+// GROUPS_UPSERT (30/12/2026): este número entrou num grupo.
+export const EVENTOS_WEBHOOK = ["MESSAGES_UPSERT", "SEND_MESSAGE", "MESSAGES_UPDATE", "MESSAGES_DELETE", "MESSAGES_EDITED", "CONNECTION_UPDATE", "PRESENCE_UPDATE", "GROUP_UPDATE", "GROUPS_UPSERT"] as const;
 
 /**
  * Configurações de cada número: não fica "online" nem marca como lido por conta própria.

@@ -15,7 +15,7 @@ import { getGraph } from "../server/graph.ts";
 import { personIdFromRequest } from "../server/session.ts";
 import { ErroParaTela } from "./erros.ts";
 import { enderecoDoProxy } from "../server/email-imagem.ts";
-import { anexosSchema } from "../server/email-anexos.ts";
+import { anexosSchema, EMAIL_GRANDE_DEMAIS, emailGrandeDemais } from "../server/email-anexos.ts";
 import {
   assinaturaParaPrevia,
   CID_ASSINATURA,
@@ -198,7 +198,7 @@ export type ContextoEnvio = {
   assinatura: string;
   /** Assinatura do Outlook em HTML (0117): a prévia vem de `previaDaAssinatura`. */
   assinaturaHtml: boolean;
-  /** Bytes das imagens da assinatura: contam no limite de 3 MB dos anexos. */
+  /** Bytes das imagens da assinatura: contam no limite de 25 MB dos anexos. */
   assinaturaBytes: number;
   /** Endereços para sugerir (pessoas da empresa). */
   pessoas: { nome: string; email: string }[];
@@ -419,6 +419,7 @@ export const enviarEmailDaMissao = createServerFn({ method: "POST" })
       return { modo };
     } catch (error) {
       await concluir("falhou", error instanceof GraphError ? `Microsoft 365 respondeu ${error.status}` : "falha no envio");
+      if (emailGrandeDemais(error)) throw new ErroParaTela(EMAIL_GRANDE_DEMAIS);
       throw new ErroParaTela("O e-mail não foi enviado. Tente de novo em alguns minutos.");
     }
   });

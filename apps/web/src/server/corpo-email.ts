@@ -4,7 +4,8 @@ import { z } from "zod";
 
 import { ErroParaTela } from "../lib/erros.ts";
 import { bytesDasImagens, FONTE, limparEstilo, montarCorpo, textoDoHtml, tipoDaImagem, type AssinaturaGuardada, type ImagemEmbutida, type MensagemFormatada } from "./assinatura-email.ts";
-import { lerAnexos, MAX_ANEXOS_BYTES, type anexosSchema } from "./email-anexos.ts";
+import { MAX_ANEXOS_BYTES } from "../lib/limite-anexos-email.ts";
+import { lerAnexos, type anexosSchema } from "./email-anexos.ts";
 
 /**
  * Corpo formatado dos e-mails (22/12/2026). O editor da tela manda o HTML da mensagem com as imagens à

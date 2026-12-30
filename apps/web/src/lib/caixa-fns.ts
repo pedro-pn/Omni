@@ -17,7 +17,7 @@ import { caixasDeEnvio, type CaixaDeEnvio } from "./caixas-de-envio.ts";
 import type { EmailAberto } from "./emails-fns.ts";
 import { ErroParaTela } from "./erros.ts";
 import { enderecoDoProxy } from "../server/email-imagem.ts";
-import { anexosSchema } from "../server/email-anexos.ts";
+import { anexosSchema, EMAIL_GRANDE_DEMAIS, emailGrandeDemais } from "../server/email-anexos.ts";
 import { lerAssinatura } from "../server/assinatura-email.ts";
 import { mensagemSchema, prepararEmail } from "../server/corpo-email.ts";
 import { exigirModulo } from "../server/modulos.ts";
@@ -62,6 +62,7 @@ function erroDoGraph(error: unknown): never {
   if (error instanceof GraphError) {
     if (error.status === 403) throw new ErroParaTela('Sua caixa ainda não está liberada para o Omni no Microsoft 365 (grupo "Omni - Caixas"). Avise a administração.');
     if (error.status === 404) throw new ErroParaTela("O e-mail não está mais na caixa (foi apagado ou movido).");
+    if (emailGrandeDemais(error)) throw new ErroParaTela(EMAIL_GRANDE_DEMAIS);
     throw new ErroParaTela("O Microsoft 365 não respondeu agora. Tente de novo em instantes.");
   }
   if (error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError")) throw new ErroParaTela("O Microsoft 365 demorou a responder. Tente de novo em instantes.");

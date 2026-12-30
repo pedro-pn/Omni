@@ -151,8 +151,12 @@ const eventoSchema = z.object({
 });
 export type EventoAgenda = z.infer<typeof eventoSchema>;
 
+/** Até aqui o anexo vai no próprio pedido (o Graph aceita 4 MB por pedido, já em base64); acima, por sessão de upload. */
+const MAX_NO_PEDIDO = 3 * 1024 * 1024;
+const passaDoPedido = (anexos: AnexoParaEnviar[] | undefined) => (anexos ?? []).reduce((t, a) => t + a.conteudo.length, 0) > MAX_NO_PEDIDO;
+
 /**
- * Anexo de e-mail enviado (vai no próprio pedido: até ~3 MB no total, o limite do Graph é 4 MB por pedido).
+ * Anexo de e-mail enviado. Até 3 MB no total vai no próprio pedido; acima, o e-mail sai por rascunho (Mail.ReadWrite).
  * Com `contentId`, é uma imagem embutida no corpo (`<img src="cid:…">`), como as da assinatura.
  */
 export type AnexoParaEnviar = { nome: string; tipo: string; conteudo: Buffer; contentId?: string };
@@ -522,17 +526,73 @@ export class GraphClient {
 
   /** Envia um e-mail novo da caixa `de` (HTML se vier, senão texto puro), guardando nos Enviados. */
   async enviarEmail(de: string, e: EmailParaEnviar): Promise<void> {
-    await this.post(`${this.caixa(de)}/sendMail`, {
-      message: {
-        subject: e.assunto,
-        body: e.html ? { contentType: "HTML", content: e.html } : { contentType: "Text", content: e.texto },
-        toRecipients: e.para.map(destinatario),
-        ccRecipients: e.cc.map(destinatario),
-        bccRecipients: e.cco.map(destinatario),
-        ...(e.anexos?.length ? { attachments: anexosDoGraph(e.anexos) } : {}),
-      },
-      saveToSentItems: true,
-    });
+    const message = {
+      subject: e.assunto,
+      body: e.html ? { contentType: "HTML", content: e.html } : { contentType: "Text", content: e.texto },
+      toRecipients: e.para.map(destinatario),
+      ccRecipients: e.cc.map(destinatario),
+      bccRecipients: e.cco.map(destinatario),
+    };
+    if (passaDoPedido(e.anexos)) {
+      // Não cabe no pedido (30/12/2026): rascunho, anexos um a um e envio. Precisa de Mail.ReadWrite.
+      const base = `${this.caixa(de)}/messages`;
+      const { id } = z.object({ id: z.string().regex(ID_MENSAGEM) }).loose().parse(await (await this.post(base, message)).json());
+      await this.completarRascunho(`${base}/${encodeURIComponent(id)}`, e.anexos);
+      return;
+    }
+    await this.post(`${this.caixa(de)}/sendMail`, { message: { ...message, ...(e.anexos?.length ? { attachments: anexosDoGraph(e.anexos) } : {}) }, saveToSentItems: true });
+  }
+
+  /** Junta os anexos ao rascunho e envia (vai para os Enviados). Se algo falha, o rascunho é apagado. `antes`: o que falta acertar nele. */
+  private async completarRascunho(rascunho: string, anexos: AnexoParaEnviar[] | undefined, antes?: () => Promise<unknown>): Promise<void> {
+    try {
+      await antes?.();
+      for (const a of anexos ?? []) {
+        if (a.conteudo.length > MAX_NO_PEDIDO) await this.anexarGrande(rascunho, a);
+        else await this.post(`${rascunho}/attachments`, anexoDoGraph(a));
+      }
+      await this.post(`${rascunho}/send`, undefined);
+    } catch (error) {
+      await this.escrever("DELETE", rascunho, undefined).catch(() => undefined);
+      throw error;
+    }
+  }
+
+  /** Anexo acima de 3 MB (o Graph aceita até 150 MB): sessão de upload do Outlook, em partes menores que 4 MB e em ordem. */
+  private async anexarGrande(rascunho: string, a: AnexoParaEnviar): Promise<void> {
+    const total = a.conteudo.length;
+    const sessao = z.object({ uploadUrl: z.string() }).parse(
+      await (
+        await this.post(`${rascunho}/attachments/createUploadSession`, {
+          AttachmentItem: { attachmentType: "file", name: a.nome, size: total, contentType: a.tipo, ...(a.contentId ? { isInline: true, contentId: a.contentId } : {}) },
+        })
+      ).json(),
+    );
+    const destino = new URL(sessao.uploadUrl);
+    // A sessão já vem autorizada: só para o próprio Outlook, sem o token do Graph.
+    if (destino.protocol !== "https:" || !/(^|\.)(office|office365)\.com$/.test(destino.hostname)) throw new GraphError("Sessão de upload com endereço inesperado", 502);
+    await this.mandarEmPartes(sessao.uploadUrl, a.conteudo, 10 * 320 * 1024, "Outlook");
+  }
+
+  /** Manda o conteúdo a uma sessão de upload; devolve a resposta da última parte. */
+  private async mandarEmPartes(destino: string, conteudo: Uint8Array, parte: number, sistema: string): Promise<Response> {
+    const total = conteudo.byteLength;
+    for (let inicio = 0; ; inicio += parte) {
+      const fim = Math.min(inicio + parte, total);
+      let resposta: Response | null = null;
+      for (let tentativa = 0; tentativa <= this.maxRetries; tentativa += 1) {
+        resposta = await this.fetchImpl(destino, {
+          method: "PUT",
+          headers: { "Content-Type": "application/octet-stream", "Content-Range": `bytes ${inicio}-${fim - 1}/${total}` },
+          body: new Uint8Array(conteudo.subarray(inicio, fim)),
+          signal: AbortSignal.timeout(120_000),
+        });
+        if (resposta.status < 500 && resposta.status !== 429) break;
+        await this.sleep(2 ** tentativa * 1000);
+      }
+      if (!resposta?.ok) throw new GraphError(`${sistema} respondeu ${resposta?.status ?? 0} no upload`, resposta?.status ?? 502);
+      if (fim === total) return resposta;
+    }
   }
 
   /**
@@ -579,27 +639,23 @@ export class GraphClient {
         .object({ id: z.string().regex(ID_MENSAGEM), body: z.object({ contentType: z.string().optional(), content: z.string().nullable().optional() }).nullable().optional() })
         .parse(await (await this.post(`${original}/${acao === "reply" ? "createReply" : "createForward"}`, { message: destinatarios })).json());
     } catch (error) {
-      if (error instanceof GraphError && error.status === 403) {
+      if (error instanceof GraphError && error.status === 403 && !passaDoPedido(e.anexos)) {
         await direto(e.html);
         return;
       }
       throw error;
     }
-    const id = encodeURIComponent(rascunho.id);
-    try {
+    const url = `${base}/${encodeURIComponent(rascunho.id)}`;
+    const trecho = e.html;
+    await this.completarRascunho(url, e.anexos, async () => {
       // Original só em texto: o citado vira HTML (sem isso, o e-mail encaminhado sairia sem o original).
       const conteudo = rascunho.body?.content ?? "";
       const citado = rascunho.body?.contentType?.toLowerCase() === "html" ? conteudo : conteudo.trim() ? `<html><body>${textoComoHtml(conteudo)}</body></html>` : "";
-      await this.escrever("PATCH", `${base}/${id}`, {
-        body: { contentType: "HTML", content: juntarAcimaDoCitado(citado || "<html><body></body></html>", e.html) },
+      await this.escrever("PATCH", url, {
+        body: { contentType: "HTML", content: juntarAcimaDoCitado(citado || "<html><body></body></html>", trecho) },
         ...(e.assunto ? { subject: e.assunto } : {}),
       });
-      for (const a of e.anexos ?? []) await this.post(`${base}/${id}/attachments`, anexoDoGraph(a));
-      await this.post(`${base}/${id}/send`, undefined);
-    } catch (error) {
-      await this.escrever("DELETE", `${base}/${id}`, undefined).catch(() => undefined);
-      throw error;
-    }
+    });
   }
 
   /**
@@ -869,28 +925,8 @@ export class GraphClient {
     // A sessão de upload já vem autorizada: só para o próprio SharePoint, sem o token do Graph.
     if (destino.protocol !== "https:" || !/(^|\.)sharepoint\.com$/.test(destino.hostname)) throw new GraphError("Sessão de upload com endereço inesperado", 502);
     const PARTE = 32 * 320 * 1024; // múltiplo de 320 KiB, como o Graph exige
-    const total = conteudo.byteLength;
-    for (let inicio = 0; inicio < total; ) {
-      const fim = Math.min(inicio + PARTE, total);
-      let resposta: Response | null = null;
-      for (let tentativa = 0; tentativa <= this.maxRetries; tentativa += 1) {
-        resposta = await this.fetchImpl(destino.toString(), {
-          method: "PUT",
-          headers: { "Content-Range": `bytes ${inicio}-${fim - 1}/${total}` },
-          body: new Uint8Array(conteudo.subarray(inicio, fim)),
-          signal: AbortSignal.timeout(120_000),
-        });
-        if (resposta.status < 500 && resposta.status !== 429) break;
-        await this.sleep(2 ** tentativa * 1000);
-      }
-      if (!resposta || (resposta.status !== 202 && !resposta.ok)) throw new GraphError(`SharePoint respondeu ${resposta?.status ?? 0} no upload`, resposta?.status ?? 502);
-      if (fim === total) {
-        const item = z.object({ id: z.string(), size: z.number() }).loose().parse(await resposta.json());
-        return { id: item.id, tamanho: item.size };
-      }
-      inicio = fim;
-    }
-    throw new GraphError("Upload sem resposta final", 502);
+    const item = z.object({ id: z.string(), size: z.number() }).loose().parse(await (await this.mandarEmPartes(destino.toString(), conteudo, PARTE, "SharePoint")).json());
+    return { id: item.id, tamanho: item.size };
   }
 
   /** Apaga sem passar pela lixeira do SharePoint. Já apagado (404) conta como apagado. */

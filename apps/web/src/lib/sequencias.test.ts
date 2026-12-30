@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { blocosDaConversa } from "./sequencias.ts";
 
 const diaDe = (em: Date) => em.toISOString().slice(0, 10);
-const msg = (id: string, em: string, autorId: string | null, extra: Partial<{ deMim: boolean; chamada: boolean; autor: string }> = {}) => ({
+const msg = (id: string, em: string, autorId: string | null, extra: Partial<{ deMim: boolean; chamada: boolean; tipo: string; autor: string }> = {}) => ({
   id,
   em,
   m: { deMim: false, autorId, autor: extra.autor ?? autorId, ...extra },
@@ -34,6 +34,11 @@ describe("sequências nos grupos", () => {
     const b = blocosDaConversa(itens, { grupo: true, divisor: "3", diaDe });
     expect(forma(b)).toEqual(["caio:1", "caio:2", "caio:3", "-:4", "caio:5"]);
     expect(b.map((x) => x.itens[0]!.novoDia)).toEqual([true, true, false, false, false]);
+  });
+
+  it("o aviso de entrada no grupo não é de ninguém: fica solto", () => {
+    const itens = [msg("1", "2026-12-30T11:00:00Z", null, { tipo: "aviso" }), msg("2", "2026-12-30T11:01:00Z", "ana", { tipo: "texto" })];
+    expect(forma(blocosDaConversa(itens, { grupo: true, divisor: null, diaDe }))).toEqual(["-:1", "ana:2"]);
   });
 
   it("fora de grupo e e-mails ficam soltos", () => {

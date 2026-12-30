@@ -1,5 +1,5 @@
 import { schema, withPerson } from "@omni/db";
-import { and, desc, eq, isNull, ne } from "drizzle-orm";
+import { and, desc, eq, isNull, notInArray } from "drizzle-orm";
 
 import { getPool } from "./db.ts";
 import { getEnv } from "./env.ts";
@@ -28,14 +28,14 @@ export async function noCelularDoDono(personId: string, chatId: string, fazer: (
   }
 }
 
-/** A última mensagem que se vê na conversa (o WhatsApp pede para arquivar e marcar como lida). */
+/** A última mensagem que se vê na conversa, sem os avisos do Omni, que não existem no WhatsApp (o WhatsApp pede para arquivar e marcar como lida). */
 export async function ultimaMensagem(personId: string, chatId: string): Promise<{ id: string; fromMe: boolean; em: number } | null> {
   const m = schema.whatsappMessages;
   const [u] = await withPerson(getPool(), personId, (db) =>
     db
       .select({ id: m.waId, fromMe: m.fromMe, em: m.sentAt })
       .from(m)
-      .where(and(eq(m.chatId, chatId), ne(m.kind, "outro"), isNull(m.deletedAt)))
+      .where(and(eq(m.chatId, chatId), notInArray(m.kind, ["outro", "aviso"]), isNull(m.deletedAt)))
       .orderBy(desc(m.sentAt))
       .limit(1),
   );

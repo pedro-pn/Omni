@@ -104,6 +104,8 @@ export type EventoWhatsApp =
   | { tipo: "status-apagado"; instancia: string; id: string }
   /** Voto numa enquete (decifrado pela Evolution): a escolha atual de quem votou (vazia = tirou o voto). */
   | { tipo: "voto"; instancia: string; chatJid: string; lid: string | null; enqueteId: string; deMim: boolean; votante: string | null; opcoes: string[]; em: Date }
+  /** Entrei num grupo (me adicionaram, criei ou entrei pelo link). JIDs de quem adicionou e de quem criou, pelo número quando se sabe. */
+  | { tipo: "entrada-no-grupo"; instancia: string; chatJid: string; nome: string | null; autor: string | null; autorLid: string | null; criador: string | null }
   /** Nome atual do grupo (grupo renomeado, por qualquer participante). */
   | { tipo: "nome-do-grupo"; instancia: string; chatJid: string; nome: string }
   /** Presença (não é guardada): quem, na conversa, está digitando/gravando/online; "visto" quando o WhatsApp manda. */
@@ -679,6 +681,25 @@ export function lerEventoWebhook(corpo: unknown): EventoWhatsApp[] {
       const g = z.object({ id: z.string(), subject: z.string() }).loose().safeParse(d);
       const nome = g.success ? s(g.data.subject, 120)?.trim() : null;
       return g.success && nome && JID_GRUPO.test(g.data.id) ? [{ tipo: "nome-do-grupo" as const, instancia, chatJid: g.data.id, nome }] : [];
+    });
+  }
+  if (evento === "groups.upsert") {
+    // O Baileys só o manda quando este número entra num grupo (grupo novo ou não), com os dados do grupo inteiros.
+    return lista.flatMap((d) => {
+      const g = o(d);
+      const id = s(g.id, 64);
+      // A comunidade em si não é conversa; os grupos dela chegam cada um no seu evento.
+      if (!id || !JID_GRUPO.test(id) || g.isCommunity === true) return [];
+      // O WhatsApp pode mandar só o @lid: o número vem da lista de participantes.
+      const pessoa = (...candidatos: unknown[]) => {
+        const r = jidsDaPessoa(...candidatos.map((c) => s(c, 64)));
+        const lid = r.lid ?? (r.jid?.endsWith("@lid") ? r.jid : null);
+        if (r.jid && r.jid !== lid) return { numero: r.jid, lid };
+        const p = lid && Array.isArray(g.participants) ? g.participants.map(o).find((x) => x.id === lid) : undefined;
+        return { numero: pessoaValida(s(p?.phoneNumber, 64)), lid };
+      };
+      const autor = pessoa(g.authorPn, g.author);
+      return [{ tipo: "entrada-no-grupo" as const, instancia, chatJid: id, nome: s(g.subject, 120)?.trim() || null, autor: autor.numero, autorLid: autor.lid, criador: pessoa(g.ownerPn, g.owner).numero }];
     });
   }
   if (evento === "presence.update") {

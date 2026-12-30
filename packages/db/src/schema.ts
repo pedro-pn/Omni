@@ -1152,7 +1152,7 @@ export const whatsappMessages = pgTable("whatsapp_messages", {
   fromMe: boolean("from_me").notNull(),
   authorJid: text("author_jid"),
   authorName: text("author_name"),
-  kind: text("kind", { enum: ["texto", "imagem", "video", "audio", "documento", "figurinha", "localizacao", "contato", "enquete", "outro"] }).notNull(),
+  kind: text("kind", { enum: ["texto", "imagem", "video", "audio", "documento", "figurinha", "localizacao", "contato", "enquete", "aviso", "outro"] }).notNull(),
   body: text("body"),
   fileName: text("file_name"),
   sentAt: timestamp("sent_at", { withTimezone: true }).notNull(),
